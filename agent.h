@@ -2876,6 +2876,8 @@ static inline int agent_guess_answer(AI *ai, Token *A, RelId rid, Token *B, int 
                                      int kinds,
                                      Derivation *d, char *line, size_t linecap,
                                      char *resp, size_t respcap, float *out_conf) {
+    const char *vs = getenv("AIP_V12SAFE");
+    if (vs && vs[0] == '1') return 0;   /* v0.12 安全档：开放谓词无证据时不猜 */
     if (!ai || !A || !B || rid == 0 || !d || !resp || respcap == 0) return 0;
     if (!(kinds & (AGENT_GUESS_NEIGHBOR | AGENT_GUESS_SIBLING))) return 0;
     if (ai->q_ellipsis) return 0;   /* §6.981 「那X呢」只答图上直接有的，不拿相似度猜 */
