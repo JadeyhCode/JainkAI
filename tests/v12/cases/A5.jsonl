@@ -1,1 +1,6 @@
-{"id":"A5-0001","split":"dev","prompt":"（多约束用例待冻结）","expect":{"type":"constraints","value":[]},"judge":"constraints_v1","source":"todo"}
+{"id":"A5-0001","split":"dev","prompt":"::v12con apply {\"text\":\"猫 属于 动物\",\"prefix\":\"答：\",\"max_chars\":20,\"must_include\":\"猫\"}","expect":{"type":"constraints","value":{"status":"ok","text":"答：猫 属于 动物"}},"judge":"constraints_v1","source":"v12con"}
+{"id":"A5-0002","split":"dev","prompt":"::v12con apply {\"text\":\"猫 属于 动物\",\"max_chars\":3}","expect":{"type":"constraints","value":{"status":"error","reason":"max_chars"}},"judge":"constraints_v1","source":"v12con"}
+{"id":"A5-0003","split":"dev","prompt":"::v12con apply {\"text\":\"猫 属于 动物\",\"must_include\":\"狗\"}","expect":{"type":"constraints","value":{"status":"error","reason":"must_include"}},"judge":"constraints_v1","source":"v12con"}
+{"id":"A5-0004","split":"dev","prompt":"::v12con check {\"text\":\"猫 属于 动物\",\"must_include\":\"猫\"}","expect":{"type":"constraints","value":{"status":"ok","check":"pass"}},"judge":"constraints_v1","source":"v12con"}
+{"id":"A5-0005","split":"dev","prompt":"::v12con check {\"text\":\"猫 属于 动物\",\"max_chars\":3}","expect":{"type":"constraints","value":{"status":"fail","check":"constraint"}},"judge":"constraints_v1","source":"v12con"}
+{"id":"A5-0006","split":"holdout","prompt":"::v12con apply {\"text\":\"猫 属于 动物\",\"suffix\":\"。\"}","expect":{"type":"constraints","value":{"status":"ok","text":"猫 属于 动物。"}},"judge":"constraints_v1","source":"v12con"}

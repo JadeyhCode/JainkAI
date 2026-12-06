@@ -27,6 +27,7 @@
 #include "net.h"        /* §6.680 联网检索（默认关）：::net */
 #include "tool.h"       /* 外部工具（本地大模型，默认关）：::tool —— 只显示/只记账，不进图 */
 #include "v12tool.h"     /* v0.12a：本地结构化工具协议（A4） */
+#include "v12constraint.h" /* v0.12a：结构化约束变换（A5） */
 #include "web.h"        /* 网页搜索（默认关，复用 ::net 的门）：::web —— 只抽标题/链接/摘要，一律待证 */
 #include "english.h"    /* 英语问 ⇒ 英语答（只做是非问；中文不碰） */
 #include "symtool.h"    /* §6.988 自省/自修改：::sym */
@@ -623,6 +624,7 @@ typedef enum {
     CMD_GNEED,
     CMD_GQUAD,
     CMD_V12TOOL,
+    CMD_V12CON,
     CMD_GTERM,
     CMD_GSELF,
     CMD_GIMPROVE,
@@ -946,6 +948,8 @@ static const CmdDef CMDS[] = {
       "v0.11a 行为库自描述：把宏读成 behavior(...) 项；AIP_NOSELF=1 消融", CMD_GSELF },
     { "gterm", NULL, 1, "基本",
       "v0.11a 函数符号/嵌套项：parse <term>；unify <a> = <b>（occurs check）；AIP_NOTERM=1 消融", CMD_GTERM },
+    { "v12con", NULL, 1, "基本",
+      "v0.12a 结构化约束变换：apply {text,prefix,suffix,max_chars,must_include} | check；A5，不是 NL 生成", CMD_V12CON },
     { "v12tool", NULL, 1, "基本",
       "v0.12a 本地结构化工具：list | call add {\"a\":2,\"b\":3} | upper {\"s\":\"abc\"}；不接外部模型", CMD_V12TOOL },
     { "gquad", NULL, 1, "基本",
@@ -7101,6 +7105,12 @@ int main(int argc, char **argv) {
                 const char *arg = strchr(cmd, ' ');
                 if (arg) while (*arg == ' ') arg++;
                 term_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_V12CON: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                v12con_cmd(arg ? arg : "");
                 continue;
             }
             case CMD_V12TOOL: {

@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "build_aip")
 CASES = os.path.join(ROOT, "tests", "v12", "cases")
 SUITES = ["A1", "A2", "A3", "A4", "A5", "A6"]
-SUPPORTED = {"A1": True, "A2": True, "A3": True, "A4": True, "A5": False, "A6": True}
+SUPPORTED = {"A1": True, "A2": True, "A3": True, "A4": True, "A5": True, "A6": True}
 
 
 def load(suite, split):
@@ -62,6 +62,18 @@ def judge(case, text):
     if typ == "proof":
         m = re.search(r"status=(\w+)", text)
         return bool(m) and m.group(1) == e["value"], "proof_status"
+    if typ == "constraints":
+        obj = None
+        for ln in text.splitlines():
+            i = ln.find("{")
+            if i >= 0:
+                try: obj = json.loads(ln[i:])
+                except json.JSONDecodeError: obj = None
+        if obj is None: return False, "no_json"
+        exp = e.get("value", {})
+        for k in ("status", "text", "check", "reason"):
+            if k in exp and obj.get(k) != exp[k]: return False, k
+        return True, "constraints"
     if typ == "toolcall":
         obj = None
         for ln in text.splitlines():
@@ -138,8 +150,11 @@ def main():
     core_ok = all(s in report["suites"] and report["suites"][s]["supported"] and report["suites"][s]["rate"] >= 0.80 for s in core)
     ext = ["A4", "A5"]
     ext_ok = all(s in report["suites"] and report["suites"][s]["supported"] and report["suites"][s]["rate"] >= 0.70 for s in ext)
-    if core_ok and ext_ok:
+    seed_ok = all(v["cases"] >= 20 for v in report["suites"].values())
+    if core_ok and ext_ok and seed_ok:
         report["decision"] = "GO_NARROW"
+    elif core_ok and ext_ok:
+        report["decision"] = "SEED_ONLY"
     elif core_ok:
         report["decision"] = "PARTIAL"
     else:
