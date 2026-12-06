@@ -1,0 +1,122 @@
+/* v12tool.h — v0.12a 本地结构化工具协议（A4）
+ *
+ * ::v12tool list
+ * ::v12tool call add {"a":2,"b":3}
+ * ::v12tool call upper {"s":"abc"}
+ *
+ * 只做参数 schema/类型校验与确定性执行；不接外部模型、不进图。
+ * `AIP_NOV12TOOL=1` 消融。
+ */
+#ifndef AIP_V12TOOL_H
+#define AIP_V12TOOL_H
+
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <ctype.h>
+
+#define V12_MAX_ARGS 8
+
+typedef struct {
+    char key[V12_MAX_ARGS][32];
+    int is_num[V12_MAX_ARGS];
+    double num[V12_MAX_ARGS];
+    char str[V12_MAX_ARGS][128];
+    int n;
+} V12Args;
+
+static inline int v12tool_enabled(void) {
+    const char *e = getenv("AIP_NOV12TOOL");
+    return !(e && *e && strcmp(e, "0") != 0);
+}
+
+static inline const char *v12_skip(const char *p) {
+    while (*p && isspace((unsigned char)*p)) p++;
+    return p;
+}
+
+/* 只认扁平对象 {"k":number|"string",...} */
+static inline int v12_parse_obj(const char *s, V12Args *a) {
+    memset(a, 0, sizeof *a);
+    s = v12_skip(s);
+    if (*s != '{') return 0;
+    s++;
+    for (;;) {
+        s = v12_skip(s);
+        if (*s == '}') return 1;
+        if (*s != '"') return 0;
+        s++;
+        int kn = 0;
+        while (*s && *s != '"' && kn < 31) a->key[a->n][kn++] = *s++;
+        a->key[a->n][kn] = 0;
+        if (*s != '"') return 0;
+        s++;
+        s = v12_skip(s);
+        if (*s != ':') return 0;
+        s++;
+        s = v12_skip(s);
+        if (*s == '"') {
+            s++;
+            int sn = 0;
+            while (*s && *s != '"' && sn < 127) a->str[a->n][sn++] = *s++;
+            a->str[a->n][sn] = 0;
+            if (*s != '"') return 0;
+            s++;
+            a->is_num[a->n] = 0;
+        } else {
+            char *end = NULL;
+            a->num[a->n] = strtod(s, &end);
+            if (end == s) return 0;
+            s = end;
+            a->is_num[a->n] = 1;
+        }
+        a->n++;
+        s = v12_skip(s);
+        if (*s == ',') { s++; continue; }
+        if (*s == '}') return 1;
+        return 0;
+    }
+}
+
+static inline int v12_arg(const V12Args *a, const char *k, int *idx) {
+    for (int i = 0; i < a->n; ++i) if (strcmp(a->key[i], k) == 0) { *idx = i; return 1; }
+    return 0;
+}
+
+static inline void v12tool_cmd(const char *arg) {
+    if (!v12tool_enabled()) { printf("[v12tool] 关（AIP_NOV12TOOL=1）\n"); return; }
+    if (!arg || !*arg || strcmp(arg, "list") == 0) {
+        printf("[v12tool] tools=add,upper\n");
+        printf("[v12tool] add{schema: a:number,b:number} upper{schema: s:string}\n");
+        return;
+    }
+    if (strncmp(arg, "call ", 5) != 0) { printf("[v12tool] 用法：list | call <tool> <json>\n"); return; }
+    const char *p = arg + 5;
+    char tool[32]; int tn = 0;
+    while (*p && *p != ' ' && tn < 31) tool[tn++] = *p++;
+    tool[tn] = 0;
+    while (*p == ' ') p++;
+    V12Args a;
+    if (!v12_parse_obj(p, &a)) { printf("{\"status\":\"error\",\"reason\":\"bad_json\"}\n"); return; }
+    int ia, ib, is;
+    if (strcmp(tool, "add") == 0) {
+        if (!v12_arg(&a, "a", &ia) || !v12_arg(&a, "b", &ib) || !a.is_num[ia] || !a.is_num[ib] || a.n != 2) {
+            printf("{\"status\":\"error\",\"tool\":\"add\",\"reason\":\"schema\"}\n"); return;
+        }
+        printf("{\"status\":\"ok\",\"tool\":\"add\",\"result\":%.10g}\n", a.num[ia] + a.num[ib]);
+        return;
+    }
+    if (strcmp(tool, "upper") == 0) {
+        if (!v12_arg(&a, "s", &is) || a.is_num[is] || a.n != 1) {
+            printf("{\"status\":\"error\",\"tool\":\"upper\",\"reason\":\"schema\"}\n"); return;
+        }
+        char up[128]; int k = 0;
+        for (; a.str[is][k] && k < 127; ++k) up[k] = (char)toupper((unsigned char)a.str[is][k]);
+        up[k] = 0;
+        printf("{\"status\":\"ok\",\"tool\":\"upper\",\"result\":\"%s\"}\n", up);
+        return;
+    }
+    printf("{\"status\":\"error\",\"reason\":\"unknown_tool\"}\n");
+}
+
+#endif

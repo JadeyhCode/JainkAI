@@ -1,1 +1,5 @@
-{"id":"A4-0001","split":"dev","prompt":"（工具调用用例待冻结）","expect":{"type":"toolcall","value":{}},"judge":"jsonschema_v1","source":"todo"}
+{"id":"A4-0001","split":"dev","prompt":"::v12tool call add {\"a\":2,\"b\":3}","expect":{"type":"toolcall","value":{"status":"ok","tool":"add","result":5}},"judge":"jsonschema_v1","source":"v12tool"}
+{"id":"A4-0002","split":"dev","prompt":"::v12tool call add {\"a\":2}","expect":{"type":"toolcall","value":{"status":"error","tool":"add","reason":"schema"}},"judge":"jsonschema_v1","source":"v12tool"}
+{"id":"A4-0003","split":"dev","prompt":"::v12tool call add {\"a\":\"x\",\"b\":3}","expect":{"type":"toolcall","value":{"status":"error","tool":"add","reason":"schema"}},"judge":"jsonschema_v1","source":"v12tool"}
+{"id":"A4-0004","split":"dev","prompt":"::v12tool call upper {\"s\":\"abc\"}","expect":{"type":"toolcall","value":{"status":"ok","tool":"upper","result":"ABC"}},"judge":"jsonschema_v1","source":"v12tool"}
+{"id":"A4-0005","split":"holdout","prompt":"::v12tool call nope {\"a\":1}","expect":{"type":"toolcall","value":{"status":"error","reason":"unknown_tool"}},"judge":"jsonschema_v1","source":"v12tool"}

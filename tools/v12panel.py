@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "build_aip")
 CASES = os.path.join(ROOT, "tests", "v12", "cases")
 SUITES = ["A1", "A2", "A3", "A4", "A5", "A6"]
-SUPPORTED = {"A1": True, "A2": True, "A3": True, "A4": False, "A5": False, "A6": True}
+SUPPORTED = {"A1": True, "A2": True, "A3": True, "A4": True, "A5": False, "A6": True}
 
 
 def load(suite, split):
@@ -62,6 +62,21 @@ def judge(case, text):
     if typ == "proof":
         m = re.search(r"status=(\w+)", text)
         return bool(m) and m.group(1) == e["value"], "proof_status"
+    if typ == "toolcall":
+        obj = None
+        for ln in text.splitlines():
+            ln = ln.strip()
+            i = ln.find("{")
+            if i >= 0:
+                try: obj = json.loads(ln[i:])
+                except json.JSONDecodeError: obj = None
+        if obj is None: return False, "no_json"
+        exp = e.get("value", {})
+        if exp.get("status") and obj.get("status") != exp["status"]: return False, "status"
+        if exp.get("tool") and obj.get("tool") != exp["tool"]: return False, "tool"
+        if "result" in exp and obj.get("result") != exp["result"]: return False, "result"
+        if exp.get("reason") and obj.get("reason") != exp["reason"]: return False, "reason"
+        return True, "toolcall"
     if typ == "answer_label":
         line = ""
         for ln in text.splitlines():
@@ -99,7 +114,6 @@ def main():
     report = {"panel": "v12a-structured", "commit": subprocess.check_output(
         ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True).strip(),
         "split": a.split, "suites": {}, "decision": "NO_GO"}
-    core_ok = True
     for s in suites:
         cases = load(s, a.split)
         n = p = 0
@@ -120,13 +134,16 @@ def main():
         rate = (p / n) if n else 0.0
         report["suites"][s] = {"cases": n, "pass": p, "rate": round(rate, 3),
                                "supported": bool(SUPPORTED.get(s)), "fails": fails[:8]}
-        if not SUPPORTED.get(s, False):
-            core_ok = False
-        elif s in ("A2", "A3", "A6") and rate < 0.80:
-            core_ok = False
-    report["decision"] = "PARTIAL" if core_ok else "NO_GO"
-    if any(not v["supported"] for v in report["suites"].values()):
-        report["decision"] = "NO_GO"
+    core = ["A1", "A2", "A3", "A6"]
+    core_ok = all(s in report["suites"] and report["suites"][s]["supported"] and report["suites"][s]["rate"] >= 0.80 for s in core)
+    ext = ["A4", "A5"]
+    ext_ok = all(s in report["suites"] and report["suites"][s]["supported"] and report["suites"][s]["rate"] >= 0.70 for s in ext)
+    if core_ok and ext_ok:
+        report["decision"] = "GO_NARROW"
+    elif core_ok:
+        report["decision"] = "PARTIAL"
+    else:
+        report["decision"] = "NO_GO_MAINSTREAM"
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:
             json.dump(report, f, ensure_ascii=False, indent=2)
