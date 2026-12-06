@@ -14,6 +14,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <math.h>
 
 #define V12_MAX_ARGS 8
 
@@ -43,12 +44,17 @@ static inline int v12_parse_obj(const char *s, V12Args *a) {
     s++;
     for (;;) {
         s = v12_skip(s);
-        if (*s == '}') return 1;
+        if (*s == '}') {
+            s++;
+            while (*s && isspace((unsigned char)*s)) s++;
+            return *s == 0;
+        }
         if (*s != '"') return 0;
         s++;
         int kn = 0;
         while (*s && *s != '"' && kn < 31) a->key[a->n][kn++] = *s++;
         a->key[a->n][kn] = 0;
+        for (int k = 0; k < a->n; ++k) if (strcmp(a->key[k], a->key[a->n]) == 0) return 0;
         if (*s != '"') return 0;
         s++;
         s = v12_skip(s);
@@ -66,14 +72,18 @@ static inline int v12_parse_obj(const char *s, V12Args *a) {
         } else {
             char *end = NULL;
             a->num[a->n] = strtod(s, &end);
-            if (end == s) return 0;
+            if (end == s || !isfinite(a->num[a->n])) return 0;
             s = end;
             a->is_num[a->n] = 1;
         }
         a->n++;
         s = v12_skip(s);
         if (*s == ',') { s++; continue; }
-        if (*s == '}') return 1;
+        if (*s == '}') {
+            s++;
+            while (*s && isspace((unsigned char)*s)) s++;
+            return *s == 0;
+        }
         return 0;
     }
 }
