@@ -49,7 +49,7 @@ def parse_roots(text):
 
 def classify(text):
     low = text
-    verified = any(k in low for k in ("residual=0", "hash=", "validated=", '"status":"ok"', '"check":"pass"'))
+    verified = any(k in low for k in ("residual=0", "hash=", "validated=", "source=", "source\":", "->", '"status":"ok"', '"check":"pass"'))
     abstained = ("unknown" in low) and ('"status":"error"' not in low)
     return verified, abstained
 

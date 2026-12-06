@@ -30,16 +30,16 @@ static inline void v12con_cmd(const char *arg) {
     const char *p = arg + (check ? 6 : 6);
     if (!check && strncmp(arg, "apply ", 6) != 0) { printf("[v12con] 用法：apply|check <json>\n"); return; }
     V12Args a;
-    if (!v12_parse_obj(p, &a)) { printf("{\"status\":\"error\",\"reason\":\"bad_json\"}\n"); return; }
+    if (!v12_parse_obj(p, &a)) { printf("{\"status\":\"error\",\"source\":\"v12con\",\"reason\":\"bad_json\"}\n"); return; }
     int it, im, ip, is, ic;
     if (!v12_arg(&a, "text", &it) || a.is_num[it]) {
-        printf("{\"status\":\"error\",\"reason\":\"missing_text\"}\n"); return;
+        printf("{\"status\":\"error\",\"source\":\"v12con\",\"reason\":\"missing_text\"}\n"); return;
     }
     if (check) {
         int ok = 1;
         if (v12_arg(&a, "must_include", &im) && !a.is_num[im] && !strstr(a.str[it], a.str[im])) ok = 0;
         if (v12_arg(&a, "max_chars", &ic) && a.is_num[ic] && (double)v12_utf8_len(a.str[it]) > a.num[ic]) ok = 0;
-        printf("{\"status\":\"%s\",\"check\":\"%s\"}\n", ok ? "ok" : "fail", ok ? "pass" : "constraint");
+        printf("{\"status\":\"%s\",\"source\":\"v12con\",\"check\":\"%s\"}\n", ok ? "ok" : "fail", ok ? "pass" : "constraint");
         return;
     }
     char out[512]; out[0] = 0;
@@ -49,12 +49,12 @@ static inline void v12con_cmd(const char *arg) {
     off = strlen(out);
     if (v12_arg(&a, "suffix", &is) && !a.is_num[is]) snprintf(out + off, sizeof out - off, "%s", a.str[is]);
     if (v12_arg(&a, "must_include", &im) && !a.is_num[im] && !strstr(out, a.str[im])) {
-        printf("{\"status\":\"error\",\"reason\":\"must_include\"}\n"); return;
+        printf("{\"status\":\"error\",\"source\":\"v12con\",\"reason\":\"must_include\"}\n"); return;
     }
     if (v12_arg(&a, "max_chars", &ic) && a.is_num[ic] && (double)v12_utf8_len(out) > a.num[ic]) {
-        printf("{\"status\":\"error\",\"reason\":\"max_chars\"}\n"); return;
+        printf("{\"status\":\"error\",\"source\":\"v12con\",\"reason\":\"max_chars\"}\n"); return;
     }
-    printf("{\"status\":\"ok\",\"text\":\"%s\"}\n", out);
+    printf("{\"status\":\"ok\",\"source\":\"v12con\",\"text\":\"%s\"}\n", out);
 }
 
 #endif

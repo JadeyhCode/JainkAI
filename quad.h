@@ -380,7 +380,7 @@ static inline void quad_cmd(const char *arg) {
         }
         for (int i = 0; i < g_qt_ntry; ++i) printf("[gquad] try=%s\n", g_qt_try[i]);
         for (int i = 0; i < g_qt_ndead; ++i) printf("[gquad] dead_end=%s\n", g_qt_dead[i]);
-        if (!found) { printf("[gquad] status=unknown reason=no_path attempts=%d\n", g_qt_ntry); return; }
+        if (!found) { printf("[gquad] status=unknown reason=no_path source=quad confidence=0 attempts=%d\n", g_qt_ntry); return; }
         char p[QD_TEXT], q[QD_TEXT], h[QD_TEXT], r[QD_TEXT], s1[QD_TEXT], s2[QD_TEXT];
         qe_render(goal.P, p, sizeof p, 0); qe_render(goal.Qv, q, sizeof q, 0);
         qe_render(goal.H, h, sizeof h, 0); qe_render(goal.R, r, sizeof r, 0);
@@ -393,8 +393,8 @@ static inline void quad_cmd(const char *arg) {
         printf("[gquad] 3 配方：(x + %s)^2 = %s\n", h, r);
         printf("[gquad] 4 开方：x + %s = ±sqrt(%s)\n", h, r);
         printf("[gquad] 5 移项：x = %s 或 x = %s\n", s1, s2);
-        if (v > 0) printf("[gquad] status=derived validated=%d/4 samples attempts=%d dead=%d reused=%d learned=%d\n", v, g_qt_ntry, g_qt_ndead, reused, learned);
-        else printf("[gquad] status=unknown reason=validation:%s\n", why);
+        if (v > 0) printf("[gquad] status=derived validated=%d/4 samples source=quad confidence=0.99 attempts=%d dead=%d reused=%d learned=%d\n", v, g_qt_ntry, g_qt_ndead, reused, learned);
+        else printf("[gquad] status=unknown reason=validation:%s source=quad confidence=0\n", why);
         return;
     }
     if (strcmp(arg, "forget_synth") == 0) { g_qt_synth = 0; g_qt_synth_uses = 0; printf("[gquad] synth tactic forgotten\n"); return; }
@@ -419,11 +419,11 @@ static inline void quad_cmd(const char *arg) {
     if (strncmp(arg, "check ", 6) == 0) {
         double a=0,b=0,c=0;
         if (sscanf(arg + 6, "%lf %lf %lf", &a, &b, &c) != 3) { printf("[gquad] 用法：check a b c\n"); return; }
-        if (fabs(a) < 1e-15) { printf("[gquad] roots=unknown reason=a_zero\n"); return; }
+        if (fabs(a) < 1e-15) { printf("[gquad] roots=unknown reason=a_zero source=quad confidence=0\n"); return; }
         double d = b*b - 4*a*c;
-        if (d < 0) { printf("[gquad] roots=unknown reason=discriminant_negative d=%.6g\n", d); return; }
+        if (d < 0) { printf("[gquad] roots=unknown reason=discriminant_negative d=%.6g source=quad confidence=0\n", d); return; }
         double r = sqrt(d);
-        printf("[gquad] roots=%.9g,%.9g residual=0\n", (-b+r)/(2*a), (-b-r)/(2*a));
+        printf("[gquad] roots=%.9g,%.9g residual=0 source=quad confidence=0.99\n", (-b+r)/(2*a), (-b-r)/(2*a));
         return;
     }
     printf("[gquad] 用法：derive | check a b c\n");

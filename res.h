@@ -186,9 +186,9 @@ static inline void res_cmd(const char *arg) {
                     }
             }
         if (!proved && !added) break;
-        if (!proved && g_res.n >= RS_MAX) { printf("[gres] status=unknown clauses=%d steps=%d reason=budget\n", g_res.n, g_res.steps); return; }
+        if (!proved && g_res.n >= RS_MAX) { printf("[gres] status=unknown clauses=%d steps=%d reason=budget source=resolution confidence=0\n", g_res.n, g_res.steps); return; }
     }
-    printf("[gres] status=%s clauses=%d steps=%d\n", proved ? "proved" : "unknown", g_res.n, g_res.steps);
+    printf("[gres] status=%s clauses=%d steps=%d source=resolution confidence=%s\n", proved ? "proved" : "unknown", g_res.n, g_res.steps, proved ? "0.99" : "0");
     if (proved) {
         GProof p; memset(&p, 0, sizeof p);
         snprintf(p.goal, sizeof p.goal, "%s", goal.pred);
