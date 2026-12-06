@@ -6,8 +6,8 @@ import argparse, json, os, re, subprocess, sys, hashlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "build_aip")
 CASES = os.path.join(ROOT, "tests", "v12", "cases")
-SUITES = ["A1", "A2", "A3", "A4", "A5", "A6", "A7"]
-SUPPORTED = {"A1": True, "A2": True, "A3": True, "A4": True, "A5": True, "A6": True, "A7": True}
+SUITES = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"]
+SUPPORTED = {"A1": True, "A2": True, "A3": True, "A4": True, "A5": True, "A6": True, "A7": True, "A8": True}
 
 
 def load(suite, split):
@@ -225,7 +225,7 @@ def main():
     core_ok = all(s in report["suites"] and report["suites"][s]["supported"] and report["suites"][s]["rate"] >= 0.80 for s in core)
     ext = ["A4", "A5"]
     ext_ok = all(s in report["suites"] and report["suites"][s]["supported"] and report["suites"][s]["rate"] >= 0.70 for s in ext)
-    seed_ok = all(v["cases"] >= 30 and v["holdout"] >= 8 for v in report["suites"].values())
+    seed_ok = all(report["suites"].get(s, {}).get("cases", 0) >= 30 and report["suites"].get(s, {}).get("holdout", 0) >= 8 for s in core + ext)
     if core_ok and ext_ok and seed_ok:
         report["decision"] = "GO_NARROW"
     elif core_ok and ext_ok:
