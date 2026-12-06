@@ -167,13 +167,13 @@ def main():
             if m:
                 conf = float(m.group(1))
             elif s == "A1":
-                conf = 0.0 if ab else 0.99
+                conf = 0.0 if ab else 0.8
             elif '"status":"ok"' in text:
                 conf = 0.99
             elif '"status":"error"' in text:
                 conf = 0.0
             else:
-                conf = 0.0 if ab else 0.99
+                conf = 0.0 if ab else 0.8
             samples.append({"suite": s, "id": c["id"], "conf": conf, "ok": bool(ok), "abstain": bool(ab)})
             if ok:
                 p += 1
@@ -210,7 +210,16 @@ def main():
         "answered": len(answered),
         "ece": round(ece, 4),
         "brier": round(brier, 4),
+        "refusal_curve": [],
     }
+    for t in (0.0, 0.7, 0.8, 0.9, 0.95, 0.99):
+        ans = [x for x in answered if x["conf"] >= t]
+        acc = sum(1 for x in ans if x["ok"]) / len(ans) if ans else 0.0
+        report["calibration"]["refusal_curve"].append({
+            "threshold": t,
+            "coverage": round(len(ans) / len(samples), 3) if samples else 0.0,
+            "accuracy": round(acc, 3),
+        })
     core = ["A1", "A2", "A3", "A6"]
     core_ok = all(s in report["suites"] and report["suites"][s]["supported"] and report["suites"][s]["rate"] >= 0.80 for s in core)
     ext = ["A4", "A5"]

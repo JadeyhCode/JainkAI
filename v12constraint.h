@@ -39,7 +39,7 @@ static inline void v12con_cmd(const char *arg) {
         int ok = 1;
         if (v12_arg(&a, "must_include", &im) && !a.is_num[im] && !strstr(a.str[it], a.str[im])) ok = 0;
         if (v12_arg(&a, "max_chars", &ic) && a.is_num[ic] && (double)v12_utf8_len(a.str[it]) > a.num[ic]) ok = 0;
-        printf("{\"status\":\"%s\",\"source\":\"v12con\",\"confidence\":0.99,\"check\":\"%s\"}\n", ok ? "ok" : "fail", ok ? "pass" : "constraint");
+        printf("{\"status\":\"%s\",\"source\":\"v12con\",\"confidence\":0.9,\"check\":\"%s\"}\n", ok ? "ok" : "fail", ok ? "pass" : "constraint");
         return;
     }
     char out[512]; out[0] = 0;
@@ -54,7 +54,7 @@ static inline void v12con_cmd(const char *arg) {
     if (v12_arg(&a, "max_chars", &ic) && a.is_num[ic] && (double)v12_utf8_len(out) > a.num[ic]) {
         printf("{\"status\":\"error\",\"source\":\"v12con\",\"confidence\":0,\"reason\":\"max_chars\"}\n"); return;
     }
-    printf("{\"status\":\"ok\",\"source\":\"v12con\",\"confidence\":0.99,\"text\":\"%s\"}\n", out);
+    printf("{\"status\":\"ok\",\"source\":\"v12con\",\"confidence\":0.9,\"text\":\"%s\"}\n", out);
 }
 
 #endif

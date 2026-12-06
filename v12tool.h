@@ -103,7 +103,7 @@ static inline void v12tool_cmd(const char *arg) {
         if (!v12_arg(&a, "a", &ia) || !v12_arg(&a, "b", &ib) || !a.is_num[ia] || !a.is_num[ib] || a.n != 2) {
             printf("{\"status\":\"error\",\"tool\":\"add\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n"); return;
         }
-        printf("{\"status\":\"ok\",\"tool\":\"add\",\"source\":\"v12tool\",\"confidence\":0.99,\"result\":%.10g}\n", a.num[ia] + a.num[ib]);
+        printf("{\"status\":\"ok\",\"tool\":\"add\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":%.10g}\n", a.num[ia] + a.num[ib]);
         return;
     }
     if (strcmp(tool, "upper") == 0) {
@@ -113,7 +113,7 @@ static inline void v12tool_cmd(const char *arg) {
         char up[128]; int k = 0;
         for (; a.str[is][k] && k < 127; ++k) up[k] = (char)toupper((unsigned char)a.str[is][k]);
         up[k] = 0;
-        printf("{\"status\":\"ok\",\"tool\":\"upper\",\"source\":\"v12tool\",\"confidence\":0.99,\"result\":\"%s\"}\n", up);
+        printf("{\"status\":\"ok\",\"tool\":\"upper\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":\"%s\"}\n", up);
         return;
     }
     printf("{\"status\":\"error\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"unknown_tool\"}\n");
