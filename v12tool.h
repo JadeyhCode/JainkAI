@@ -147,7 +147,7 @@ static inline void v12_nl_cmd(const char *s) {
 static inline void v12tool_cmd(const char *arg) {
     if (!v12tool_enabled()) { printf("[v12tool] 关（AIP_NOV12TOOL=1）\n"); return; }
     if (!arg || !*arg || strcmp(arg, "list") == 0) {
-        printf("[v12tool] tools=add,upper\n");
+        printf("[v12tool] tools=add,upper,reverse,lower,length,concat,repeat,max,min\n");
         printf("[v12tool] add{schema: a:number,b:number} upper{schema: s:string}\n");
         return;
     }
@@ -169,13 +169,65 @@ static inline void v12tool_cmd(const char *arg) {
         return;
     }
     if (strcmp(tool, "upper") == 0) {
-        if (!v12_arg(&a, "s", &is) || a.is_num[is] || a.n != 1) {
+        if (!v12_arg(&a, "s", &is) || a.is_num[is] || (a.n != 1 && strcmp(tool, "repeat") != 0)) {
             printf("{\"status\":\"error\",\"tool\":\"upper\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n"); return;
         }
         char up[128]; int k = 0;
         for (; a.str[is][k] && k < 127; ++k) up[k] = (char)toupper((unsigned char)a.str[is][k]);
         up[k] = 0;
         printf("{\"status\":\"ok\",\"tool\":\"upper\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":\"%s\"}\n", up);
+        return;
+    }
+    if (strcmp(tool, "reverse") == 0 || strcmp(tool, "lower") == 0 ||
+        strcmp(tool, "length") == 0 || strcmp(tool, "concat") == 0 ||
+        strcmp(tool, "repeat") == 0 || strcmp(tool, "max") == 0 || strcmp(tool, "min") == 0) {
+        if (strcmp(tool, "concat") == 0) {
+            int ia2, ib2;
+            if (!v12_arg(&a, "a", &ia2) || !v12_arg(&a, "b", &ib2) || a.is_num[ia2] || a.is_num[ib2] || a.n != 2) {
+                printf("{\"status\":\"error\",\"tool\":\"concat\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n"); return;
+            }
+            printf("{\"status\":\"ok\",\"tool\":\"concat\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":\"%s%s\"}\n", a.str[ia2], a.str[ib2]);
+            return;
+        }
+        if (strcmp(tool, "max") == 0 || strcmp(tool, "min") == 0) {
+            int ia2, ib2;
+            if (!v12_arg(&a, "a", &ia2) || !v12_arg(&a, "b", &ib2) || !a.is_num[ia2] || !a.is_num[ib2] || a.n != 2) {
+                printf("{\"status\":\"error\",\"tool\":\"%s\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n", tool); return;
+            }
+            int mx = strcmp(tool, "max") == 0;
+            double v = mx ? (a.num[ia2] > a.num[ib2] ? a.num[ia2] : a.num[ib2]) : (a.num[ia2] < a.num[ib2] ? a.num[ia2] : a.num[ib2]);
+            printf("{\"status\":\"ok\",\"tool\":\"%s\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":%.10g}\n", tool, v);
+            return;
+        }
+        int is;
+        if (!v12_arg(&a, "s", &is) || a.is_num[is] || (a.n != 1 && strcmp(tool, "repeat") != 0)) {
+            printf("{\"status\":\"error\",\"tool\":\"%s\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n", tool); return;
+        }
+        if (strcmp(tool, "length") == 0) {
+            int n = 0; for (const char *q = a.str[is]; *q; ++q) if (((unsigned char)*q & 0xC0) != 0x80) n++;
+            printf("{\"status\":\"ok\",\"tool\":\"length\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":%d}\n", n);
+            return;
+        }
+        if (strcmp(tool, "repeat") == 0) {
+            int in;
+            if (!v12_arg(&a, "n", &in) || !a.is_num[in] || a.n != 2 || a.num[in] < 0 || a.num[in] > 8) {
+                printf("{\"status\":\"error\",\"tool\":\"repeat\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n"); return;
+            }
+            char out[512]; out[0] = 0;
+            for (int k = 0; k < (int)a.num[in] && strlen(out) + strlen(a.str[is]) < sizeof out; ++k) strcat(out, a.str[is]);
+            printf("{\"status\":\"ok\",\"tool\":\"repeat\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":\"%s\"}\n", out);
+            return;
+        }
+        char out[128]; int k = 0;
+        if (strcmp(tool, "lower") == 0) {
+            for (; a.str[is][k] && k < 127; ++k) out[k] = (char)tolower((unsigned char)a.str[is][k]);
+        } else {
+            int len = (int)strlen(a.str[is]);
+            if (len >= 127) { printf("{\"status\":\"error\",\"tool\":\"reverse\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n"); return; }
+            for (int j = len - 1; j >= 0; --j) out[k++] = a.str[is][j];
+        }
+        out[k] = 0;
+        printf("{\"status\":\"ok\",\"tool\":\"%s\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":\"%s\"}\n", tool, out);
         return;
     }
     printf("{\"status\":\"error\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"unknown_tool\"}\n");
