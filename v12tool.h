@@ -97,26 +97,26 @@ static inline void v12tool_cmd(const char *arg) {
     tool[tn] = 0;
     while (*p == ' ') p++;
     V12Args a;
-    if (!v12_parse_obj(p, &a)) { printf("{\"status\":\"error\",\"source\":\"v12tool\",\"reason\":\"bad_json\"}\n"); return; }
+    if (!v12_parse_obj(p, &a)) { printf("{\"status\":\"error\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"bad_json\"}\n"); return; }
     int ia, ib, is;
     if (strcmp(tool, "add") == 0) {
         if (!v12_arg(&a, "a", &ia) || !v12_arg(&a, "b", &ib) || !a.is_num[ia] || !a.is_num[ib] || a.n != 2) {
-            printf("{\"status\":\"error\",\"tool\":\"add\",\"source\":\"v12tool\",\"reason\":\"schema\"}\n"); return;
+            printf("{\"status\":\"error\",\"tool\":\"add\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n"); return;
         }
-        printf("{\"status\":\"ok\",\"tool\":\"add\",\"source\":\"v12tool\",\"result\":%.10g}\n", a.num[ia] + a.num[ib]);
+        printf("{\"status\":\"ok\",\"tool\":\"add\",\"source\":\"v12tool\",\"confidence\":0.99,\"result\":%.10g}\n", a.num[ia] + a.num[ib]);
         return;
     }
     if (strcmp(tool, "upper") == 0) {
         if (!v12_arg(&a, "s", &is) || a.is_num[is] || a.n != 1) {
-            printf("{\"status\":\"error\",\"tool\":\"upper\",\"source\":\"v12tool\",\"reason\":\"schema\"}\n"); return;
+            printf("{\"status\":\"error\",\"tool\":\"upper\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n"); return;
         }
         char up[128]; int k = 0;
         for (; a.str[is][k] && k < 127; ++k) up[k] = (char)toupper((unsigned char)a.str[is][k]);
         up[k] = 0;
-        printf("{\"status\":\"ok\",\"tool\":\"upper\",\"source\":\"v12tool\",\"result\":\"%s\"}\n", up);
+        printf("{\"status\":\"ok\",\"tool\":\"upper\",\"source\":\"v12tool\",\"confidence\":0.99,\"result\":\"%s\"}\n", up);
         return;
     }
-    printf("{\"status\":\"error\",\"source\":\"v12tool\",\"reason\":\"unknown_tool\"}\n");
+    printf("{\"status\":\"error\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"unknown_tool\"}\n");
 }
 
 #endif

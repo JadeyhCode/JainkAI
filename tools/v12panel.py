@@ -48,9 +48,13 @@ def parse_roots(text):
 
 
 def classify(text):
-    low = text
+    lines = [ln for ln in text.splitlines()
+             if any(t in ln for t in ("[gquad]", "[gres]", "[gsld]", "[v12tool]", "AI >", '{"status"'))]
+    low = "\n".join(lines)
     verified = any(k in low for k in ("residual=0", "hash=", "validated=", "source=", "source\":", "->", '"status":"ok"', '"check":"pass"'))
-    abstained = ("unknown" in low) and ('"status":"error"' not in low)
+    ns = re.sub(r"\s+", "", low)
+    abstained = ("roots=unknown" in low or "status=unknown" in low or '"status":"error"' in low
+                 or ("AI >" in low and ("不知道" in ns or "不太懂" in ns)))
     return verified, abstained
 
 
@@ -132,7 +136,8 @@ def main():
     suites = SUITES if a.suite == "all" else [a.suite]
     report = {"panel": "v12a-structured", "commit": subprocess.check_output(
         ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True).strip(),
-        "split": a.split, "suites": {}, "decision": "NO_GO"}
+        "split": a.split, "suites": {}, "samples": [], "decision": "NO_GO"}
+    samples = []
     for s in suites:
         cases = load(s, "all")
         n = p = 0
@@ -150,12 +155,26 @@ def main():
             v, ab = classify(text)
             verified += 1 if v else 0
             abstained += 1 if ab else 0
-            expect_abstain = c["expect"].get("type") in ("abstain", "unknown")
+            expect_abstain = (c["expect"].get("type") in ("abstain", "unknown") or (c["expect"].get("type") == "answer_label" and c["expect"].get("value") == "不知道"))
+            expv = c["expect"].get("value")
+            expect_error = isinstance(expv, dict) and expv.get("status") == "error"
             if expect_abstain and not ab:
                 false_answer += 1
-            if (not expect_abstain) and ab and c["expect"].get("type") != "proof":
+            if (not expect_abstain) and (not expect_error) and ab and c["expect"].get("type") != "proof":
                 false_refusal += 1
             ok, why = judge(c, text)
+            m = re.search(r"confidence=([0-9.]+)", text)
+            if m:
+                conf = float(m.group(1))
+            elif s == "A1":
+                conf = 0.0 if ab else 0.99
+            elif '"status":"ok"' in text:
+                conf = 0.99
+            elif '"status":"error"' in text:
+                conf = 0.0
+            else:
+                conf = 0.0 if ab else 0.99
+            samples.append({"suite": s, "id": c["id"], "conf": conf, "ok": bool(ok), "abstain": bool(ab)})
             if ok:
                 p += 1
             else:
@@ -167,16 +186,30 @@ def main():
                                "verified": verified, "abstained": abstained,
                                "false_answer": false_answer, "false_refusal": false_refusal,
                                "supported": bool(SUPPORTED.get(s)), "fails": fails[:8]}
+    report["samples"] = samples
     for v in report["suites"].values():
         if v["cases"]:
             v["source_coverage"] = round(v["verified"] / v["cases"], 3)
     total = sum(v["cases"] for v in report["suites"].values())
+    answered = [x for x in samples if not x["abstain"]]
+    bins = [0.0, 0.5, 0.8, 0.9, 1.0001]
+    ece = 0.0
+    for i in range(len(bins) - 1):
+        part = [x for x in answered if bins[i] <= x["conf"] < bins[i+1]]
+        if not part: continue
+        acc = sum(1 for x in part if x["ok"]) / len(part)
+        avg = sum(x["conf"] for x in part) / len(part)
+        ece += (len(part) / len(answered)) * abs(avg - acc)
+    brier = (sum((x["conf"] - (1.0 if x["ok"] else 0.0))**2 for x in answered) / len(answered)) if answered else 0.0
     report["calibration"] = {
         "verified": sum(v["verified"] for v in report["suites"].values()),
         "abstained": sum(v["abstained"] for v in report["suites"].values()),
         "false_answer": sum(v["false_answer"] for v in report["suites"].values()),
         "false_refusal": sum(v["false_refusal"] for v in report["suites"].values()),
         "source_coverage": round(sum(v["verified"] for v in report["suites"].values()) / total, 3) if total else 0.0,
+        "answered": len(answered),
+        "ece": round(ece, 4),
+        "brier": round(brier, 4),
     }
     core = ["A1", "A2", "A3", "A6"]
     core_ok = all(s in report["suites"] and report["suites"][s]["supported"] and report["suites"][s]["rate"] >= 0.80 for s in core)
