@@ -147,7 +147,7 @@ static inline void v12_nl_cmd(const char *s) {
 static inline void v12tool_cmd(const char *arg) {
     if (!v12tool_enabled()) { printf("[v12tool] 关（AIP_NOV12TOOL=1）\n"); return; }
     if (!arg || !*arg || strcmp(arg, "list") == 0) {
-        printf("[v12tool] tools=add,sub,mul,div,mod,abs,upper,reverse,lower,length,concat,repeat,max,min\n");
+        printf("[v12tool] tools=add,sub,mul,div,mod,abs,pow,neg,upper,lower,reverse,length,concat,repeat,max,min,eq,startswith,endswith,trim\n");
         printf("[v12tool] add{schema: a:number,b:number} upper{schema: s:string}\n");
         return;
     }
@@ -179,8 +179,9 @@ static inline void v12tool_cmd(const char *arg) {
         return;
     }
     if (strcmp(tool, "sub") == 0 || strcmp(tool, "mul") == 0 ||
-        strcmp(tool, "div") == 0 || strcmp(tool, "mod") == 0 || strcmp(tool, "abs") == 0) {
-        int ia2, ib2; int need2 = strcmp(tool, "abs") != 0;
+        strcmp(tool, "div") == 0 || strcmp(tool, "mod") == 0 || strcmp(tool, "abs") == 0 ||
+        strcmp(tool, "pow") == 0 || strcmp(tool, "neg") == 0) {
+        int ia2, ib2; int need2 = (strcmp(tool, "abs") != 0 && strcmp(tool, "neg") != 0);
         if (!v12_arg(&a, "a", &ia2) || !a.is_num[ia2] || (need2 && (!v12_arg(&a, "b", &ib2) || !a.is_num[ib2])) || a.n != (need2 ? 2 : 1)) {
             printf("{\"status\":\"error\",\"tool\":\"%s\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n", tool); return;
         }
@@ -189,12 +190,27 @@ static inline void v12tool_cmd(const char *arg) {
         else if (strcmp(tool, "mul") == 0) r = va * vb;
         else if (strcmp(tool, "div") == 0) { if (fabs(vb) < 1e-15) { printf("{\"status\":\"error\",\"tool\":\"div\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"div_zero\"}\n"); return; } r = va / vb; }
         else if (strcmp(tool, "mod") == 0) { if (fabs(vb) < 1e-15) { printf("{\"status\":\"error\",\"tool\":\"mod\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"div_zero\"}\n"); return; } r = fmod(va, vb); }
+        else if (strcmp(tool, "pow") == 0) { if (vb < -4 || vb > 8) { printf("{\"status\":\"error\",\"tool\":\"pow\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n"); return; } r = pow(va, vb); }
+        else if (strcmp(tool, "neg") == 0) r = -va;
         else r = fabs(va);
         printf("{\"status\":\"ok\",\"tool\":\"%s\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":%.10g}\n", tool, r); return;
     }
     if (strcmp(tool, "reverse") == 0 || strcmp(tool, "lower") == 0 ||
         strcmp(tool, "length") == 0 || strcmp(tool, "concat") == 0 ||
-        strcmp(tool, "repeat") == 0 || strcmp(tool, "max") == 0 || strcmp(tool, "min") == 0) {
+        strcmp(tool, "repeat") == 0 || strcmp(tool, "max") == 0 || strcmp(tool, "min") == 0 ||
+        strcmp(tool, "eq") == 0 || strcmp(tool, "startswith") == 0 ||
+        strcmp(tool, "endswith") == 0 || strcmp(tool, "trim") == 0) {
+        if (strcmp(tool, "eq") == 0 || strcmp(tool, "startswith") == 0 || strcmp(tool, "endswith") == 0) {
+            int ia2, ib2;
+            if (!v12_arg(&a, "a", &ia2) || !v12_arg(&a, "b", &ib2) || a.is_num[ia2] || a.is_num[ib2] || a.n != 2) {
+                printf("{\"status\":\"error\",\"tool\":\"%s\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n", tool); return;
+            }
+            int yes = strcmp(tool, "eq") == 0 ? (strcmp(a.str[ia2], a.str[ib2]) == 0)
+                    : strcmp(tool, "startswith") == 0 ? (strncmp(a.str[ia2], a.str[ib2], strlen(a.str[ib2])) == 0)
+                    : (strlen(a.str[ia2]) >= strlen(a.str[ib2]) && strcmp(a.str[ia2] + strlen(a.str[ia2]) - strlen(a.str[ib2]), a.str[ib2]) == 0);
+            printf("{\"status\":\"ok\",\"tool\":\"%s\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":\"%s\"}\n", tool, yes ? "true" : "false");
+            return;
+        }
         if (strcmp(tool, "concat") == 0) {
             int ia2, ib2;
             if (!v12_arg(&a, "a", &ia2) || !v12_arg(&a, "b", &ib2) || a.is_num[ia2] || a.is_num[ib2] || a.n != 2) {
@@ -230,6 +246,13 @@ static inline void v12tool_cmd(const char *arg) {
             char out[512]; out[0] = 0;
             for (int k = 0; k < (int)a.num[in] && strlen(out) + strlen(a.str[is]) < sizeof out; ++k) strcat(out, a.str[is]);
             printf("{\"status\":\"ok\",\"tool\":\"repeat\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":\"%s\"}\n", out);
+            return;
+        }
+        if (strcmp(tool, "trim") == 0) {
+            const char *q = a.str[is]; const char *e = q + strlen(q);
+            while (*q && (*q == ' ' || *q == '\t')) q++;
+            while (e > q && (e[-1] == ' ' || e[-1] == '\t')) e--;
+            printf("{\"status\":\"ok\",\"tool\":\"trim\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":\"%.*s\"}\n", (int)(e - q), q);
             return;
         }
         char out[128]; int k = 0;
