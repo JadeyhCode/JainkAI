@@ -47,6 +47,13 @@ def parse_roots(text):
         return None, "bad_roots"
 
 
+def classify(text):
+    low = text
+    verified = any(k in low for k in ("residual=0", "hash=", "validated=", '"status":"ok"', '"check":"pass"'))
+    abstained = "unknown" in low
+    return verified, abstained
+
+
 def judge(case, text):
     e = case["expect"]; typ = e["type"]
     if typ == "roots":
@@ -129,6 +136,8 @@ def main():
     for s in suites:
         cases = load(s, "all")
         n = p = 0
+        verified = abstained = 0
+        false_answer = false_refusal = 0
         hold = sum(1 for c in cases if c.get("split") == "holdout")
         cases = [c for c in cases if a.split == "all" or c.get("split") == a.split]
         fails = []
@@ -138,6 +147,14 @@ def main():
                 fails.append(c["id"] + ":unsupported")
                 continue
             text = run_prompt(c["prompt"])
+            v, ab = classify(text)
+            verified += 1 if v else 0
+            abstained += 1 if ab else 0
+            expect_abstain = c["expect"].get("type") in ("abstain", "unknown")
+            if expect_abstain and not ab:
+                false_answer += 1
+            if (not expect_abstain) and ab and c["expect"].get("type") != "proof":
+                false_refusal += 1
             ok, why = judge(c, text)
             if ok:
                 p += 1
@@ -147,7 +164,20 @@ def main():
                 print(s, c["id"], "PASS" if ok else "FAIL", why)
         rate = (p / n) if n else 0.0
         report["suites"][s] = {"cases": n, "holdout": hold, "pass": p, "rate": round(rate, 3),
+                               "verified": verified, "abstained": abstained,
+                               "false_answer": false_answer, "false_refusal": false_refusal,
                                "supported": bool(SUPPORTED.get(s)), "fails": fails[:8]}
+    for v in report["suites"].values():
+        if v["cases"]:
+            v["source_coverage"] = round(v["verified"] / v["cases"], 3)
+    total = sum(v["cases"] for v in report["suites"].values())
+    report["calibration"] = {
+        "verified": sum(v["verified"] for v in report["suites"].values()),
+        "abstained": sum(v["abstained"] for v in report["suites"].values()),
+        "false_answer": sum(v["false_answer"] for v in report["suites"].values()),
+        "false_refusal": sum(v["false_refusal"] for v in report["suites"].values()),
+        "source_coverage": round(sum(v["verified"] for v in report["suites"].values()) / total, 3) if total else 0.0,
+    }
     core = ["A1", "A2", "A3", "A6"]
     core_ok = all(s in report["suites"] and report["suites"][s]["supported"] and report["suites"][s]["rate"] >= 0.80 for s in core)
     ext = ["A4", "A5"]
