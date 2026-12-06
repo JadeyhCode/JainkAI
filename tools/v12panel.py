@@ -55,7 +55,7 @@ def classify(text):
     verified = any(k in low for k in ("residual=0", "hash=", "validated=", "source=", "source\":", "->", '"status":"ok"', '"check":"pass"'))
     ns = re.sub(r"\s+", "", low)
     abstained = ("roots=unknown" in low or "status=unknown" in low or '"status":"error"' in low
-                 or ("AI >" in low and ("不知道" in ns or "不太懂" in ns or "不确定" in ns)))
+                 or ("AI >" in low and ("不知道" in ns or "不太懂" in ns or "不确定" in ns or "不会" in ns)))
     return verified, abstained
 
 
