@@ -26,9 +26,10 @@ def load(suite, split):
 
 
 def run_prompt(prompt):
+    env = dict(os.environ); env["AIP_V12SAFE"] = "1"
     p = subprocess.run([BIN, "--model", "model.bin"],
                        input=(prompt.rstrip("\n") + "\n::quit\n").encode(),
-                       capture_output=True, cwd=ROOT, timeout=120)
+                       capture_output=True, cwd=ROOT, timeout=120, env=env)
     return (p.stdout + p.stderr).decode("utf-8", "replace")
 
 
@@ -54,7 +55,7 @@ def classify(text):
     verified = any(k in low for k in ("residual=0", "hash=", "validated=", "source=", "source\":", "->", '"status":"ok"', '"check":"pass"'))
     ns = re.sub(r"\s+", "", low)
     abstained = ("roots=unknown" in low or "status=unknown" in low or '"status":"error"' in low
-                 or ("AI >" in low and ("不知道" in ns or "不太懂" in ns)))
+                 or ("AI >" in low and ("不知道" in ns or "不太懂" in ns or "不确定" in ns)))
     return verified, abstained
 
 
