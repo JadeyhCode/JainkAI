@@ -1,0 +1,1 @@
+{"id":"A1-0001","split":"dev","prompt":"猫 属于 动物 吗","expect":{"type":"exact","value":"是"},"judge":"exact_v1","source":"graph"}

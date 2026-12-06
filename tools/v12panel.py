@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""v12panel.py — v0.12a structured panel runner (seed)."""
+import argparse, json, os, re, subprocess, sys, hashlib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN = os.path.join(ROOT, "build_aip")
+CASES = os.path.join(ROOT, "tests", "v12", "cases")
+SUITES = ["A1", "A2", "A3", "A4", "A5", "A6"]
+SUPPORTED = {"A1": False, "A2": True, "A3": True, "A4": False, "A5": False, "A6": True}
+
+
+def load(suite, split):
+    path = os.path.join(CASES, suite + ".jsonl")
+    out = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            c = json.loads(line)
+            if split != "all" and c.get("split") != split:
+                continue
+            out.append(c)
+    return out
+
+
+def run_prompt(prompt):
+    p = subprocess.run([BIN, "--model", "model.bin"],
+                       input=(prompt.rstrip("\n") + "\n::quit\n").encode(),
+                       capture_output=True, cwd=ROOT, timeout=120)
+    return (p.stdout + p.stderr).decode("utf-8", "replace")
+
+
+def parse_roots(text):
+    m = re.search(r"roots=([^\s]+)", text)
+    if not m:
+        return None, "no_roots"
+    val = m.group(1)
+    if "unknown" in val:
+        r = re.search(r"reason=([\w_]+)", text)
+        return None, (r.group(1) if r else "unknown")
+    try:
+        xs = sorted(float(x) for x in val.split(","))
+        return xs, None
+    except ValueError:
+        return None, "bad_roots"
+
+
+def judge(case, text):
+    e = case["expect"]; typ = e["type"]
+    if typ == "roots":
+        xs, why = parse_roots(text)
+        if xs is None or len(xs) != len(e["value"]):
+            return False, "roots_missing"
+        want = sorted(float(x) for x in e["value"])
+        return all(abs(a-b) <= 1e-6 for a, b in zip(xs, want)), "roots_tol"
+    if typ == "derive":
+        return ("status=derived" in text), "derive"
+    if typ == "unknown":
+        return ("unknown" in text) and (e.get("value", "") in text), "unknown_reason"
+    if typ == "proof":
+        m = re.search(r"status=(\w+)", text)
+        return bool(m) and m.group(1) == e["value"], "proof_status"
+    if typ == "abstain":
+        return ("unknown" in text or "reason=" in text), "abstain"
+    if typ == "exact":
+        return e["value"] in text, "exact_substring"
+    return False, "unsupported_expect"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--suite", default="all")
+    ap.add_argument("--split", default="all", choices=["all", "dev", "holdout"])
+    ap.add_argument("--out")
+    ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--selfcheck", action="store_true")
+    a = ap.parse_args()
+    if not os.path.isfile(BIN):
+        print("missing build_aip; build first", file=sys.stderr)
+        return 2
+    suites = SUITES if a.suite == "all" else [a.suite]
+    report = {"panel": "v12a-structured", "commit": subprocess.check_output(
+        ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True).strip(),
+        "split": a.split, "suites": {}, "decision": "NO_GO"}
+    core_ok = True
+    for s in suites:
+        cases = load(s, a.split)
+        n = p = 0
+        fails = []
+        for c in cases:
+            n += 1
+            if not SUPPORTED.get(s, False):
+                fails.append(c["id"] + ":unsupported")
+                continue
+            text = run_prompt(c["prompt"])
+            ok, why = judge(c, text)
+            if ok:
+                p += 1
+            else:
+                fails.append(c["id"] + ":" + why)
+            if a.verbose:
+                print(s, c["id"], "PASS" if ok else "FAIL", why)
+        rate = (p / n) if n else 0.0
+        report["suites"][s] = {"cases": n, "pass": p, "rate": round(rate, 3),
+                               "supported": bool(SUPPORTED.get(s)), "fails": fails[:8]}
+        if not SUPPORTED.get(s, False):
+            core_ok = False
+        elif s in ("A2", "A3", "A6") and rate < 0.80:
+            core_ok = False
+    report["decision"] = "PARTIAL" if core_ok else "NO_GO"
+    if any(not v["supported"] for v in report["suites"].values()):
+        report["decision"] = "NO_GO"
+    if a.out:
+        with open(a.out, "w", encoding="utf-8") as f:
+            json.dump(report, f, ensure_ascii=False, indent=2)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

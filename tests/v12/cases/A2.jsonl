@@ -1,0 +1,4 @@
+{"id":"A2-0001","split":"dev","prompt":"::gquad check 1 -3 2","expect":{"type":"roots","value":[2,1]},"judge":"roots_tol_1e-6","source":"gquad"}
+{"id":"A2-0002","split":"dev","prompt":"::gquad check 2 5 -3","expect":{"type":"roots","value":[0.5,-3]},"judge":"roots_tol_1e-6","source":"gquad"}
+{"id":"A2-0003","split":"dev","prompt":"::gquad derive","expect":{"type":"derive","value":"derived"},"judge":"derive_v1","source":"gquad"}
+{"id":"A2-0004","split":"holdout","prompt":"::gquad check 1 0 1","expect":{"type":"unknown","value":"discriminant_negative"},"judge":"unknown_reason_v1","source":"gquad"}

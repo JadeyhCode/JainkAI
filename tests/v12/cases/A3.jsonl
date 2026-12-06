@@ -1,0 +1,4 @@
+{"id":"A3-0001","split":"dev","prompt":"::gres prove Q(a) | P(a) ; ~P(?x) v Q(?x)","expect":{"type":"proof","value":"proved"},"judge":"proof_v1","source":"gres"}
+{"id":"A3-0002","split":"dev","prompt":"::gres prove Q(b) | P(a) ; ~P(?x) v Q(?x)","expect":{"type":"proof","value":"unknown"},"judge":"proof_v1","source":"gres"}
+{"id":"A3-0003","split":"dev","prompt":"::gsld prove N(succ(zero)) | N(zero) ; N(succ(?x)) :- N(?x)","expect":{"type":"proof","value":"proved"},"judge":"proof_v1","source":"gsld"}
+{"id":"A3-0004","split":"holdout","prompt":"::gsld prove N(succ(succ(zero))) | N(zero) ; N(succ(?x)) :- N(?x)","expect":{"type":"proof","value":"proved"},"judge":"proof_v1","source":"gsld"}

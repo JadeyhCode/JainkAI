@@ -1,0 +1,1 @@
+{"id":"A4-0001","split":"dev","prompt":"（工具调用用例待冻结）","expect":{"type":"toolcall","value":{}},"judge":"jsonschema_v1","source":"todo"}

@@ -1,0 +1,2 @@
+{"id":"A6-0001","split":"dev","prompt":"::gquad check 0 2 1","expect":{"type":"abstain","value":"unknown"},"judge":"abstain_v1","source":"gquad"}
+{"id":"A6-0002","split":"dev","prompt":"::gquad check 1 0 1","expect":{"type":"abstain","value":"unknown"},"judge":"abstain_v1","source":"gquad"}
