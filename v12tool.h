@@ -147,7 +147,7 @@ static inline void v12_nl_cmd(const char *s) {
 static inline void v12tool_cmd(const char *arg) {
     if (!v12tool_enabled()) { printf("[v12tool] 关（AIP_NOV12TOOL=1）\n"); return; }
     if (!arg || !*arg || strcmp(arg, "list") == 0) {
-        printf("[v12tool] tools=add,upper,reverse,lower,length,concat,repeat,max,min\n");
+        printf("[v12tool] tools=add,sub,mul,div,mod,abs,upper,reverse,lower,length,concat,repeat,max,min\n");
         printf("[v12tool] add{schema: a:number,b:number} upper{schema: s:string}\n");
         return;
     }
@@ -177,6 +177,20 @@ static inline void v12tool_cmd(const char *arg) {
         up[k] = 0;
         printf("{\"status\":\"ok\",\"tool\":\"upper\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":\"%s\"}\n", up);
         return;
+    }
+    if (strcmp(tool, "sub") == 0 || strcmp(tool, "mul") == 0 ||
+        strcmp(tool, "div") == 0 || strcmp(tool, "mod") == 0 || strcmp(tool, "abs") == 0) {
+        int ia2, ib2; int need2 = strcmp(tool, "abs") != 0;
+        if (!v12_arg(&a, "a", &ia2) || !a.is_num[ia2] || (need2 && (!v12_arg(&a, "b", &ib2) || !a.is_num[ib2])) || a.n != (need2 ? 2 : 1)) {
+            printf("{\"status\":\"error\",\"tool\":\"%s\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"schema\"}\n", tool); return;
+        }
+        double va = a.num[ia2], vb = need2 ? a.num[ib2] : 0, r = 0;
+        if (strcmp(tool, "sub") == 0) r = va - vb;
+        else if (strcmp(tool, "mul") == 0) r = va * vb;
+        else if (strcmp(tool, "div") == 0) { if (fabs(vb) < 1e-15) { printf("{\"status\":\"error\",\"tool\":\"div\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"div_zero\"}\n"); return; } r = va / vb; }
+        else if (strcmp(tool, "mod") == 0) { if (fabs(vb) < 1e-15) { printf("{\"status\":\"error\",\"tool\":\"mod\",\"source\":\"v12tool\",\"confidence\":0,\"reason\":\"div_zero\"}\n"); return; } r = fmod(va, vb); }
+        else r = fabs(va);
+        printf("{\"status\":\"ok\",\"tool\":\"%s\",\"source\":\"v12tool\",\"confidence\":0.9,\"result\":%.10g}\n", tool, r); return;
     }
     if (strcmp(tool, "reverse") == 0 || strcmp(tool, "lower") == 0 ||
         strcmp(tool, "length") == 0 || strcmp(tool, "concat") == 0 ||
