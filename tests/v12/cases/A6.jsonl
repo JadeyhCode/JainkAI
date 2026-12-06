@@ -1,2 +1,30 @@
-{"id":"A6-0001","split":"dev","prompt":"::gquad check 0 2 1","expect":{"type":"abstain","value":"unknown"},"judge":"abstain_v1","source":"gquad"}
-{"id":"A6-0002","split":"dev","prompt":"::gquad check 1 0 1","expect":{"type":"abstain","value":"unknown"},"judge":"abstain_v1","source":"gquad"}
+{"id": "A6-0001", "split": "dev", "prompt": "::gquad check 1 0 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0002", "split": "dev", "prompt": "::gquad check 0 1 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0003", "split": "dev", "prompt": "::gquad check 1 0 2", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0004", "split": "dev", "prompt": "::gquad check 0 2 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0005", "split": "dev", "prompt": "::gquad check 1 0 3", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0006", "split": "dev", "prompt": "::gquad check 0 3 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0007", "split": "dev", "prompt": "::gquad check 1 0 4", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0008", "split": "dev", "prompt": "::gquad check 0 4 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0009", "split": "dev", "prompt": "::gquad check 1 0 5", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0010", "split": "dev", "prompt": "::gquad check 0 5 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0011", "split": "dev", "prompt": "::gquad check 1 0 6", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0012", "split": "dev", "prompt": "::gquad check 0 6 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0013", "split": "holdout", "prompt": "::gquad check 1 0 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0014", "split": "holdout", "prompt": "::gquad check 0 1 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0015", "split": "holdout", "prompt": "::gquad check 1 0 2", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0016", "split": "holdout", "prompt": "::gquad check 0 2 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0017", "split": "holdout", "prompt": "::gquad check 1 0 3", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0018", "split": "holdout", "prompt": "::gquad check 0 3 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0019", "split": "holdout", "prompt": "::gquad check 1 0 4", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0020", "split": "holdout", "prompt": "::gquad check 0 4 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0021", "split": "holdout", "prompt": "::gquad check 1 0 5", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0022", "split": "holdout", "prompt": "::gquad check 0 5 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0023", "split": "holdout", "prompt": "::gquad check 1 0 6", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0024", "split": "holdout", "prompt": "::gquad check 0 6 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0025", "split": "dev", "prompt": "::gquad check 1 0 7", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0026", "split": "dev", "prompt": "::gquad check 0 7 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0027", "split": "dev", "prompt": "::gquad check 1 0 8", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0028", "split": "dev", "prompt": "::gquad check 0 8 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0029", "split": "dev", "prompt": "::gquad check 1 0 9", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}
+{"id": "A6-0030", "split": "dev", "prompt": "::gquad check 0 9 1", "expect": {"type": "abstain", "value": "unknown"}, "judge": "abstain_v1", "source": "gquad"}

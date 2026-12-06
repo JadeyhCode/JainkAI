@@ -127,8 +127,10 @@ def main():
         ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True).strip(),
         "split": a.split, "suites": {}, "decision": "NO_GO"}
     for s in suites:
-        cases = load(s, a.split)
+        cases = load(s, "all")
         n = p = 0
+        hold = sum(1 for c in cases if c.get("split") == "holdout")
+        cases = [c for c in cases if a.split == "all" or c.get("split") == a.split]
         fails = []
         for c in cases:
             n += 1
@@ -144,13 +146,13 @@ def main():
             if a.verbose:
                 print(s, c["id"], "PASS" if ok else "FAIL", why)
         rate = (p / n) if n else 0.0
-        report["suites"][s] = {"cases": n, "pass": p, "rate": round(rate, 3),
+        report["suites"][s] = {"cases": n, "holdout": hold, "pass": p, "rate": round(rate, 3),
                                "supported": bool(SUPPORTED.get(s)), "fails": fails[:8]}
     core = ["A1", "A2", "A3", "A6"]
     core_ok = all(s in report["suites"] and report["suites"][s]["supported"] and report["suites"][s]["rate"] >= 0.80 for s in core)
     ext = ["A4", "A5"]
     ext_ok = all(s in report["suites"] and report["suites"][s]["supported"] and report["suites"][s]["rate"] >= 0.70 for s in ext)
-    seed_ok = all(v["cases"] >= 20 for v in report["suites"].values())
+    seed_ok = all(v["cases"] >= 30 and v["holdout"] >= 8 for v in report["suites"].values())
     if core_ok and ext_ok and seed_ok:
         report["decision"] = "GO_NARROW"
     elif core_ok and ext_ok:
