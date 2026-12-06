@@ -6,8 +6,8 @@ import argparse, json, os, re, subprocess, sys, hashlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "build_aip")
 CASES = os.path.join(ROOT, "tests", "v12", "cases")
-SUITES = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"]
-SUPPORTED = {"A1": True, "A2": True, "A3": True, "A4": True, "A5": True, "A6": True, "A7": True, "A8": True}
+SUITES = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"]
+SUPPORTED = {"A1": True, "A2": True, "A3": True, "A4": True, "A5": True, "A6": True, "A7": True, "A8": True, "A9": True}
 
 
 def load(suite, split):
@@ -152,7 +152,10 @@ def main():
             if not SUPPORTED.get(s, False):
                 fails.append(c["id"] + ":unsupported")
                 continue
-            text = run_prompt(c["prompt"])
+            prompt = c["prompt"]
+            if s == "A9":
+                prompt = "::v12tool ask " + prompt
+            text = run_prompt(prompt)
             v, ab = classify(text)
             verified += 1 if v else 0
             abstained += 1 if ab else 0

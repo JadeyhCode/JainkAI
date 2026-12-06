@@ -93,6 +93,57 @@ static inline int v12_arg(const V12Args *a, const char *k, int *idx) {
     return 0;
 }
 
+
+static inline int v12_ascii_word(const char *s, char *out, size_t cap) {
+    const char *best = NULL; size_t bestlen = 0;
+    for (const char *p = s; *p; ) {
+        if (isalnum((unsigned char)*p) || *p == '_') {
+            const char *q = p; while (*q && (isalnum((unsigned char)*q) || *q == '_')) q++;
+            if ((size_t)(q - p) > bestlen) { best = p; bestlen = (size_t)(q - p); }
+            p = q;
+        } else p++;
+    }
+    if (!best || bestlen >= cap) return 0;
+    memcpy(out, best, bestlen); out[bestlen] = 0; return 1;
+}
+
+/* 窄 NL→工具：只认 add/upper 的受控句式；失败明确拒绝，不猜。 */
+static inline void v12_nl_cmd(const char *s) {
+    if (!s || !*s) { printf("{\"status\":\"error\",\"source\":\"v12nl\",\"reason\":\"empty\"}\n"); return; }
+    int want_add = strstr(s, "相加") || strstr(s, "加") || strstr(s, "sum") || strstr(s, "add");
+    int want_upper = strstr(s, "大写") || strstr(s, "upper") || strstr(s, "uppercase");
+    if (want_add) {
+        double nums[2]; int n = 0;
+        for (const char *p = s; *p && n < 2; ) {
+            if ((*p >= '0' && *p <= '9') || (*p == '-' && p[1] >= '0' && p[1] <= '9')) {
+                char *end = NULL; double v = strtod(p, &end);
+                if (end == p) break;
+                nums[n++] = v; p = end;
+            } else p++;
+        }
+        if (n == 2) {
+            printf("{\"status\":\"ok\",\"tool\":\"add\",\"source\":\"v12nl\",\"confidence\":0.9,\"result\":%.10g}\n", nums[0] + nums[1]);
+            return;
+        }
+        printf("{\"status\":\"error\",\"source\":\"v12nl\",\"reason\":\"need_two_numbers\"}\n"); return;
+    }
+    if (want_upper) {
+        char w[128];
+        if (v12_ascii_word(s, w, sizeof w)) {
+            char up[128]; int k = 0;
+            for (; w[k] && k < 127; ++k) up[k] = (char)toupper((unsigned char)w[k]);
+            up[k] = 0;
+            if (strcmp(w, "upper") == 0 || strcmp(w, "uppercase") == 0) {
+                printf("{\"status\":\"error\",\"source\":\"v12nl\",\"reason\":\"need_string\"}\n"); return;
+            }
+            printf("{\"status\":\"ok\",\"tool\":\"upper\",\"source\":\"v12nl\",\"confidence\":0.9,\"result\":\"%s\"}\n", up);
+            return;
+        }
+        printf("{\"status\":\"error\",\"source\":\"v12nl\",\"reason\":\"need_string\"}\n"); return;
+    }
+    printf("{\"status\":\"error\",\"source\":\"v12nl\",\"reason\":\"unsupported_intent\"}\n");
+}
+
 static inline void v12tool_cmd(const char *arg) {
     if (!v12tool_enabled()) { printf("[v12tool] 关（AIP_NOV12TOOL=1）\n"); return; }
     if (!arg || !*arg || strcmp(arg, "list") == 0) {
@@ -100,7 +151,8 @@ static inline void v12tool_cmd(const char *arg) {
         printf("[v12tool] add{schema: a:number,b:number} upper{schema: s:string}\n");
         return;
     }
-    if (strncmp(arg, "call ", 5) != 0) { printf("[v12tool] 用法：list | call <tool> <json>\n"); return; }
+    if (strncmp(arg, "ask ", 4) == 0) { v12_nl_cmd(arg + 4); return; }
+    if (strncmp(arg, "call ", 5) != 0) { printf("[v12tool] 用法：list | call <tool> <json> | ask <sentence>\n"); return; }
     const char *p = arg + 5;
     char tool[32]; int tn = 0;
     while (*p && *p != ' ' && tn < 31) tool[tn++] = *p++;
