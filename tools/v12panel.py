@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "build_aip")
 CASES = os.path.join(ROOT, "tests", "v12", "cases")
 SUITES = ["A1", "A2", "A3", "A4", "A5", "A6"]
-SUPPORTED = {"A1": False, "A2": True, "A3": True, "A4": False, "A5": False, "A6": True}
+SUPPORTED = {"A1": True, "A2": True, "A3": True, "A4": False, "A5": False, "A6": True}
 
 
 def load(suite, split):
@@ -62,6 +62,21 @@ def judge(case, text):
     if typ == "proof":
         m = re.search(r"status=(\w+)", text)
         return bool(m) and m.group(1) == e["value"], "proof_status"
+    if typ == "answer_label":
+        line = ""
+        for ln in text.splitlines():
+            if "AI >" in ln:
+                line = ln.split("AI >", 1)[1]
+        line = re.sub(r"\s+", "", line)
+        if line.startswith("不对"):
+            got = "不对"
+        elif line.startswith("对"):
+            got = "对"
+        elif "不知道" in line or "不懂" in line or "不确定" in line or "不会" in line or "太懂" in line:
+            got = "不知道"
+        else:
+            got = "other"
+        return got == e["value"], "answer_label:" + got
     if typ == "abstain":
         return ("unknown" in text or "reason=" in text), "abstain"
     if typ == "exact":

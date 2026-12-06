@@ -1,1 +1,4 @@
-{"id":"A1-0001","split":"dev","prompt":"猫 属于 动物 吗","expect":{"type":"exact","value":"是"},"judge":"exact_v1","source":"graph"}
+{"id":"A1-0001","split":"dev","prompt":"猫 属于 动物 吗","expect":{"type":"answer_label","value":"对"},"judge":"answer_label_v1","source":"graph"}
+{"id":"A1-0002","split":"dev","prompt":"猫 属于 植物 吗","expect":{"type":"answer_label","value":"不对"},"judge":"answer_label_v1","source":"graph"}
+{"id":"A1-0003","split":"dev","prompt":"鲸鱼 属于 动物 吗","expect":{"type":"answer_label","value":"不知道"},"judge":"answer_label_v1","source":"graph"}
+{"id":"A1-0004","split":"holdout","prompt":"火星 属于 动物 吗","expect":{"type":"answer_label","value":"不知道"},"judge":"answer_label_v1","source":"graph"}
