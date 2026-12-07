@@ -42,13 +42,26 @@ static inline int up_compile_horn(const char *goal, const char *body, char *out,
     }
     for (int r = 0; r < g_sld.nr; ++r) {
         HnRule *u = &g_sld.rules[r];
-        for (int b = 0; b < u->nb; ++b)
-            if (u->body[b].neg || strcmp(u->body[b].pred, "eq") == 0) return 0;
+        int skip_rule = 0;
+        for (int b = 0; b < u->nb; ++b) {
+            if (strcmp(u->body[b].pred, "eq") == 0) return 0;
+            if (!u->body[b].neg) continue;
+            int varmed = 0;
+            for (int a = 0; a < u->body[b].nargs; ++a)
+                if (strchr(u->body[b].arg[a], '?')) { varmed = 1; break; }
+            if (varmed) return 0;
+            HnEnv env; memset(&env, 0, sizeof env);
+            char st[4][160]; int sn = 0;
+            if (sld_prove(&u->body[b], &env, 8, 64, st, &sn)) { skip_rule = 1; break; }
+            /* ground not R(a) 且 R(a) 不可证 ⇒ 该负文字可消掉 */
+        }
+        if (skip_rule) continue;
         char h[256]; up_atom_text(&u->head, h, sizeof h);
         int w = snprintf(out + off, cap - off, " ; %s", h);
         if (w <= 0 || (size_t)(off + w) >= cap) return 0;
         off += w;
         for (int b = 0; b < u->nb; ++b) {
+            if (u->body[b].neg) continue;
             char btxt[256]; up_atom_text(&u->body[b], btxt, sizeof btxt);
             w = snprintf(out + off, cap - off, " v ~%s", btxt);
             if (w <= 0 || (size_t)(off + w) >= cap) return 0;
