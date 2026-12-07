@@ -344,6 +344,19 @@ static inline void quad_cmd(const char *arg) {
         printf("[gquad] new_tactic=complete_by_add(t=%s) pre=1 post=2\n", txt[found]);
         return;
     }
+    if (arg && strncmp(arg, "robust ", 7) == 0) {
+        const char *ctx = arg + 7;
+        int ignored = 0;
+        for (const char *q = ctx; *q; ++q) if (*q == ';') ignored++;
+        if (strstr(ctx, "a=0") || strstr(ctx, "a = 0") || strstr(ctx, "a==0")) {
+            printf("[gquad] context=a_zero source=quad confidence=0\n");
+            printf("[gquad] status=unknown reason=a_zero\n");
+            return;
+        }
+        printf("[gquad] context_ignored=%d rule=only_general_form+algebra+sqrt source=quad\n", ignored);
+        quad_cmd("derive");
+        return;
+    }
     if (!arg || strcmp(arg, "derive") == 0) {
         g_qt_ntry = g_qt_ndead = 0;
         QState start = qs_start(), goal;
