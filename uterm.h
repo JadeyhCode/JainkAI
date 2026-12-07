@@ -32,7 +32,7 @@ static inline void uterm_cmd(const char *arg) {
     rest = arg + off;
     while (*rest == ' ') rest++;
     if (strcmp(kind, "program") == 0) {
-        if (strcmp(op, "encode") == 0) {
+        if (strcmp(op, "encode") == 0 || strcmp(op, "roundtrip") == 0) {
             char out[512]; size_t off = (size_t)snprintf(out, sizeof out, "program(");
             const char *p = rest; int first = 1;
             while (p && *p) {
@@ -51,6 +51,7 @@ static inline void uterm_cmd(const char *arg) {
             }
             snprintf(out + off, sizeof out - off, ")");
             printf("[uterm] kind=program term=%s source=uterm confidence=0.99\n", out);
+            if (strcmp(op, "roundtrip") == 0) { char sub[600]; snprintf(sub, sizeof sub, "decode program %s", out); uterm_cmd(sub); }
             return;
         }
         if (strcmp(op, "decode") == 0) {
@@ -77,7 +78,7 @@ static inline void uterm_cmd(const char *arg) {
         }
     }
     if (strcmp(kind, "graph") == 0) {
-        if (strcmp(op, "encode") == 0) {
+        if (strcmp(op, "encode") == 0 || strcmp(op, "roundtrip") == 0) {
             char out[512]; size_t off = (size_t)snprintf(out, sizeof out, "graph(");
             const char *p = rest; int first = 1;
             while (p && *p) {
@@ -96,6 +97,7 @@ static inline void uterm_cmd(const char *arg) {
             }
             snprintf(out + off, sizeof out - off, ")");
             printf("[uterm] kind=graph term=%s source=uterm confidence=0.99\n", out);
+            if (strcmp(op, "roundtrip") == 0) { char sub[600]; snprintf(sub, sizeof sub, "decode graph %s", out); uterm_cmd(sub); }
             return;
         }
         if (strcmp(op, "decode") == 0) {
@@ -122,7 +124,7 @@ static inline void uterm_cmd(const char *arg) {
         }
     }
     if (strcmp(kind, "grammar") == 0) {
-        if (strcmp(op, "encode") == 0) {
+        if (strcmp(op, "encode") == 0 || strcmp(op, "roundtrip") == 0) {
             char out[512]; size_t off = (size_t)snprintf(out, sizeof out, "grammar(");
             const char *p = rest; int first = 1;
             while (p && *p) {
@@ -147,6 +149,7 @@ static inline void uterm_cmd(const char *arg) {
             }
             snprintf(out + off, sizeof out - off, ")");
             printf("[uterm] kind=grammar term=%s source=uterm confidence=0.99\n", out);
+            if (strcmp(op, "roundtrip") == 0) { char sub[600]; snprintf(sub, sizeof sub, "decode grammar %s", out); uterm_cmd(sub); }
             return;
         }
         if (strcmp(op, "decode") == 0) {
@@ -229,7 +232,7 @@ static inline void uterm_cmd(const char *arg) {
         }
     }
     if (strcmp(kind, "program") == 0) {
-        if (strcmp(op, "encode") == 0) {
+        if (strcmp(op, "encode") == 0 || strcmp(op, "roundtrip") == 0) {
             char out[512]; size_t off = (size_t)snprintf(out, sizeof out, "program(");
             const char *p = rest; int first = 1;
             while (p && *p) {
@@ -248,6 +251,7 @@ static inline void uterm_cmd(const char *arg) {
             }
             snprintf(out + off, sizeof out - off, ")");
             printf("[uterm] kind=program term=%s source=uterm confidence=0.99\n", out);
+            if (strcmp(op, "roundtrip") == 0) { char sub[600]; snprintf(sub, sizeof sub, "decode program %s", out); uterm_cmd(sub); }
             return;
         }
         if (strcmp(op, "decode") == 0) {
@@ -274,7 +278,7 @@ static inline void uterm_cmd(const char *arg) {
         }
     }
     if (strcmp(kind, "graph") == 0) {
-        if (strcmp(op, "encode") == 0) {
+        if (strcmp(op, "encode") == 0 || strcmp(op, "roundtrip") == 0) {
             char out[512]; size_t off = (size_t)snprintf(out, sizeof out, "graph(");
             const char *p = rest; int first = 1;
             while (p && *p) {
@@ -293,6 +297,7 @@ static inline void uterm_cmd(const char *arg) {
             }
             snprintf(out + off, sizeof out - off, ")");
             printf("[uterm] kind=graph term=%s source=uterm confidence=0.99\n", out);
+            if (strcmp(op, "roundtrip") == 0) { char sub[600]; snprintf(sub, sizeof sub, "decode graph %s", out); uterm_cmd(sub); }
             return;
         }
         if (strcmp(op, "decode") == 0) {
@@ -319,7 +324,7 @@ static inline void uterm_cmd(const char *arg) {
         }
     }
     if (strcmp(kind, "grammar") == 0) {
-        if (strcmp(op, "encode") == 0) {
+        if (strcmp(op, "encode") == 0 || strcmp(op, "roundtrip") == 0) {
             char out[512]; size_t off = (size_t)snprintf(out, sizeof out, "grammar(");
             const char *p = rest; int first = 1;
             while (p && *p) {
@@ -344,6 +349,7 @@ static inline void uterm_cmd(const char *arg) {
             }
             snprintf(out + off, sizeof out - off, ")");
             printf("[uterm] kind=grammar term=%s source=uterm confidence=0.99\n", out);
+            if (strcmp(op, "roundtrip") == 0) { char sub[600]; snprintf(sub, sizeof sub, "decode grammar %s", out); uterm_cmd(sub); }
             return;
         }
         if (strcmp(op, "decode") == 0) {

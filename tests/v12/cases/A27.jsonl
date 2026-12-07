@@ -1,0 +1,9 @@
+{"id": "A27-0001", "split": "dev", "prompt": "::uterm roundtrip grammar S -> NP VP", "expect": {"type": "contains", "value": ["term=grammar(rule(S,NP,VP))", "rules=S -> NP VP"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A27-0002", "split": "dev", "prompt": "::uterm roundtrip grammar A -> B C", "expect": {"type": "contains", "value": ["term=grammar(rule(A,B,C))", "rules=A -> B C"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A27-0003", "split": "dev", "prompt": "::uterm roundtrip graph 猫 属于 动物", "expect": {"type": "contains", "value": ["term=graph(edge(猫,属于,动物))", "edges=猫 属于 动物"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A27-0004", "split": "dev", "prompt": "::uterm roundtrip graph 狗 属于 动物 ; 猫 属于 动物", "expect": {"type": "contains", "value": ["edges=狗 属于 动物 ;猫 属于 动物"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A27-0005", "split": "dev", "prompt": "::uterm roundtrip program q0,a,q1", "expect": {"type": "contains", "value": ["term=program(rule(q0,a,q1))", "rules=q0,a,q1"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A27-0006", "split": "dev", "prompt": "::uterm roundtrip program q0,a,q1;q1,b,q2", "expect": {"type": "contains", "value": ["rules=q0,a,q1;q1,b,q2"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A27-0007", "split": "holdout", "prompt": "::uterm roundtrip grammar X -> Y", "expect": {"type": "contains", "value": ["rules=X -> Y"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A27-0008", "split": "holdout", "prompt": "::uterm roundtrip graph 苹果 属于 水果", "expect": {"type": "contains", "value": ["edges=苹果 属于 水果"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A27-0009", "split": "holdout", "prompt": "::uterm roundtrip program q1,z,q2", "expect": {"type": "contains", "value": ["rules=q1,z,q2"]}, "judge": "contains_v1", "source": "uterm"}
