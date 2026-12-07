@@ -28,6 +28,7 @@
 #include "tool.h"       /* 外部工具（本地大模型，默认关）：::tool —— 只显示/只记账，不进图 */
 #include "v12tool.h"     /* v0.12a：本地结构化工具协议（A4） */
 #include "v12constraint.h" /* v0.12a：结构化约束变换（A5） */
+#include "v13plan.h"     /* v0.13d：多步工具链 */
 #include "web.h"        /* 网页搜索（默认关，复用 ::net 的门）：::web —— 只抽标题/链接/摘要，一律待证 */
 #include "english.h"    /* 英语问 ⇒ 英语答（只做是非问；中文不碰） */
 #include "symtool.h"    /* §6.988 自省/自修改：::sym */
@@ -627,6 +628,7 @@ typedef enum {
     CMD_V12CON,
     CMD_UTERM,
     CMD_UPROVE,
+    CMD_GPLAN,
     CMD_GTERM,
     CMD_GSELF,
     CMD_GIMPROVE,
@@ -950,6 +952,8 @@ static const CmdDef CMDS[] = {
       "v0.11a 行为库自描述：把宏读成 behavior(...) 项；AIP_NOSELF=1 消融", CMD_GSELF },
     { "gterm", NULL, 1, "基本",
       "v0.11a 函数符号/嵌套项：parse <term>；unify <a> = <b>（occurs check）；AIP_NOTERM=1 消融", CMD_GTERM },
+    { "gplan", NULL, 1, "基本",
+      "v0.13d 多步工具链：run add 2 3 | mul $ 4；$ 为上一步结果；AIP_NOGPLAN=1 消融", CMD_GPLAN },
     { "uprove", NULL, 1, "基本",
       "v0.13b 统一证明入口：prove <goal> | <clauses/rules>；含 :- 走 SLD，否则归结", CMD_UPROVE },
     { "uterm", NULL, 1, "基本",
@@ -7111,6 +7115,12 @@ int main(int argc, char **argv) {
                 const char *arg = strchr(cmd, ' ');
                 if (arg) while (*arg == ' ') arg++;
                 term_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_GPLAN: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                gplan_cmd(arg ? arg : "");
                 continue;
             }
             case CMD_UPROVE: {
