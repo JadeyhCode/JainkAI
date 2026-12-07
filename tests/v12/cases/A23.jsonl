@@ -1,0 +1,11 @@
+{"id": "A23-0001", "split": "dev", "prompt": "::uterm encode graph 猫 属于 动物", "expect": {"type": "contains", "value": ["term=graph(edge(猫,属于,动物))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A23-0002", "split": "dev", "prompt": "::uterm encode graph 猫 属于 动物 ; 狗 属于 动物", "expect": {"type": "contains", "value": ["term=graph(edge(猫,属于,动物),edge(狗,属于,动物))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A23-0003", "split": "dev", "prompt": "::uterm decode graph graph(edge(猫,属于,动物))", "expect": {"type": "contains", "value": ["edges=猫 属于 动物"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A23-0004", "split": "dev", "prompt": "::uterm decode graph graph(edge(猫,属于,动物),edge(狗,属于,动物))", "expect": {"type": "contains", "value": ["edges=猫 属于 动物 ;狗 属于 动物"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A23-0005", "split": "dev", "prompt": "::uterm kind edge(猫,属于,动物)", "expect": {"type": "contains", "value": ["kind=graph"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A23-0006", "split": "dev", "prompt": "::uterm kind graph(edge(猫,属于,动物))", "expect": {"type": "contains", "value": ["kind=graph"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A23-0007", "split": "dev", "prompt": "::uterm decode graph nope", "expect": {"type": "contains", "value": ["reason=bad_term"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A23-0008", "split": "dev", "prompt": "::uterm encode graph bad", "expect": {"type": "contains", "value": ["term=graph()"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A23-0009", "split": "holdout", "prompt": "::uterm encode graph 苹果 属于 水果", "expect": {"type": "contains", "value": ["term=graph(edge(苹果,属于,水果))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A23-0010", "split": "holdout", "prompt": "::uterm decode graph graph(edge(苹果,属于,水果))", "expect": {"type": "contains", "value": ["edges=苹果 属于 水果"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A23-0011", "split": "holdout", "prompt": "::uterm kind edge(a,b,c)", "expect": {"type": "contains", "value": ["kind=graph"]}, "judge": "contains_v1", "source": "uterm"}

@@ -31,6 +31,51 @@ static inline void uterm_cmd(const char *arg) {
     if (sscanf(arg, "%15s %15s%n", op, kind, &off) != 2) { printf("[uterm] 缺 op/kind\n"); return; }
     rest = arg + off;
     while (*rest == ' ') rest++;
+    if (strcmp(kind, "graph") == 0) {
+        if (strcmp(op, "encode") == 0) {
+            char out[512]; size_t off = (size_t)snprintf(out, sizeof out, "graph(");
+            const char *p = rest; int first = 1;
+            while (p && *p) {
+                char *semi = strchr(p, ';'); char item[256];
+                size_t n = semi ? (size_t)(semi - p) : strlen(p);
+                if (n >= sizeof item) break;
+                memcpy(item, p, n); item[n] = 0;
+                char a[64], r[64], b[64];
+                if (sscanf(item, "%63s %63s %63s", a, r, b) == 3) {
+                    int w = snprintf(out + off, sizeof out - off, "%sedge(%s,%s,%s)", first ? "" : ",", a, r, b);
+                    if (w > 0) off += (size_t)w;
+                    first = 0;
+                }
+                if (!semi) break;
+                p = semi + 1;
+            }
+            snprintf(out + off, sizeof out - off, ")");
+            printf("[uterm] kind=graph term=%s source=uterm confidence=0.99\n", out);
+            return;
+        }
+        if (strcmp(op, "decode") == 0) {
+            const char *p = strstr(rest, "graph(");
+            if (!p) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+            p += 6; int first = 1;
+            printf("[uterm] kind=graph edges=");
+            while (p && *p && *p != ')') {
+                const char *e = strstr(p, "edge(");
+                if (!e) break;
+                e += 5; const char *close = strchr(e, ')');
+                if (!close) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+                char buf[256]; size_t n = (size_t)(close - e); if (n >= sizeof buf) n = sizeof buf - 1;
+                memcpy(buf, e, n); buf[n] = 0;
+                char *c1 = strchr(buf, ','); if (!c1) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+                *c1 = 0; char *c2 = strchr(c1 + 1, ','); if (!c2) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+                *c2 = 0;
+                printf("%s%s %s %s", first ? "" : " ;", buf, c1 + 1, c2 + 1);
+                first = 0;
+                p = close + 1;
+                if (*p == ',') p++;
+            }
+            printf(" source=uterm\n"); return;
+        }
+    }
     if (strcmp(kind, "grammar") == 0) {
         if (strcmp(op, "encode") == 0) {
             char out[512]; size_t off = (size_t)snprintf(out, sizeof out, "grammar(");
@@ -84,7 +129,8 @@ static inline void uterm_cmd(const char *arg) {
     }
     if (strcmp(op, "kind") == 0) {
         const char *t = arg + 4; while (*t == ' ') t++;
-        if (strncmp(t, "grammar(", 8) == 0) printf("[uterm] kind=grammar\n");
+        if (strncmp(t, "graph(", 6) == 0 || strncmp(t, "edge(", 5) == 0) printf("[uterm] kind=graph\n");
+        else if (strncmp(t, "grammar(", 8) == 0) printf("[uterm] kind=grammar\n");
         else if (strncmp(t, "cons(", 5) == 0 || strcmp(t, "nil") == 0) printf("[uterm] kind=list\n");
         else if (strncmp(t, "succ(", 5) == 0 || strcmp(t, "zero") == 0) printf("[uterm] kind=nat\n");
         else printf("[uterm] kind=other\n");
@@ -134,6 +180,51 @@ static inline void uterm_cmd(const char *arg) {
             int d = -1;
             if (nat_parse(rest, &d) != 0) { printf("[uterm] decode=unknown reason=bad_term\n"); return; }
             printf("[uterm] kind=nat decode=%d source=uterm confidence=0.99\n", d); return;
+        }
+    }
+    if (strcmp(kind, "graph") == 0) {
+        if (strcmp(op, "encode") == 0) {
+            char out[512]; size_t off = (size_t)snprintf(out, sizeof out, "graph(");
+            const char *p = rest; int first = 1;
+            while (p && *p) {
+                char *semi = strchr(p, ';'); char item[256];
+                size_t n = semi ? (size_t)(semi - p) : strlen(p);
+                if (n >= sizeof item) break;
+                memcpy(item, p, n); item[n] = 0;
+                char a[64], r[64], b[64];
+                if (sscanf(item, "%63s %63s %63s", a, r, b) == 3) {
+                    int w = snprintf(out + off, sizeof out - off, "%sedge(%s,%s,%s)", first ? "" : ",", a, r, b);
+                    if (w > 0) off += (size_t)w;
+                    first = 0;
+                }
+                if (!semi) break;
+                p = semi + 1;
+            }
+            snprintf(out + off, sizeof out - off, ")");
+            printf("[uterm] kind=graph term=%s source=uterm confidence=0.99\n", out);
+            return;
+        }
+        if (strcmp(op, "decode") == 0) {
+            const char *p = strstr(rest, "graph(");
+            if (!p) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+            p += 6; int first = 1;
+            printf("[uterm] kind=graph edges=");
+            while (p && *p && *p != ')') {
+                const char *e = strstr(p, "edge(");
+                if (!e) break;
+                e += 5; const char *close = strchr(e, ')');
+                if (!close) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+                char buf[256]; size_t n = (size_t)(close - e); if (n >= sizeof buf) n = sizeof buf - 1;
+                memcpy(buf, e, n); buf[n] = 0;
+                char *c1 = strchr(buf, ','); if (!c1) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+                *c1 = 0; char *c2 = strchr(c1 + 1, ','); if (!c2) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+                *c2 = 0;
+                printf("%s%s %s %s", first ? "" : " ;", buf, c1 + 1, c2 + 1);
+                first = 0;
+                p = close + 1;
+                if (*p == ',') p++;
+            }
+            printf(" source=uterm\n"); return;
         }
     }
     if (strcmp(kind, "grammar") == 0) {
@@ -189,7 +280,8 @@ static inline void uterm_cmd(const char *arg) {
     }
     if (strcmp(op, "kind") == 0) {
         const char *t = kind;  /* `kind <term>`: second token 是 term 开头，可能被截断 */
-        if (strncmp(t, "grammar(", 8) == 0) printf("[uterm] kind=grammar\n");
+        if (strncmp(t, "graph(", 6) == 0 || strncmp(t, "edge(", 5) == 0) printf("[uterm] kind=graph\n");
+        else if (strncmp(t, "grammar(", 8) == 0) printf("[uterm] kind=grammar\n");
         else if (strncmp(t, "cons(", 5) == 0 || strcmp(t, "nil") == 0) printf("[uterm] kind=list\n");
         else if (strncmp(t, "succ(", 5) == 0 || strcmp(t, "zero") == 0) printf("[uterm] kind=nat\n");
         else printf("[uterm] kind=other\n");
