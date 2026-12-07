@@ -18,7 +18,7 @@
 
 typedef struct { HnAtom a; int neg; } RsLit;
 typedef struct { RsLit l[RS_LIT]; int n; int id, p1, p2; } RsClause;
-typedef struct { RsClause c[RS_MAX]; int n; int steps; int next_id; int empty_p1, empty_p2; char step[RS_STEPS][160]; } RsStore;
+typedef struct { RsClause c[RS_MAX]; int n; int steps; int next_id; int paramods; int empty_p1, empty_p2; char step[RS_STEPS][160]; } RsStore;
 static RsStore g_res;
 
 static inline int res_enabled(void) {
@@ -149,6 +149,33 @@ static inline void res_cmd(const char *arg) {
                     }
                 }
         }
+        /* ground paramodulation：A 里正等式 eq(a,b) 改写 B 的参数 a->b */
+        for (int i = 0; i < base && !proved; ++i) {
+            RsClause A = g_res.c[i];
+            for (int x = 0; x < A.n; ++x) {
+                if (A.l[x].neg || strcmp(A.l[x].a.pred, "eq") != 0 || A.l[x].a.nargs != 2) continue;
+                const char *from = A.l[x].a.arg[0], *to = A.l[x].a.arg[1];
+                if (from[0] == '?' || to[0] == '?') continue;
+                for (int j = 0; j < base; ++j) {
+                    RsClause R = g_res.c[j]; int changed = 0;
+                    for (int q = 0; q < R.n; ++q) {
+                        if (strcmp(R.l[q].a.pred, "eq") == 0) continue;
+                        for (int a = 0; a < R.l[q].a.nargs; ++a)
+                            if (strcmp(R.l[q].a.arg[a], from) == 0) {
+                                snprintf(R.l[q].a.arg[a], HN_LEN, "%.63s", to); changed = 1;
+                            }
+                    }
+                    if (changed) {
+                        R.p1 = A.id; R.p2 = g_res.c[j].id;
+                        if (rs_add(&R)) {
+                            added = 1; g_res.paramods++;
+                            if (g_res.steps < RS_STEPS) snprintf(g_res.step[g_res.steps], 160, "paramod C%d,C%d", i, j);
+                            g_res.steps++;
+                        }
+                    }
+                }
+            }
+        }
         for (int i = 0; i < base && !proved; ++i)
             for (int j = 0; j < base && !proved; ++j) {
                 RsClause A = g_res.c[i], B = g_res.c[j];
@@ -192,7 +219,7 @@ static inline void res_cmd(const char *arg) {
         if (!proved && !added) break;
         if (!proved && g_res.n >= RS_MAX) { printf("[gres] status=unknown clauses=%d steps=%d reason=budget source=resolution confidence=0\n", g_res.n, g_res.steps); return; }
     }
-    printf("[gres] status=%s clauses=%d steps=%d source=resolution confidence=%s\n", proved ? "proved" : "unknown", g_res.n, g_res.steps, proved ? "0.95" : "0");
+    printf("[gres] status=%s clauses=%d steps=%d paramod=%d source=resolution confidence=%s\n", proved ? "proved" : "unknown", g_res.n, g_res.steps, g_res.paramods, proved ? "0.95" : "0");
     if (proved) {
         printf("[gres] dag nodes=%d\n", g_res.n);
         for (int i = 0; i < g_res.n; ++i)
