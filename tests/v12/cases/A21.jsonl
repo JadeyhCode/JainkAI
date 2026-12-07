@@ -1,0 +1,11 @@
+{"id": "A21-0001", "split": "dev", "prompt": "::gtransfer map a=x || Q | + a,b ; + a,c ; - b || R | + x,y ; + x,z ; - y", "expect": {"type": "contains", "value": ["transferred=1"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A21-0002", "split": "dev", "prompt": "::gtransfer map a=z || Q | + a,b ; + a,c ; - b || R | + x,y ; + x,z ; - y", "expect": {"type": "contains", "value": ["transferred=0"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A21-0003", "split": "dev", "prompt": "::gtransfer map a=x || Q | + a ; - b || R | + x ; - y", "expect": {"type": "contains", "value": ["transferred=1"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A21-0004", "split": "dev", "prompt": "::gtransfer map a=x || Q | + a ; - b || R | + x ; - x", "expect": {"type": "contains", "value": ["transferred=0"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A21-0005", "split": "dev", "prompt": "::gtransfer map a=x || Q | + a,b ; - b || R | + x,y ; - y", "expect": {"type": "contains", "value": ["transferred=1"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A21-0006", "split": "dev", "prompt": "::gtransfer map a=x,b=y || Q | + a,b ; - c || R | + x,y ; - z", "expect": {"type": "contains", "value": ["transferred=1"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A21-0007", "split": "dev", "prompt": "::gtransfer map a=x || Q | + a,b ; - b || R | + x,y ; - z", "expect": {"type": "contains", "value": ["transferred=1"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A21-0008", "split": "dev", "prompt": "::gtransfer map a=x || Q | + a ; - b || R | + y ; - x", "expect": {"type": "contains", "value": ["transferred=0"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A21-0009", "split": "holdout", "prompt": "::gtransfer map a=x || Q | + a,b ; - c || R | + x,y ; - z", "expect": {"type": "contains", "value": ["transferred=1"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A21-0010", "split": "holdout", "prompt": "::gtransfer map a=x || Q | + a ; - b || R | + x ; - y", "expect": {"type": "contains", "value": ["transferred=1"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A21-0011", "split": "holdout", "prompt": "::gtransfer map a=x || Q | + a ; - b || R | + y ; - x", "expect": {"type": "contains", "value": ["transferred=0"]}, "judge": "contains_v1", "source": "gtransfer"}

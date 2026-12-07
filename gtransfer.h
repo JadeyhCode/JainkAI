@@ -21,13 +21,39 @@ static inline void gtransfer_cmd(const char *arg) {
     if (!gtransfer_enabled()) { printf("[gtransfer] 关（AIP_NOGTRANSFER=1）\n"); return; }
     if (!arg || !strstr(arg, "||")) { printf("[gtransfer] 用法：P1 | examples || P2 | examples\n"); return; }
     char buf[1024]; snprintf(buf, sizeof buf, "%s", arg);
-    char *sep = strstr(buf, "||");
+    char mapf[8][24], mapt[8][24]; int nmap = 0;
+    char *seg = buf;
+    char *sep = strstr(seg, "||");
+    if (!sep) { printf("[gtransfer] 缺 ||\n"); return; }
     *sep = 0;
-    char *bar1 = strchr(buf, '|');
+    if (strncmp(seg, "map ", 4) == 0) {
+        char *m = seg + 4;
+        while (*m && nmap < 8) {
+            while (*m == ' ') m++;
+            char *comma = strchr(m, ','); char item[48];
+            size_t n = comma ? (size_t)(comma - m) : strlen(m);
+            if (n >= sizeof item) break;
+            memcpy(item, m, n); item[n] = 0;
+            char *eq = strchr(item, '=');
+            if (eq) {
+                *eq = 0; snprintf(mapf[nmap], 24, "%.23s", item);
+                snprintf(mapt[nmap], 24, "%.23s", eq + 1);
+                il_trim(mapf[nmap]); il_trim(mapt[nmap]);
+                nmap++;
+            }
+            if (!comma) break;
+            m = comma + 1;
+        }
+        seg = sep + 2;
+        sep = strstr(seg, "||");
+        if (!sep) { printf("[gtransfer] 缺第二个 ||\n"); return; }
+        *sep = 0;
+    }
+    char *bar1 = strchr(seg, '|');
     char *bar2 = strchr(sep + 2, '|');
     if (!bar1 || !bar2) { printf("[gtransfer] 缺 |\n"); return; }
     *bar1 = 0; *bar2 = 0;
-    char p1[32], p2[32]; snprintf(p1, sizeof p1, "%.31s", buf); il_trim(p1);
+    char p1[32], p2[32]; snprintf(p1, sizeof p1, "%.31s", seg); il_trim(p1);
     snprintf(p2, sizeof p2, "%.31s", sep + 2); il_trim(p2);
     IlData d1, d2;
     if (!il_parse(bar1 + 1, &d1)) { printf("[gtransfer] domain1=no_positive\n"); return; }
@@ -38,7 +64,25 @@ static inline void gtransfer_cmd(const char *arg) {
     printf("[gtransfer] domain1=%s rule1=%s status1=%s\n", p1, h1 ? r1 : "unknown", h1 ? "induced" : "unknown");
     printf("[gtransfer] domain2=%s rule2=%s status2=%s\n", p2, h2 ? r2 : "unknown", h2 ? "induced" : "unknown");
     int same = h1 && h2 && strcmp(r1, r2) == 0;
-    printf("[gtransfer] shape=%d transfer_ready=%d source=gtransfer confidence=0.9\n", same, same);
+    int transferred = 0;
+    if (h1 && nmap > 0) {
+        char f1[IL_LEN]; int sign = 1;
+        const char *rf = r1;
+        if (strncmp(rf, "not ", 4) == 0) { sign = -1; rf += 4; }
+        size_t fn = 0; while (rf[fn] && rf[fn] != '(' && fn < IL_LEN - 1) { f1[fn] = rf[fn]; fn++; } f1[fn] = 0;
+        char mapped[IL_LEN] = ""; 
+        for (int k = 0; k < nmap; ++k) if (strcmp(mapf[k], f1) == 0) { snprintf(mapped, IL_LEN, "%s", mapt[k]); break; }
+        if (mapped[0]) {
+            int pok = 1, nok = 1;
+            for (int z = 0; z < d2.np; ++z) if (sign > 0 ? !il_has(&d2.pos[z], mapped) : il_has(&d2.pos[z], mapped)) pok = 0;
+            for (int z = 0; z < d2.nn; ++z) if (sign > 0 ? il_has(&d2.neg[z], mapped) : !il_has(&d2.neg[z], mapped)) nok = 0;
+            transferred = pok && nok;
+        }
+        printf("[gtransfer] map=%s->%s translated_rule=%s%s(x)\n",
+               f1, mapped[0] ? mapped : "?", sign < 0 ? "not " : "", mapped[0] ? mapped : "?");
+    }
+    printf("[gtransfer] shape=%d transfer_ready=%d transferred=%d source=gtransfer confidence=0.9\n",
+           same, same, transferred);
 }
 
 #endif
