@@ -1,0 +1,97 @@
+/* uterm.h — v0.13a：统一 term 门面
+ *
+ * ::uterm encode list a b c   => cons(a,cons(b,cons(c,nil)))
+ * ::uterm decode list <term>  => a b c
+ * ::uterm encode nat 5        => succ(succ(...zero))
+ * ::uterm decode nat <term>   => 5
+ * ::uterm kind <term>         => list/nat/other
+ * ::uterm roundtrip list a b  => term + decoded
+ * ::uterm roundtrip nat 3
+ *
+ * 只做表示层；证明/学习仍走各自引擎。`AIP_NOUTERM=1` 消融。
+ */
+#ifndef AIP_UTERM_H
+#define AIP_UTERM_H
+
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+static inline int uterm_enabled(void) {
+    const char *e = getenv("AIP_NOUTERM");
+    return !(e && *e && strcmp(e, "0") != 0);
+}
+
+static inline void uterm_cmd(const char *arg) {
+    if (!uterm_enabled()) { printf("[uterm] 关（AIP_NOUTERM=1）\n"); return; }
+    if (!arg || !*arg) {
+        printf("[uterm] 用法：encode|decode|kind|roundtrip list|nat ...\n"); return;
+    }
+    char op[16], kind[16]; const char *rest = ""; int off = 0;
+    if (sscanf(arg, "%15s %15s%n", op, kind, &off) != 2) { printf("[uterm] 缺 op/kind\n"); return; }
+    rest = arg + off;
+    while (*rest == ' ') rest++;
+    if (strcmp(op, "kind") == 0) {
+        const char *t = arg + 4; while (*t == ' ') t++;
+        if (strncmp(t, "cons(", 5) == 0 || strcmp(t, "nil") == 0) printf("[uterm] kind=list\n");
+        else if (strncmp(t, "succ(", 5) == 0 || strcmp(t, "zero") == 0) printf("[uterm] kind=nat\n");
+        else printf("[uterm] kind=other\n");
+        return;
+    }
+    if (strcmp(kind, "list") == 0) {
+        if (strcmp(op, "encode") == 0 || strcmp(op, "roundtrip") == 0) {
+            char toks[LS_MAX][LS_LEN]; int n = 0; const char *p = rest;
+            while (*p && n < LS_MAX) {
+                while (*p == ' ') p++;
+                if (!*p) break;
+                int k = 0; while (*p && *p != ' ' && k < LS_LEN - 1) toks[n][k++] = *p++;
+                toks[n][k] = 0; n++;
+            }
+            char out[LS_OUT]; list_encode(toks, n, out, sizeof out);
+            printf("[uterm] kind=list encode=%d term=%s source=uterm confidence=0.99\n", n, out);
+            if (strcmp(op, "roundtrip") == 0) {
+                char back[LS_MAX][LS_LEN]; int m = 0;
+                if (list_decode(out, back, LS_MAX, &m)) {
+                    printf("[uterm] roundtrip=%d", m);
+                    for (int i = 0; i < m; ++i) printf(" %s", back[i]);
+                    printf("\n");
+                } else printf("[uterm] roundtrip=0 reason=decode\n");
+            }
+            return;
+        }
+        if (strcmp(op, "decode") == 0) {
+            char toks[LS_MAX][LS_LEN]; int n = 0;
+            if (!list_decode(rest, toks, LS_MAX, &n)) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+            printf("[uterm] kind=list decode=%d", n);
+            for (int i = 0; i < n; ++i) printf(" %s", toks[i]);
+            printf(" source=uterm confidence=0.99\n"); return;
+        }
+    }
+    if (strcmp(kind, "nat") == 0) {
+        if (strcmp(op, "encode") == 0 || strcmp(op, "roundtrip") == 0) {
+            int n = atoi(rest); char out[NT_LEN]; nat_str(n, out, sizeof out);
+            printf("[uterm] kind=nat n=%d term=%s source=uterm confidence=0.99\n", n, out);
+            if (strcmp(op, "roundtrip") == 0) {
+                int d = -1;
+                if (nat_parse(out, &d) == 0) printf("[uterm] roundtrip=%d\n", d);
+                else printf("[uterm] roundtrip=unknown reason=decode\n");
+            }
+            return;
+        }
+        if (strcmp(op, "decode") == 0) {
+            int d = -1;
+            if (nat_parse(rest, &d) != 0) { printf("[uterm] decode=unknown reason=bad_term\n"); return; }
+            printf("[uterm] kind=nat decode=%d source=uterm confidence=0.99\n", d); return;
+        }
+    }
+    if (strcmp(op, "kind") == 0) {
+        const char *t = kind;  /* `kind <term>`: second token 是 term 开头，可能被截断 */
+        if (strncmp(t, "cons(", 5) == 0 || strcmp(t, "nil") == 0) printf("[uterm] kind=list\n");
+        else if (strncmp(t, "succ(", 5) == 0 || strcmp(t, "zero") == 0) printf("[uterm] kind=nat\n");
+        else printf("[uterm] kind=other\n");
+        return;
+    }
+    printf("[uterm] 用法：encode|decode|kind|roundtrip list|nat ...\n");
+}
+
+#endif

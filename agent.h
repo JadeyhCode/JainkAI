@@ -46,6 +46,7 @@
 #include "list.h"         /* v0.11a：列表 cons/nil 编码 */
 #include "grammar.h"      /* v0.11a：CFG 识别 */
 #include "nat.h"          /* v0.11a：自然数 succ/zero */
+#include "uterm.h"         /* v0.13a：统一 term 门面 */
 #include "termsearch.h"   /* v0.11a：函数项重写搜索 */
 #include "anytime.h"      /* v0.11f：anytime 预算-质量 */
 #include "release11.h"    /* v0.11g：发布门槛 */

@@ -1,0 +1,20 @@
+{"id": "A14-0001", "split": "dev", "prompt": "::uterm encode list a b c", "expect": {"type": "contains", "value": ["term=cons(a,cons(b,cons(c,nil)))", "source=uterm"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0002", "split": "dev", "prompt": "::uterm encode list", "expect": {"type": "contains", "value": ["encode=0", "term=nil"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0003", "split": "dev", "prompt": "::uterm decode list cons(a,cons(b,cons(c,nil)))", "expect": {"type": "contains", "value": ["decode=3 a b c"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0004", "split": "dev", "prompt": "::uterm decode list nil", "expect": {"type": "contains", "value": ["decode=0"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0005", "split": "dev", "prompt": "::uterm encode nat 3", "expect": {"type": "contains", "value": ["term=succ(succ(succ(zero)))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0006", "split": "dev", "prompt": "::uterm encode nat 0", "expect": {"type": "contains", "value": ["term=zero"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0007", "split": "dev", "prompt": "::uterm decode nat succ(succ(succ(zero)))", "expect": {"type": "contains", "value": ["decode=3"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0008", "split": "dev", "prompt": "::uterm decode nat zero", "expect": {"type": "contains", "value": ["decode=0"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0009", "split": "dev", "prompt": "::uterm roundtrip list a b", "expect": {"type": "contains", "value": ["roundtrip=2 a b"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0010", "split": "dev", "prompt": "::uterm roundtrip nat 4", "expect": {"type": "contains", "value": ["roundtrip=4"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0011", "split": "dev", "prompt": "::uterm kind cons(a,nil)", "expect": {"type": "contains", "value": ["kind=list"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0012", "split": "dev", "prompt": "::uterm kind succ(zero)", "expect": {"type": "contains", "value": ["kind=nat"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0013", "split": "dev", "prompt": "::uterm kind f(a)", "expect": {"type": "contains", "value": ["kind=other"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0014", "split": "dev", "prompt": "::uterm decode list cons(a", "expect": {"type": "contains", "value": ["reason=bad_term"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0015", "split": "dev", "prompt": "::uterm decode nat succ(zero", "expect": {"type": "contains", "value": ["reason=bad_term"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0016", "split": "dev", "prompt": "::uterm encode list x y z w", "expect": {"type": "contains", "value": ["encode=4"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0017", "split": "holdout", "prompt": "::uterm encode nat 2", "expect": {"type": "contains", "value": ["term=succ(succ(zero))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0018", "split": "holdout", "prompt": "::uterm decode list cons(x,nil)", "expect": {"type": "contains", "value": ["decode=1 x"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0019", "split": "holdout", "prompt": "::uterm roundtrip list a b c", "expect": {"type": "contains", "value": ["roundtrip=3 a b c"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A14-0020", "split": "holdout", "prompt": "::uterm roundtrip nat 0", "expect": {"type": "contains", "value": ["roundtrip=0"]}, "judge": "contains_v1", "source": "uterm"}
