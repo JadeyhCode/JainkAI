@@ -50,7 +50,7 @@ def parse_roots(text):
 
 def classify(text):
     lines = [ln for ln in text.splitlines()
-             if any(t in ln for t in ("[gquad]", "[gres]", "[gsld]", "[v12tool]", "AI >", '{"status"'))]
+             if any(t in ln for t in ("[gquad]", "[gres]", "[gsld]", "[v12tool]", "[uterm]", "AI >", '{"status"'))]
     low = "\n".join(lines)
     verified = any(k in low for k in ("residual=0", "hash=", "validated=", "source=", "source\":", "->", '"status":"ok"', '"check":"pass"'))
     ns = re.sub(r"\s+", "", low)
