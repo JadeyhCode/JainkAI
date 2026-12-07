@@ -7211,7 +7211,19 @@ int main(int argc, char **argv) {
             case CMD_GMETA: {
                 const char *arg = strchr(cmd, ' ');
                 if (arg) while (*arg == ' ') arg++;
-                meta_cmd(arg ? arg : "");
+                if (arg && strncmp(arg, "run ", 4) == 0) {
+                    const char *p = arg + 4;
+                    if (strncmp(p, "algebra", 7) == 0) { printf("[gmeta] exec=algebra source=gmeta\n"); quad_cmd("derive"); }
+                    else if (strncmp(p, "term ", 5) == 0) {
+                        char sub[600]; snprintf(sub, sizeof sub, "typecheck %s", p + 5);
+                        printf("[gmeta] exec=term source=gmeta\n"); uterm_cmd(sub);
+                    } else if (strncmp(p, "prove ", 6) == 0) { printf("[gmeta] exec=proof source=gmeta\n"); uprove_cmd(p); }
+                    else if (strncmp(p, "tool ", 5) == 0) {
+                        char sub[1024]; snprintf(sub, sizeof sub, "run %s", p + 5);
+                        printf("[gmeta] exec=toolchain source=gmeta\n"); gplan_cmd(sub);
+                    } else if (strncmp(p, "transfer ", 9) == 0) { printf("[gmeta] exec=transfer source=gmeta\n"); gtransfer_cmd(p + 9); }
+                    else printf("[gmeta] exec=unknown reason=no_route source=gmeta\n");
+                } else meta_cmd(arg ? arg : "");
                 continue;
             }
             case CMD_GSCALE: {
