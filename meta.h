@@ -63,6 +63,17 @@ static inline void meta_cmd(const char *arg) {
         printf("[gmeta] strategy=%s budget=%d difficulty=%d confidence=%d\n", gm_name(ch.s), ch.budget, d, c);
         return;
     }
+    if (strncmp(arg, "route ", 6) == 0) {
+        const char *t = arg + 6;
+        const char *strategy = "unknown"; const char *why = "no_signature"; double conf = 0.3;
+        if (strstr(t, "ax^2") || strstr(t, "求根") || strstr(t, "discriminant")) { strategy="algebra"; why="quadratic_signature"; conf=0.95; }
+        else if (strstr(t, "||")) { strategy="transfer"; why="two_domain_separator"; conf=0.9; }
+        else if (strstr(t, ":-") || strstr(t, "~") || strstr(t, " v ")) { strategy="proof"; why="clause_or_rule"; conf=0.95; }
+        else if (strstr(t, "cons(") || strstr(t, "nil") || strstr(t, "succ(") || strstr(t, "grammar(") || strstr(t, "program(") || strstr(t, "graph(")) { strategy="term"; why="term_constructor"; conf=0.9; }
+        else if (strstr(t, " | ")) { strategy="toolchain"; why="pipe_chain"; conf=0.85; }
+        printf("[gmeta] route strategy=%s why=%s confidence=%.2f source=gmeta\n", strategy, why, conf);
+        return;
+    }
     if (strcmp(arg, "selftest") == 0) {
         printf("[gmeta] selftest=%d\n", gm_selftest()); return;
     }
