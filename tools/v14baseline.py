@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """v0.14e 基线协议：local / human-template / OpenAI-compatible endpoint."""
-import argparse, csv, json, os, subprocess, sys
+import argparse, csv, json, os, subprocess, sys, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CASES = os.path.join(ROOT, "tests/v14/baseline.jsonl")
@@ -39,8 +39,24 @@ def main():
     if not url or not key:
         print(json.dumps({"baseline": "NA", "reason": "V14_LLM_URL/V14_LLM_KEY 未设置"}, ensure_ascii=False))
         return 2
-    print(json.dumps({"baseline": "NA", "reason": "endpoint 已配置但未实现调用；先不伪跑"}, ensure_ascii=False))
-    return 2
+    model = os.environ.get("V14_LLM_MODEL", "gpt-4o-mini")
+    rows = []
+    for it in items:
+        prompt = it["question"] + " 请只回答以下之一：" + "/".join(it["choices"]) + "。"
+        body = json.dumps({"model": model, "temperature": 0,
+                           "messages": [{"role": "user", "content": prompt}]}).encode()
+        req = urllib.request.Request(url, data=body, headers={
+            "Content-Type": "application/json", "Authorization": "Bearer " + key})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.loads(resp.read().decode())
+            text = data["choices"][0]["message"]["content"]
+            rows.append({"id": it["id"], "answer": text.strip(), "solve": it["answer"] in text})
+        except Exception as e:
+            rows.append({"id": it["id"], "error": str(e), "solve": False})
+    print(json.dumps({"baseline": "llm", "model": model, "solved": sum(r["solve"] for r in rows),
+                      "total": len(rows), "rows": rows}, ensure_ascii=False))
+    return 0
 
 if __name__ == "__main__":
     sys.exit(main())
