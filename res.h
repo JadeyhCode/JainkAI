@@ -159,6 +159,7 @@ static inline void res_cmd(const char *arg) {
                 for (int x = 0; x < A.n && !proved; ++x)
                     for (int y = 0; y < B.n; ++y) {
                         if (A.l[x].neg == B.l[y].neg) continue;
+                        if (strcmp(A.l[x].a.pred, B.l[y].a.pred) != 0) continue;
                         HnEnv env; memset(&env, 0, sizeof env);
                         int ok = 1;
                         for (int k = 0; k < A.l[x].a.nargs && ok; ++k)
