@@ -21,11 +21,18 @@ static inline void gtransfer_cmd(const char *arg) {
     if (!gtransfer_enabled()) { printf("[gtransfer] 关（AIP_NOGTRANSFER=1）\n"); return; }
     if (!arg || !strstr(arg, "||")) { printf("[gtransfer] 用法：P1 | examples || P2 | examples\n"); return; }
     char buf[1024]; snprintf(buf, sizeof buf, "%s", arg);
-    char mapf[8][24], mapt[8][24]; int nmap = 0;
+    char mapf[8][24], mapt[8][24]; int nmap = 0; int auto_mode = 0;
     char *seg = buf;
     char *sep = strstr(seg, "||");
     if (!sep) { printf("[gtransfer] 缺 ||\n"); return; }
     *sep = 0;
+    if (strcmp(seg, "auto") == 0 || strncmp(seg, "auto ", 5) == 0) {
+        auto_mode = 1;
+        seg = sep + 2;
+        sep = strstr(seg, "||");
+        if (!sep) { printf("[gtransfer] 缺第二个 ||\n"); return; }
+        *sep = 0;
+    }
     if (strncmp(seg, "map ", 4) == 0) {
         char *m = seg + 4;
         while (*m && nmap < 8) {
@@ -65,6 +72,19 @@ static inline void gtransfer_cmd(const char *arg) {
     printf("[gtransfer] domain2=%s rule2=%s status2=%s\n", p2, h2 ? r2 : "unknown", h2 ? "induced" : "unknown");
     int same = h1 && h2 && strcmp(r1, r2) == 0;
     int transferred = 0;
+    if (auto_mode && h1 && nmap == 0) {
+        char f1[IL_LEN]; int sign = 1; const char *rf = r1;
+        if (strncmp(rf, "not ", 4) == 0) { sign = -1; rf += 4; }
+        size_t fn = 0; while (rf[fn] && rf[fn] != '(' && fn < IL_LEN - 1) { f1[fn] = rf[fn]; fn++; } f1[fn] = 0;
+        for (int k = 0; k < d2.nf; ++k)
+            if (il_consistent(&d2, d2.feat[k], sign)) {
+                snprintf(mapf[0], 24, "%s", f1); snprintf(mapt[0], 24, "%s", d2.feat[k]); nmap = 1;
+                printf("[gtransfer] auto_map=%s->%s\n", f1, d2.feat[k]);
+                break;
+            }
+        if (nmap == 0) printf("[gtransfer] auto_map=none\n");
+    }
+
     if (h1 && nmap > 0) {
         char f1[IL_LEN]; int sign = 1;
         const char *rf = r1;
