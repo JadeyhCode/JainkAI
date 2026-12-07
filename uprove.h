@@ -30,8 +30,55 @@ static inline int up_atom_text(const HnAtom *a, char *out, size_t cap) {
 }
 
 /* 正向 Horn ⇒ 子句：Head v ~B1 v ~B2 ...；含 not/eq 时返回 0 交回 SLD。 */
+
+/* 有限域变量 NAF：只处理单变量、无函数项的负文字；常量来自事实/规则。 */
+static inline int up_subst_atom(HnAtom *a, const char *var, const char *val) {
+    for (int i = 0; i < a->nargs; ++i) {
+        if (strcmp(a->arg[i], var) == 0) { snprintf(a->arg[i], HN_LEN, "%.31s", val); }
+        else if (strchr(a->arg[i], '?')) return 0;
+    }
+    return 1;
+}
+static inline int up_ground_naf(void) {
+    char consts[16][32]; int nc = 0;
+    for (int i = 0; i < g_sld.nf; ++i)
+        for (int a = 0; a < g_sld.facts[i].nargs; ++a)
+            if (g_sld.facts[i].arg[a][0] != '?' && nc < 16) {
+                int dup = 0; for (int k = 0; k < nc; ++k) if (strcmp(consts[k], g_sld.facts[i].arg[a]) == 0) dup = 1;
+                if (!dup) snprintf(consts[nc++], 32, "%s", g_sld.facts[i].arg[a]);
+            }
+    if (!nc) return 0;
+    for (int r = 0; r < g_sld.nr; ++r) {
+        HnRule *u = &g_sld.rules[r];
+        int negi = -1, negn = 0;
+        for (int b = 0; b < u->nb; ++b) if (u->body[b].neg) { negi = b; negn++; }
+        if (negn != 1) continue;
+        char var[32] = ""; int var_ok = 0;
+        for (int a = 0; a < u->body[negi].nargs; ++a)
+            if (u->body[negi].arg[a][0] == '?') { snprintf(var, sizeof var, "%s", u->body[negi].arg[a]); var_ok = 1; break; }
+        if (!var_ok) continue;
+        int all_ok = 1;
+        for (int ci = 0; ci < nc && all_ok; ++ci) {
+            HnRule inst = *u;
+            if (!up_subst_atom(&inst.head, var, consts[ci])) { all_ok = 0; break; }
+            for (int b = 0; b < inst.nb; ++b)
+                if (!up_subst_atom(&inst.body[b], var, consts[ci])) { all_ok = 0; break; }
+            if (!all_ok) break;
+            HnEnv env; memset(&env, 0, sizeof env);
+            char st[4][160]; int sn = 0;
+            if (sld_prove(&inst.body[negi], &env, 8, 64, st, &sn)) continue;   /* 负文字可证 ⇒ 该实例不成立 */
+            int dup = 0;
+            for (int f = 0; f < g_sld.nf; ++f) if (hn_same(&g_sld.facts[f], &inst.head)) dup = 1;
+            if (!dup && g_sld.nf < SLD_MAX) g_sld.facts[g_sld.nf++] = inst.head;
+        }
+        if (all_ok) { u->nb = 0; u->head.pred[0] = 0; }   /* 已实例化，不再作为规则编译 */
+    }
+    return 1;
+}
+
 static inline int up_compile_horn(const char *goal, const char *body, char *out, size_t cap) {
     sld_load(body);
+    up_ground_naf();
     int off = snprintf(out, cap, "prove %s | ", goal);
     if (off <= 0 || (size_t)off >= cap) return 0;
     for (int i = 0; i < g_sld.nf; ++i) {
@@ -42,6 +89,7 @@ static inline int up_compile_horn(const char *goal, const char *body, char *out,
     }
     for (int r = 0; r < g_sld.nr; ++r) {
         HnRule *u = &g_sld.rules[r];
+        if (!u->head.pred[0]) continue;
         int skip_rule = 0;
         for (int b = 0; b < u->nb; ++b) {
             if (strcmp(u->body[b].pred, "eq") == 0) return 0;
