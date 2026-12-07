@@ -22,11 +22,82 @@ static inline int uterm_enabled(void) {
     return !(e && *e && strcmp(e, "0") != 0);
 }
 
+
+/* v0.14a：递归类型检查。返回 1 合法；0 非法。 */
+static inline int ut_split_args(const char *t, const char *name, char args[][128], int max, int *n) {
+    size_t nl = strlen(name);
+    if (strncmp(t, name, nl) != 0 || t[nl] != '(') return 0;
+    const char *p = t + nl + 1;
+    int dep = 0; const char *start = p; *n = 0;
+    for (; *p; ++p) {
+        if (*p == '(') dep++;
+        else if (*p == ')') { if (dep == 0) break; dep--; }
+        else if (*p == ',' && dep == 0) {
+            size_t len=(size_t)(p-start); if (len>=128 || *n>=max) return 0;
+            memcpy(args[*n],start,len); args[*n][len]=0; (*n)++; start=p+1;
+        }
+    }
+    if (*p != ')') return 0;
+    size_t len=(size_t)(p-start); if (len>=128 || *n>=max) return 0;
+    memcpy(args[*n],start,len); args[*n][len]=0; (*n)++; start=p+1;
+    while (*start==' ') start++;
+    return *start==0;
+}
+static inline int ut_tc_list(const char *t) {
+    if (strcmp(t,"nil")==0) return 1;
+    char a[8][128]; int n=0;
+    if (!ut_split_args(t,"cons",a,8,&n) || n!=2) return 0;
+    if (!a[0][0]) return 0;
+    return ut_tc_list(a[1]);
+}
+static inline int ut_tc_nat(const char *t) {
+    if (strcmp(t,"zero")==0) return 1;
+    char a[8][128]; int n=0;
+    if (!ut_split_args(t,"succ",a,8,&n) || n!=1) return 0;
+    return ut_tc_nat(a[0]);
+}
+static inline int ut_tc_rules(const char *t, const char *outer) {
+    char a[16][128]; int n=0;
+    if (!ut_split_args(t,outer,a,16,&n) || n==0) return 0;
+    for (int i=0;i<n;i++) {
+        char r[8][128]; int rn=0;
+        if (!ut_split_args(a[i],"rule",r,8,&rn)) return 0;
+        if (strcmp(outer, "program") == 0 ? rn != 3 : rn < 2) return 0;
+    }
+    return 1;
+}
+static inline int ut_tc_graph(const char *t) {
+    char a[16][128]; int n=0;
+    if (!ut_split_args(t,"graph",a,16,&n)) return 0;
+    if (n==0) return 1;
+    for (int i=0;i<n;i++) {
+        char e[8][128]; int en=0;
+        if (!ut_split_args(a[i],"edge",e,8,&en) || en!=3) return 0;
+        if (!e[0][0] || !e[1][0] || !e[2][0]) return 0;
+    }
+    return 1;
+}
+static inline void ut_typecheck(const char *t) {
+    if (!t || !*t) { printf("[uterm] type=unknown valid=0 reason=empty\n"); return; }
+    while (*t==' ') t++;
+    if (strcmp(t,"nil")==0 || strncmp(t,"cons(",5)==0) {
+        printf("[uterm] type=list valid=%d\n", ut_tc_list(t)); return;
+    }
+    if (strcmp(t,"zero")==0 || strncmp(t,"succ(",5)==0) {
+        printf("[uterm] type=nat valid=%d\n", ut_tc_nat(t)); return;
+    }
+    if (strncmp(t,"grammar(",8)==0) { printf("[uterm] type=grammar valid=%d\n", ut_tc_rules(t,"grammar")); return; }
+    if (strncmp(t,"graph(",6)==0) { printf("[uterm] type=graph valid=%d\n", ut_tc_graph(t)); return; }
+    if (strncmp(t,"program(",8)==0) { printf("[uterm] type=program valid=%d\n", ut_tc_rules(t,"program")); return; }
+    printf("[uterm] type=other valid=0 reason=unknown_type\n");
+}
+
 static inline void uterm_cmd(const char *arg) {
     if (!uterm_enabled()) { printf("[uterm] 关（AIP_NOUTERM=1）\n"); return; }
     if (!arg || !*arg) {
-        printf("[uterm] 用法：encode|decode|kind|roundtrip list|nat ...\n"); return;
+        printf("[uterm] 用法：encode|decode|kind|typecheck|roundtrip list|nat ...\n"); return;
     }
+    if (strncmp(arg, "typecheck ", 10) == 0) { ut_typecheck(arg + 10); return; }
     char op[16], kind[16]; const char *rest = ""; int off = 0;
     if (sscanf(arg, "%15s %15s%n", op, kind, &off) != 2) { printf("[uterm] 缺 op/kind\n"); return; }
     rest = arg + off;

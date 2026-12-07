@@ -6,8 +6,8 @@ import argparse, json, os, re, subprocess, sys, hashlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "build_aip")
 CASES = os.path.join(ROOT, "tests", "v12", "cases")
-SUITES = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "A13", "A14", "A15", "A16", "A17", "A18", "A19", "A20", "A21", "A22", "A23", "A24", "A25", "A26", "A27", "A28"]
-SUPPORTED = {"A1": True, "A2": True, "A3": True, "A4": True, "A5": True, "A6": True, "A7": True, "A8": True, "A9": True, "A10": True, "A11": True, "A12": True, "A13": True, "A14": True, "A15": True, "A16": True, "A17": True, "A18": True, "A19": True, "A20": True, "A21": True, "A22": True, "A23": True, "A24": True, "A25": True, "A26": True, "A27": True, "A28": True}
+SUITES = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "A13", "A14", "A15", "A16", "A17", "A18", "A19", "A20", "A21", "A22", "A23", "A24", "A25", "A26", "A27", "A28", "A29"]
+SUPPORTED = {"A1": True, "A2": True, "A3": True, "A4": True, "A5": True, "A6": True, "A7": True, "A8": True, "A9": True, "A10": True, "A11": True, "A12": True, "A13": True, "A14": True, "A15": True, "A16": True, "A17": True, "A18": True, "A19": True, "A20": True, "A21": True, "A22": True, "A23": True, "A24": True, "A25": True, "A26": True, "A27": True, "A28": True, "A29": True}
 
 
 def load(suite, split):
