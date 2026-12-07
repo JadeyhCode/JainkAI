@@ -1,0 +1,20 @@
+{"id": "A33-0001", "split": "dev", "prompt": "::uprove prove ancestor(a,b) | parent(a,b) ; ancestor(?x,?y) :- parent(?x,?y)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "v14e"}
+{"id": "A33-0002", "split": "dev", "prompt": "::uprove prove ancestor(b,c) | parent(a,b) ; parent(b,c) ; ancestor(?x,?y) :- parent(?x,?y)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "v14e"}
+{"id": "A33-0003", "split": "dev", "prompt": "::uprove prove ancestor(a,x) | parent(a,b) ; ancestor(?x,?y) :- parent(?x,?y)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "v14e"}
+{"id": "A33-0004", "split": "dev", "prompt": "::uprove prove parent(a,b) | parent(a,b)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "v14e"}
+{"id": "A33-0005", "split": "dev", "prompt": "::uprove prove ancestor(a,c) | parent(a,b) ; ancestor(?x,?y) :- parent(?x,?y)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "v14e"}
+{"id": "A33-0006", "split": "dev", "prompt": "::gmachine run q0,a,q1;q1,b,q2 ab", "expect": {"type": "contains", "value": ["accept=1"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0007", "split": "dev", "prompt": "::gmachine run q0,a,q1;q1,b,q2 ac", "expect": {"type": "contains", "value": ["accept=0"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0008", "split": "dev", "prompt": "::gmachine run q0,a,q1;q1,b,q2 abba", "expect": {"type": "contains", "value": ["accept=0"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0009", "split": "dev", "prompt": "::gmachine run q0,a,q1;q1,b,q2 ab", "expect": {"type": "contains", "value": ["path=q0>q1>q2"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0010", "split": "dev", "prompt": "::gmachine run q0,a,q1;q1,b,q2 b", "expect": {"type": "contains", "value": ["accept=0"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0011", "split": "dev", "prompt": "::ggrammar parse S -> NP VP ; NP -> Det N ; Det -> the ; N -> cat ; VP -> V NP ; V -> sees | the cat sees the cat", "expect": {"type": "contains", "value": ["parse=1"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0012", "split": "dev", "prompt": "::ggrammar parse S -> NP VP ; NP -> Det N ; Det -> the ; N -> cat ; VP -> V NP ; V -> sees | the cat sees", "expect": {"type": "contains", "value": ["parse=0"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0013", "split": "dev", "prompt": "::ggrammar parse S -> A ; A -> a | a", "expect": {"type": "contains", "value": ["parse=1"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0014", "split": "dev", "prompt": "::ggrammar parse S -> A ; A -> a | b", "expect": {"type": "contains", "value": ["parse=0"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0015", "split": "dev", "prompt": "::ggrammar parse S -> A B ; A -> a ; B -> b | a b", "expect": {"type": "contains", "value": ["parse=1"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0016", "split": "holdout", "prompt": "::uterm typecheck cons(a,cons(b,nil))", "expect": {"type": "contains", "value": ["type=list valid=1"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0017", "split": "holdout", "prompt": "::uterm typecheck succ(succ(zero))", "expect": {"type": "contains", "value": ["type=nat valid=1"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0018", "split": "holdout", "prompt": "::uterm typecheck graph(edge(a,r,b))", "expect": {"type": "contains", "value": ["type=graph valid=1"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0019", "split": "holdout", "prompt": "::uterm typecheck cons(a,succ(zero))", "expect": {"type": "contains", "value": ["type=list valid=0"]}, "judge": "contains_v1", "source": "v14e"}
+{"id": "A33-0020", "split": "holdout", "prompt": "::uterm typecheck grammar(rule(S))", "expect": {"type": "contains", "value": ["type=grammar valid=0"]}, "judge": "contains_v1", "source": "v14e"}
