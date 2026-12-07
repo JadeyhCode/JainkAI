@@ -1,0 +1,11 @@
+{"id": "A19-0001", "split": "dev", "prompt": "::gtransfer Q | + a,b ; + a,c ; - b || R | + a,b ; + a,c ; - b", "expect": {"type": "contains", "value": ["shape=1", "transfer_ready=1"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A19-0002", "split": "dev", "prompt": "::gtransfer Q | + a,b ; - b || R | + x,y ; - y", "expect": {"type": "contains", "value": ["shape=0", "transfer_ready=0"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A19-0003", "split": "dev", "prompt": "::gtransfer Q | + a,b ; - c || R | + a,b ; - c", "expect": {"type": "contains", "value": ["shape=1", "rule1=a(x)", "rule2=a(x)"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A19-0004", "split": "dev", "prompt": "::gtransfer Q | + a ; - b || R | + a ; - b", "expect": {"type": "contains", "value": ["shape=1"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A19-0005", "split": "dev", "prompt": "::gtransfer Q | + a,b ; + a,c ; - b || R | + x,y ; + x,z ; - y", "expect": {"type": "contains", "value": ["shape=0"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A19-0006", "split": "dev", "prompt": "::gtransfer Q | - b || R | + a ; - b", "expect": {"type": "contains", "value": ["domain1=no_positive"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A19-0007", "split": "dev", "prompt": "::gtransfer Q | + a ; - b || R | - b", "expect": {"type": "contains", "value": ["domain2=no_positive"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A19-0008", "split": "dev", "prompt": "::gtransfer Q | + a,b ; - c || R | + a,b ; - c", "expect": {"type": "contains", "value": ["shape=1"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A19-0009", "split": "holdout", "prompt": "::gtransfer Q | + a,b ; + d ; - b || R | + a,b ; + d ; - b", "expect": {"type": "contains", "value": ["shape=0", "transfer_ready=0"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A19-0010", "split": "holdout", "prompt": "::gtransfer Q | + a ; - b || R | + x ; - y", "expect": {"type": "contains", "value": ["shape=0"]}, "judge": "contains_v1", "source": "gtransfer"}
+{"id": "A19-0011", "split": "holdout", "prompt": "::gtransfer Q | + a,b ; - b || R | + a,b ; - b", "expect": {"type": "contains", "value": ["shape=1"]}, "judge": "contains_v1", "source": "gtransfer"}
