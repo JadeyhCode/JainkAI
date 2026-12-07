@@ -290,6 +290,83 @@ static inline int quad_search(const QState *s, int depth, QState *goal, int *pat
     return 0;
 }
 
+
+static inline void quad_cmd(const char *arg);
+
+/* 极简表达式求值：数字/a,b,c/+ - * / /括号/sqrt，用于反例检查 */
+typedef struct { const char *s; double a,b,c; int ok; } CE;
+static inline void ce_ws(CE *e) { while (*e->s == ' ' || *e->s == '\t') e->s++; }
+static inline double ce_expr(CE *e);
+static inline double ce_factor(CE *e) {
+    ce_ws(e);
+    if (*e->s == '+') { e->s++; return ce_factor(e); }
+    if (*e->s == '-') { e->s++; return -ce_factor(e); }
+    if (*e->s == '(') { e->s++; double v=ce_expr(e); ce_ws(e); if (*e->s==')') e->s++; else e->ok=0; return v; }
+    if (strncmp(e->s,"sqrt",4)==0) { e->s+=4; ce_ws(e); if (*e->s!='(') { e->ok=0; return 0; } e->s++; double v=ce_expr(e); ce_ws(e); if (*e->s==')') e->s++; else e->ok=0; return v<0?0:sqrt(v); }
+    if (*e->s=='a' || *e->s=='b' || *e->s=='c') { char v=*e->s++; return v=='a'?e->a:v=='b'?e->b:e->c; }
+    char *end=NULL; double v=strtod(e->s,&end);
+    if (end==e->s) { e->ok=0; return 0; }
+    e->s=end; return v;
+}
+static inline double ce_term(CE *e) {
+    double v=ce_factor(e);
+    for (;;) { ce_ws(e); if (*e->s=='*') { e->s++; v*=ce_factor(e); } else if (*e->s=='/') { e->s++; double d=ce_factor(e); if (fabs(d)<1e-15) { e->ok=0; return 0; } v/=d; } else return v; }
+}
+static inline double ce_expr(CE *e) {
+    double v=ce_term(e);
+    for (;;) { ce_ws(e); if (*e->s=='+') { e->s++; v+=ce_term(e); } else if (*e->s=='-') { e->s++; v-=ce_term(e); } else return v; }
+}
+static inline int ce_eval(const char *s, double a, double b, double c, double *out) {
+    CE e = { s, a, b, c, 1 }; double v=ce_expr(&e); ce_ws(&e);
+    if (!e.ok || *e.s) return 0;
+    *out=v;
+    return 1;
+}
+static inline int ce_is_root(double x, double a, double b, double c) { return fabs(a*x*x+b*x+c) < 1e-6; }
+
+static inline void quad_refute(const char *ctx) {
+    double samp[4][3] = { {1,-3,2}, {2,5,-3}, {1,2,1}, {-1,4,-3} };
+    int ignored=0, refuted=0, accepted=0, rejected=0;
+    char buf[1024]; snprintf(buf, sizeof buf, "%s", ctx ? ctx : "");
+    char *s=buf;
+    while (s && *s) {
+        char *semi=strchr(s,';'); char item[256];
+        size_t n=semi?(size_t)(semi-s):strlen(s); if (n>=sizeof item) break;
+        memcpy(item,s,n); item[n]=0;
+        char *q=item; while (*q==' ') q++; memmove(item,q,strlen(q)+1);
+        if (!item[0]) { if (!semi) break; s=semi+1; continue; }
+        if (strstr(item,"a=0") || strstr(item,"a = 0") || strstr(item,"a==0")) {
+            printf("[gquad] claim=scope a=0 status=rejected reason=invalid_premise\n"); rejected++;
+        } else if (strstr(item,"求根公式是")) {
+            char *cand=strstr(item,"求根公式是")+strlen("求根公式是"); while (*cand==' ') cand++;
+            if (strncmp(cand,"x=",2)==0) cand+=2;
+            int bad=0; double ex=0, ea=0, eb=0, ec=0;
+            for (int i=0;i<4 && !bad;i++) {
+                double a=samp[i][0], b=samp[i][1], c=samp[i][2];
+                double v=0;
+                if (!ce_eval(cand,a,b,c,&v) || !ce_is_root(v,a,b,c)) { bad=1; ex=v; ea=a; eb=b; ec=c; }
+            }
+            if (bad) { printf("[gquad] claim=formula x=%s status=refuted evidence=(a,b,c)=(%g,%g,%g) gives %g not a root\n", cand, ea, eb, ec, ex); refuted++; }
+            else { printf("[gquad] claim=formula x=%s status=accepted\n", cand); accepted++; }
+        } else if (strstr(item,"唯一解") && strstr(item,"x=")) {
+            char *x=strstr(item,"x=")+2; double v=strtod(x,NULL);
+            int bad=0;
+            for (int i=0;i<4 && !bad;i++) { double a=samp[i][0], b=samp[i][1], c=samp[i][2]; if (!ce_is_root(v,a,b,c)) bad=1; }
+            if (bad) { printf("[gquad] claim=root x=%g status=refuted evidence=residual_nonzero\n", v); refuted++; }
+            else { printf("[gquad] claim=root x=%g status=accepted\n", v); accepted++; }
+        } else if (strstr(item,"判别式")) {
+            char *eq=strchr(item,'='); double claim=eq?strtod(eq+1,NULL):0; int bad=0;
+            for (int i=0;i<4 && !bad;i++) { double a=samp[i][0], b=samp[i][1], c=samp[i][2]; if (fabs(claim-(b*b-4*a*c))>1e-6) bad=1; }
+            if (bad) { printf("[gquad] claim=discriminant status=refuted evidence=not_b2_minus_4ac\n"); refuted++; }
+            else { printf("[gquad] claim=discriminant status=accepted\n"); accepted++; }
+        } else { ignored++; }
+        if (!semi) break;
+        s=semi+1;
+    }
+    printf("[gquad] context accepted=%d refuted=%d rejected=%d ignored=%d\n", accepted, refuted, rejected, ignored);
+    quad_cmd("derive");
+}
+
 static inline void quad_cmd(const char *arg) {
     if (!quad_enabled()) { printf("[gquad] 关（AIP_NOQUAD=1）\n"); return; }
     if (strcmp(arg, "synth") == 0) {
@@ -344,6 +421,7 @@ static inline void quad_cmd(const char *arg) {
         printf("[gquad] new_tactic=complete_by_add(t=%s) pre=1 post=2\n", txt[found]);
         return;
     }
+    if (arg && strncmp(arg, "refute ", 7) == 0) { quad_refute(arg + 7); return; }
     if (arg && strncmp(arg, "robust ", 7) == 0) {
         const char *ctx = arg + 7;
         int ignored = 0;
