@@ -626,6 +626,7 @@ typedef enum {
     CMD_V12TOOL,
     CMD_V12CON,
     CMD_UTERM,
+    CMD_UPROVE,
     CMD_GTERM,
     CMD_GSELF,
     CMD_GIMPROVE,
@@ -949,6 +950,8 @@ static const CmdDef CMDS[] = {
       "v0.11a 行为库自描述：把宏读成 behavior(...) 项；AIP_NOSELF=1 消融", CMD_GSELF },
     { "gterm", NULL, 1, "基本",
       "v0.11a 函数符号/嵌套项：parse <term>；unify <a> = <b>（occurs check）；AIP_NOTERM=1 消融", CMD_GTERM },
+    { "uprove", NULL, 1, "基本",
+      "v0.13b 统一证明入口：prove <goal> | <clauses/rules>；含 :- 走 SLD，否则归结", CMD_UPROVE },
     { "uterm", NULL, 1, "基本",
       "v0.13a 统一 term 门面：encode|decode|kind|roundtrip list|nat；AIP_NOUTERM=1 消融", CMD_UTERM },
     { "v12con", NULL, 1, "基本",
@@ -7108,6 +7111,12 @@ int main(int argc, char **argv) {
                 const char *arg = strchr(cmd, ' ');
                 if (arg) while (*arg == ' ') arg++;
                 term_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_UPROVE: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                uprove_cmd(arg ? arg : "");
                 continue;
             }
             case CMD_UTERM: {
