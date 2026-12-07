@@ -122,12 +122,12 @@ static inline int hn_match_arg(const char *pat, const char *fact, HnEnv *e) {
 static inline int hn_inst_arg(const char *pat, const HnEnv *e, char *out, size_t cap) {
     if (pat[0] == '?') {
         const char *v = hn_bind(e, pat);
-        snprintf(out, cap, "%s", v ? v : pat);
+        snprintf(out, cap, "%.*s", (int)(cap ? cap - 1 : 0), v ? v : pat);
         return 1;
     }
     if (strchr(pat, '(')) {
         char name[HN_LEN]; char args[HN_ARGS][HN_LEN]; int n = 0;
-        if (!hn_parts(pat, name, args, &n)) { snprintf(out, cap, "%s", pat); return 1; }
+        if (!hn_parts(pat, name, args, &n)) { snprintf(out, cap, "%.*s", (int)(cap ? cap - 1 : 0), pat); return 1; }
         size_t off = (size_t)snprintf(out, cap, "%s(", name);
         for (int i = 0; i < n && off < cap; ++i) {
             if (i) { out[off++] = ','; out[off] = 0; }
@@ -137,7 +137,7 @@ static inline int hn_inst_arg(const char *pat, const HnEnv *e, char *out, size_t
         if (off < cap - 1) { out[off++] = ')'; out[off] = 0; }
         return 1;
     }
-    snprintf(out, cap, "%s", pat); return 1;
+    snprintf(out, cap, "%.*s", (int)(cap ? cap - 1 : 0), pat); return 1;
 }
 
 static inline int hn_match(const HnAtom *pat, const HnAtom *fact, const HnEnv *in, HnEnv *out) {

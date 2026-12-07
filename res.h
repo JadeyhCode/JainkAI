@@ -18,7 +18,7 @@
 
 typedef struct { HnAtom a; int neg; } RsLit;
 typedef struct { RsLit l[RS_LIT]; int n; int id, p1, p2; } RsClause;
-typedef struct { RsClause c[RS_MAX]; int n; int steps; int next_id; int paramods; int empty_p1, empty_p2; char step[RS_STEPS][160]; } RsStore;
+typedef struct { RsClause c[RS_MAX]; int n; int steps; int next_id; int paramods; int paramod_vars; int empty_p1, empty_p2; char step[RS_STEPS][160]; } RsStore;
 static RsStore g_res;
 
 static inline int res_enabled(void) {
@@ -149,6 +149,37 @@ static inline void res_cmd(const char *arg) {
                     }
                 }
         }
+        /* 变量 paramodulation：eq(?x,t) 与 B 的参数合一后把 t 写回 */
+        for (int i = 0; i < base && !proved; ++i) {
+            RsClause A = g_res.c[i];
+            for (int x = 0; x < A.n; ++x) {
+                if (A.l[x].neg || strcmp(A.l[x].a.pred, "eq") != 0 || A.l[x].a.nargs != 2) continue;
+                for (int dir = 0; dir < 2; ++dir) {
+                    const char *from = A.l[x].a.arg[dir ? 1 : 0];
+                    const char *to = A.l[x].a.arg[dir ? 0 : 1];
+                    if (!strchr(from, '?') && !strchr(to, '?')) continue;
+                    for (int j = 0; j < base; ++j) {
+                        RsClause B = g_res.c[j];
+                        for (int q = 0; q < B.n; ++q) {
+                            if (strcmp(B.l[q].a.pred, "eq") == 0) continue;
+                            for (int a = 0; a < B.l[q].a.nargs; ++a) {
+                                HnEnv env; memset(&env, 0, sizeof env);
+                                if (!hn_match_arg(from, B.l[q].a.arg[a], &env)) continue;
+                                char nv[HN_LEN]; hn_inst_arg(to, &env, nv, sizeof nv);
+                                RsClause R = B; R.p1 = A.id; R.p2 = B.id;
+                                snprintf(R.l[q].a.arg[a], HN_LEN, "%.63s", nv);
+                                for (int z = 0; z < R.n; ++z) hn_inst(&R.l[z].a, &env, &R.l[z].a);
+                                if (rs_add(&R)) {
+                                    added = 1; g_res.paramods++; g_res.paramod_vars++;
+                                    if (g_res.steps < RS_STEPS) snprintf(g_res.step[g_res.steps], 160, "paramod* C%d,C%d", i, j);
+                                    g_res.steps++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         /* ground paramodulation：A 里正等式 eq(a,b) 改写 B 的参数 a->b */
         for (int i = 0; i < base && !proved; ++i) {
             RsClause A = g_res.c[i];
@@ -219,7 +250,7 @@ static inline void res_cmd(const char *arg) {
         if (!proved && !added) break;
         if (!proved && g_res.n >= RS_MAX) { printf("[gres] status=unknown clauses=%d steps=%d reason=budget source=resolution confidence=0\n", g_res.n, g_res.steps); return; }
     }
-    printf("[gres] status=%s clauses=%d steps=%d paramod=%d source=resolution confidence=%s\n", proved ? "proved" : "unknown", g_res.n, g_res.steps, g_res.paramods, proved ? "0.95" : "0");
+    printf("[gres] status=%s clauses=%d steps=%d paramod=%d paramod_var=%d source=resolution confidence=%s\n", proved ? "proved" : "unknown", g_res.n, g_res.steps, g_res.paramods, g_res.paramod_vars, proved ? "0.95" : "0");
     if (proved) {
         printf("[gres] dag nodes=%d\n", g_res.n);
         for (int i = 0; i < g_res.n; ++i)
