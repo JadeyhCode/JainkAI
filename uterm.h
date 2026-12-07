@@ -31,9 +31,61 @@ static inline void uterm_cmd(const char *arg) {
     if (sscanf(arg, "%15s %15s%n", op, kind, &off) != 2) { printf("[uterm] 缺 op/kind\n"); return; }
     rest = arg + off;
     while (*rest == ' ') rest++;
+    if (strcmp(kind, "grammar") == 0) {
+        if (strcmp(op, "encode") == 0) {
+            char out[512]; size_t off = (size_t)snprintf(out, sizeof out, "grammar(");
+            const char *p = rest; int first = 1;
+            while (p && *p) {
+                char *semi = strchr(p, ';'); char item[256];
+                size_t n = semi ? (size_t)(semi - p) : strlen(p);
+                if (n >= sizeof item) break;
+                memcpy(item, p, n); item[n] = 0;
+                char *ar = strstr(item, "->");
+                if (ar) {
+                    *ar = 0;
+                    char *lhs = item; while (*lhs == ' ') lhs++;
+                    size_t ln = strlen(lhs); while (ln && lhs[ln-1] == ' ') lhs[--ln] = 0;
+                    char *rhs = ar + 2; while (*rhs == ' ') rhs++;
+                    int w = snprintf(out + off, sizeof out - off, "%srule(%.31s", first ? "" : ",", lhs); if (w > 0) off += (size_t)w;
+                    char *q = rhs;
+                    while (*q) { while (*q == ' ') q++; if (!*q) break; char tok[32]; int k = 0; while (*q && *q != ' ' && k < 31) tok[k++] = *q++; tok[k] = 0; w = snprintf(out + off, sizeof out - off, ",%s", tok); if (w > 0) off += (size_t)w; }
+                    w = snprintf(out + off, sizeof out - off, ")"); if (w > 0) off += (size_t)w;
+                    first = 0;
+                }
+                if (!semi) break;
+                p = semi + 1;
+            }
+            snprintf(out + off, sizeof out - off, ")");
+            printf("[uterm] kind=grammar term=%s source=uterm confidence=0.99\n", out);
+            return;
+        }
+        if (strcmp(op, "decode") == 0) {
+            const char *p = strstr(rest, "grammar(");
+            if (!p) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+            p += 8; int first = 1;
+            printf("[uterm] kind=grammar rules=");
+            while (p && *p && *p != ')') {
+                const char *r = strstr(p, "rule(");
+                if (!r) break;
+                r += 5; const char *close = strchr(r, ')');
+                if (!close) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+                char buf[256]; size_t n = (size_t)(close - r); if (n >= sizeof buf) n = sizeof buf - 1;
+                memcpy(buf, r, n); buf[n] = 0;
+                char *comma = strchr(buf, ',');
+                if (!comma) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+                *comma = 0;
+                printf("%s%s ->", first ? "" : " ;", buf);
+                for (char *q = comma + 1; *q; ) { char *c = strchr(q, ','); if (c) *c = 0; printf(" %s", q); if (!c) break; q = c + 1; }
+                first = 0; p = close + 1;
+                if (*p == ',') p++;
+            }
+            printf(" source=uterm\n"); return;
+        }
+    }
     if (strcmp(op, "kind") == 0) {
         const char *t = arg + 4; while (*t == ' ') t++;
-        if (strncmp(t, "cons(", 5) == 0 || strcmp(t, "nil") == 0) printf("[uterm] kind=list\n");
+        if (strncmp(t, "grammar(", 8) == 0) printf("[uterm] kind=grammar\n");
+        else if (strncmp(t, "cons(", 5) == 0 || strcmp(t, "nil") == 0) printf("[uterm] kind=list\n");
         else if (strncmp(t, "succ(", 5) == 0 || strcmp(t, "zero") == 0) printf("[uterm] kind=nat\n");
         else printf("[uterm] kind=other\n");
         return;
@@ -84,9 +136,61 @@ static inline void uterm_cmd(const char *arg) {
             printf("[uterm] kind=nat decode=%d source=uterm confidence=0.99\n", d); return;
         }
     }
+    if (strcmp(kind, "grammar") == 0) {
+        if (strcmp(op, "encode") == 0) {
+            char out[512]; size_t off = (size_t)snprintf(out, sizeof out, "grammar(");
+            const char *p = rest; int first = 1;
+            while (p && *p) {
+                char *semi = strchr(p, ';'); char item[256];
+                size_t n = semi ? (size_t)(semi - p) : strlen(p);
+                if (n >= sizeof item) break;
+                memcpy(item, p, n); item[n] = 0;
+                char *ar = strstr(item, "->");
+                if (ar) {
+                    *ar = 0;
+                    char *lhs = item; while (*lhs == ' ') lhs++;
+                    size_t ln = strlen(lhs); while (ln && lhs[ln-1] == ' ') lhs[--ln] = 0;
+                    char *rhs = ar + 2; while (*rhs == ' ') rhs++;
+                    int w = snprintf(out + off, sizeof out - off, "%srule(%.31s", first ? "" : ",", lhs); if (w > 0) off += (size_t)w;
+                    char *q = rhs;
+                    while (*q) { while (*q == ' ') q++; if (!*q) break; char tok[32]; int k = 0; while (*q && *q != ' ' && k < 31) tok[k++] = *q++; tok[k] = 0; w = snprintf(out + off, sizeof out - off, ",%s", tok); if (w > 0) off += (size_t)w; }
+                    w = snprintf(out + off, sizeof out - off, ")"); if (w > 0) off += (size_t)w;
+                    first = 0;
+                }
+                if (!semi) break;
+                p = semi + 1;
+            }
+            snprintf(out + off, sizeof out - off, ")");
+            printf("[uterm] kind=grammar term=%s source=uterm confidence=0.99\n", out);
+            return;
+        }
+        if (strcmp(op, "decode") == 0) {
+            const char *p = strstr(rest, "grammar(");
+            if (!p) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+            p += 8; int first = 1;
+            printf("[uterm] kind=grammar rules=");
+            while (p && *p && *p != ')') {
+                const char *r = strstr(p, "rule(");
+                if (!r) break;
+                r += 5; const char *close = strchr(r, ')');
+                if (!close) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+                char buf[256]; size_t n = (size_t)(close - r); if (n >= sizeof buf) n = sizeof buf - 1;
+                memcpy(buf, r, n); buf[n] = 0;
+                char *comma = strchr(buf, ',');
+                if (!comma) { printf("[uterm] decode=0 reason=bad_term\n"); return; }
+                *comma = 0;
+                printf("%s%s ->", first ? "" : " ;", buf);
+                for (char *q = comma + 1; *q; ) { char *c = strchr(q, ','); if (c) *c = 0; printf(" %s", q); if (!c) break; q = c + 1; }
+                first = 0; p = close + 1;
+                if (*p == ',') p++;
+            }
+            printf(" source=uterm\n"); return;
+        }
+    }
     if (strcmp(op, "kind") == 0) {
         const char *t = kind;  /* `kind <term>`: second token 是 term 开头，可能被截断 */
-        if (strncmp(t, "cons(", 5) == 0 || strcmp(t, "nil") == 0) printf("[uterm] kind=list\n");
+        if (strncmp(t, "grammar(", 8) == 0) printf("[uterm] kind=grammar\n");
+        else if (strncmp(t, "cons(", 5) == 0 || strcmp(t, "nil") == 0) printf("[uterm] kind=list\n");
         else if (strncmp(t, "succ(", 5) == 0 || strcmp(t, "zero") == 0) printf("[uterm] kind=nat\n");
         else printf("[uterm] kind=other\n");
         return;

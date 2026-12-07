@@ -1,0 +1,11 @@
+{"id": "A22-0001", "split": "dev", "prompt": "::uterm encode grammar S -> NP VP ; NP -> Det N", "expect": {"type": "contains", "value": ["term=grammar(rule(S,NP,VP),rule(NP,Det,N))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A22-0002", "split": "dev", "prompt": "::uterm decode grammar grammar(rule(S,NP,VP),rule(NP,Det,N))", "expect": {"type": "contains", "value": ["rules=S -> NP VP ;NP -> Det N"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A22-0003", "split": "dev", "prompt": "::uterm kind grammar(rule(S,NP))", "expect": {"type": "contains", "value": ["kind=grammar"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A22-0004", "split": "dev", "prompt": "::uterm encode grammar A -> B", "expect": {"type": "contains", "value": ["term=grammar(rule(A,B))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A22-0005", "split": "dev", "prompt": "::uterm encode grammar S -> A B C", "expect": {"type": "contains", "value": ["grammar(rule(S,A,B,C))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A22-0006", "split": "dev", "prompt": "::uterm decode grammar grammar(rule(A,B))", "expect": {"type": "contains", "value": ["rules=A -> B"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A22-0007", "split": "dev", "prompt": "::uterm decode grammar nope", "expect": {"type": "contains", "value": ["reason=bad_term"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A22-0008", "split": "dev", "prompt": "::uterm encode grammar bad", "expect": {"type": "contains", "value": ["term=grammar()"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A22-0009", "split": "holdout", "prompt": "::uterm encode grammar X -> Y Z", "expect": {"type": "contains", "value": ["term=grammar(rule(X,Y,Z))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A22-0010", "split": "holdout", "prompt": "::uterm decode grammar grammar(rule(X,Y,Z))", "expect": {"type": "contains", "value": ["rules=X -> Y Z"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A22-0011", "split": "holdout", "prompt": "::uterm kind grammar()", "expect": {"type": "contains", "value": ["kind=grammar"]}, "judge": "contains_v1", "source": "uterm"}
