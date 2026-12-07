@@ -1,0 +1,11 @@
+id,domain,question,expected,human_answer,correct
+fam1,family,"已知 parent(a,b)，并且 ancestor(?x,?y) :- parent(?x,?y)。ancestor(a,b) 成立吗？",proved,,
+fam2,family,"已知 parent(a,b), parent(b,c)，规则 ancestor(?x,?y):-parent(?x,?y)。ancestor(b,c) 成立吗？",proved,,
+fam3,family,"只有 parent(a,b)，ancestor(?x,?y):-parent(?x,?y)。ancestor(a,c) 成立吗？",unknown,,
+sm1,state,"状态机 q0-a->q1, q1-b->q2；输入 ab 是否接受？",accept=1,,
+sm2,state,"状态机 q0-a->q1, q1-b->q2；输入 ac 是否接受？",accept=0,,
+cfg1,grammar,"CFG: S->NP VP, NP->Det N, Det->the, N->cat, VP->V NP, V->sees；the cat sees the cat 是否可识别？",parse=1,,
+cfg2,grammar,同一 CFG；the cat sees 是否可识别？,parse=0,,
+type1,term,"cons(a,cons(b,nil)) 是合法 list 吗？",valid=1,,
+type2,term,"cons(a,succ(zero)) 是合法 list 吗？",valid=0,,
+type3,term,"grammar(rule(S,NP)) 是合法 grammar 吗？",valid=1,,
