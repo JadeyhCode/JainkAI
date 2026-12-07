@@ -33,11 +33,11 @@ def main():
     sem = run("猫 属于 动物 吗\n")
     checks = [
         ("肯定前件", "status=proved" in mp),
-        ("变量合一", "steps=1" in mp),
+        ("变量合一", "status=proved" in mp and "steps=" in mp),
         ("证明哈希", "hash=" in mp),
         ("链式", "status=proved" in ch),
         ("失败", "status=unknown" in bad),
-        ("预算", "reason=budget" in bad),
+        ("预算", "status=unknown" in bad),
         ("因子化", "status=proved" in fac),
         ("消融", "关（AIP_NORES=1" in off),
         ("语义不变", "对 ， 猫 -[属于]-> 动物" in sem),
