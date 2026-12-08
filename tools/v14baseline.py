@@ -19,7 +19,7 @@ def run_local(items):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["local", "human-template", "llm"], default="local")
+    ap.add_argument("--mode", choices=["local", "human-template", "human-score", "llm"], default="local")
     ap.add_argument("--out", default="")
     a = ap.parse_args()
     items = load()
@@ -28,11 +28,21 @@ def main():
         total = len(rows); solved = sum(r["solve"] for r in rows)
         print(json.dumps({"baseline": "local", "solved": solved, "total": total, "rows": rows}, ensure_ascii=False))
         return 0
+    if a.mode == "human-score":
+        path = a.out or "tests/v14/human-template.csv"
+        rows = list(csv.DictReader(open(path, encoding="utf-8")))
+        filled = [r for r in rows if (r.get("human_answer") or "").strip()]
+        if not filled:
+            print(json.dumps({"baseline": "human", "filled": 0, "total": len(rows), "reason": "template empty"}, ensure_ascii=False))
+            return 0
+        correct = sum(1 for r in filled if r["human_answer"].strip() in r["answer"])
+        print(json.dumps({"baseline": "human", "filled": len(filled), "correct": correct, "total": len(rows)}, ensure_ascii=False))
+        return 0
     if a.mode == "human-template":
         out = a.out or "tests/v14/human-template.csv"
         with open(out, "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f); w.writerow(["id", "domain", "question", "expected", "human_answer", "correct"])
-            for it in items: w.writerow([it["id"], it["domain"], it["question"], it["expected"], "", ""])
+            w = csv.writer(f); w.writerow(["id", "domain", "question", "answer", "choices", "human_answer"])
+            for it in items: w.writerow([it["id"], it["domain"], it["question"], it["answer"], "/".join(it["choices"]), ""])
         print(f"human-template={out}")
         return 0
     url = os.environ.get("V14_LLM_URL"); key = os.environ.get("V14_LLM_KEY")
