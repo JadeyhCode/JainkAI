@@ -169,6 +169,11 @@ static inline void res_cmd(const char *arg) {
                                 RsClause R = B; R.p1 = A.id; R.p2 = B.id;
                                 snprintf(R.l[q].a.arg[a], HN_LEN, "%.63s", nv);
                                 for (int z = 0; z < R.n; ++z) hn_inst(&R.l[z].a, &env, &R.l[z].a);
+                                for (int k = 0; k < A.n && R.n < RS_LIT; ++k) {
+                                    if (k == x) continue;
+                                    RsLit l = A.l[k]; hn_inst(&l.a, &env, &l.a);
+                                    if (!rs_has_lit(&R, &l)) R.l[R.n++] = l;
+                                }
                                 if (rs_add(&R)) {
                                     added = 1; g_res.paramods++; g_res.paramod_vars++;
                                     if (g_res.steps < RS_STEPS) snprintf(g_res.step[g_res.steps], 160, "paramod* C%d,C%d", i, j);
@@ -197,6 +202,11 @@ static inline void res_cmd(const char *arg) {
                             }
                     }
                     if (changed) {
+                        for (int k = 0; k < A.n && R.n < RS_LIT; ++k) {
+                            if (k == x) continue;
+                            RsLit l = A.l[k];
+                            if (!rs_has_lit(&R, &l)) R.l[R.n++] = l;
+                        }
                         R.p1 = A.id; R.p2 = g_res.c[j].id;
                         if (rs_add(&R)) {
                             added = 1; g_res.paramods++;
