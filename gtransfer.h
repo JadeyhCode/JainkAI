@@ -19,6 +19,24 @@ static inline int gtransfer_enabled(void) {
 
 static inline void gtransfer_cmd(const char *arg) {
     if (!gtransfer_enabled()) { printf("[gtransfer] 关（AIP_NOGTRANSFER=1）\n"); return; }
+    if (arg && strncmp(arg, "auto-rel ", 9) == 0) {
+        char a[128], b[128]; const char *p = arg + 9; const char *sep = strstr(p, "||");
+        if (!sep) { printf("[gtransfer] auto-rel 用法：<rel1> || <rel2>\n"); return; }
+        size_t n = (size_t)(sep - p); if (n >= sizeof a) n = sizeof a - 1;
+        while (n > 0 && (p[n-1] == ' ' || p[n-1] == '\t')) n--;
+        memcpy(a, p, n); a[n] = 0;
+        const char *bq = sep + 2; while (*bq == ' ' || *bq == '\t') bq++;
+        snprintf(b, sizeof b, "%s", bq);
+        char n1[HN_LEN], n2[HN_LEN]; char x1[HN_ARGS][HN_LEN], x2[HN_ARGS][HN_LEN]; int c1 = 0, c2 = 0;
+        if (!hn_parts(a, n1, x1, &c1) || !hn_parts(b, n2, x2, &c2) || c1 != c2) {
+            printf("[gtransfer] auto_map=none reason=arity_or_shape\n"); return;
+        }
+        int ok = 1;
+        for (int i = 0; i < c1; ++i) if ((x1[i][0] == '?') != (x2[i][0] == '?')) ok = 0;
+        if (!ok) { printf("[gtransfer] auto_map=none reason=var_positions\n"); return; }
+        printf("[gtransfer] auto_map=%s->%s relation=1 transferred=1 source=gtransfer confidence=0.8\n", n1, n2);
+        return;
+    }
     if (!arg || !strstr(arg, "||")) { printf("[gtransfer] 用法：P1 | examples || P2 | examples\n"); return; }
     char buf[1024]; snprintf(buf, sizeof buf, "%s", arg);
     char mapf[8][24], mapt[8][24]; int nmap = 0; int auto_mode = 0;
