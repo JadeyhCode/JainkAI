@@ -94,13 +94,17 @@ static inline void gtransfer_cmd(const char *arg) {
         char f1[IL_LEN]; int sign = 1; const char *rf = r1;
         if (strncmp(rf, "not ", 4) == 0) { sign = -1; rf += 4; }
         size_t fn = 0; while (rf[fn] && rf[fn] != '(' && fn < IL_LEN - 1) { f1[fn] = rf[fn]; fn++; } f1[fn] = 0;
-        for (int k = 0; k < d2.nf; ++k)
-            if (il_consistent(&d2, d2.feat[k], sign)) {
-                snprintf(mapf[0], 24, "%s", f1); snprintf(mapt[0], 24, "%s", d2.feat[k]); nmap = 1;
-                printf("[gtransfer] auto_map=%s->%s\n", f1, d2.feat[k]);
-                break;
-            }
-        if (nmap == 0) printf("[gtransfer] auto_map=none\n");
+        char cand[8][24]; int nc = 0;
+        for (int k = 0; k < d2.nf && nc < 8; ++k)
+            if (il_consistent(&d2, d2.feat[k], sign)) snprintf(cand[nc++], 24, "%s", d2.feat[k]);
+        if (nc == 1) {
+            snprintf(mapf[0], 24, "%s", f1); snprintf(mapt[0], 24, "%s", cand[0]); nmap = 1;
+            printf("[gtransfer] auto_map=%s->%s\n", f1, cand[0]);
+        } else if (nc > 1) {
+            printf("[gtransfer] auto_map=ambiguous candidates=%d\n", nc);
+        } else {
+            printf("[gtransfer] auto_map=none\n");
+        }
     }
 
     if (h1 && nmap > 0) {
