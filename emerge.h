@@ -7,7 +7,7 @@
 #define EMERGE_H
 
 typedef struct { char rel[HN_LEN]; char a[HN_LEN]; char b[HN_LEN]; } EgEdge;
-typedef struct { char name[HN_LEN + 2]; char a[HN_LEN]; char b[HN_LEN]; int support; int promoted; int validated; int score; } EgCand;
+typedef struct { char name[HN_LEN + 2]; char a[HN_LEN]; char b[HN_LEN]; int support; int promoted; int validated; int score; int queries; int hits; } EgCand;
 static EgCand g_eg[64]; static int g_egn = 0;
 static EgEdge g_egedges[64]; static int g_egedges_n = 0;
 static EgEdge g_egneg[64]; static int g_egnegn = 0;
@@ -78,7 +78,7 @@ static inline void emerge_cmd(const char *arg) {
                 else if (g_egn < 64) {
                     c = &g_eg[g_egn++]; snprintf(c->name, sizeof c->name, "%s", nm);
                     snprintf(c->a, sizeof c->a, "%s", e[i].a); snprintf(c->b, sizeof c->b, "%s", e[j].b);
-                    c->support = 1; c->promoted = 0; c->validated = 0; c->score = 0;
+                    c->support = 1; c->promoted = 0; c->validated = 0; c->score = 0; c->queries = 0; c->hits = 0;
                 }
                 printf("[emerge] candidate=%s(%s,%s) support=%d status=candidate evidence=%s(%s,%s),%s(%s,%s)\n",
                        nm, e[i].a, e[j].b, support, e[i].rel, e[i].a, e[i].b, e[j].rel, e[j].a, e[j].b);
@@ -103,14 +103,17 @@ static inline void emerge_cmd(const char *arg) {
         if (!c) { printf("[emerge] query=%s(%s,%s) answer=unknown reason=not_stored\n", name, args[0], args[1]); return; }
         if (strcmp(c->a, args[0]) != 0 || strcmp(c->b, args[1]) != 0) {
             int plen = eg_path_len(name, args[0], args[1]);
-            if (plen) printf("[emerge] query=%s(%s,%s) answer=proved_path length=%d\n", name, args[0], args[1], plen);
+            if (plen) { c->hits++; printf("[emerge] query=%s(%s,%s) answer=proved_path length=%d\n", name, args[0], args[1], plen); }
             else printf("[emerge] query=%s(%s,%s) answer=unknown reason=not_candidate\n", name, args[0], args[1]);
             return;
         }
+        c->queries++;
         if (c->promoted) {
+            c->hits++;
             printf("[emerge] query=%s(%s,%s) answer=proved promoted=1 valid=1\n", name, args[0], args[1]); return;
         }
         if (c->validated) {
+            c->hits++;
             printf("[emerge] query=%s(%s,%s) answer=proved_unpromoted promoted=0 valid=1\n", name, args[0], args[1]); return;
         }
         size_t nl = strlen(name);
@@ -145,8 +148,8 @@ static inline void emerge_cmd(const char *arg) {
         const char *path = arg + 5; while (*path == ' ') path++;
         FILE *f = fopen(path, "w"); if (!f) { printf("[emerge] save=%s error=open\n", path); return; }
         for (int i = 0; i < g_egn; ++i)
-            fprintf(f, "C %s %s %s %d %d %d %d\n", g_eg[i].name, g_eg[i].a, g_eg[i].b,
-                    g_eg[i].support, g_eg[i].promoted, g_eg[i].validated, g_eg[i].score);
+            fprintf(f, "C %s %s %s %d %d %d %d %d %d\n", g_eg[i].name, g_eg[i].a, g_eg[i].b,
+                    g_eg[i].support, g_eg[i].promoted, g_eg[i].validated, g_eg[i].score, g_eg[i].queries, g_eg[i].hits);
         for (int i = 0; i < g_egedges_n; ++i) fprintf(f, "E %s %s %s\n", g_egedges[i].rel, g_egedges[i].a, g_egedges[i].b);
         for (int i = 0; i < g_egnegn; ++i) fprintf(f, "N %s %s %s\n", g_egneg[i].rel, g_egneg[i].a, g_egneg[i].b);
         fclose(f); printf("[emerge] save=%s candidates=%d edges=%d negative=%d\n", path, g_egn, g_egedges_n, g_egnegn);
@@ -159,8 +162,9 @@ static inline void emerge_cmd(const char *arg) {
         char line[512];
         while (fgets(line, sizeof line, f)) {
             char kind, n[HN_LEN], a[HN_LEN], b[HN_LEN];
-            if (sscanf(line, "C %31s %31s %31s %d %d %d %d", n, a, b, &g_eg[g_egn].support,
-                       &g_eg[g_egn].promoted, &g_eg[g_egn].validated, &g_eg[g_egn].score) == 7 && g_egn < 64) {
+            if (sscanf(line, "C %31s %31s %31s %d %d %d %d %d %d", n, a, b, &g_eg[g_egn].support,
+                       &g_eg[g_egn].promoted, &g_eg[g_egn].validated, &g_eg[g_egn].score,
+                       &g_eg[g_egn].queries, &g_eg[g_egn].hits) == 9 && g_egn < 64) {
                 snprintf(g_eg[g_egn].name, sizeof g_eg[g_egn].name, "%s", n);
                 snprintf(g_eg[g_egn].a, sizeof g_eg[g_egn].a, "%s", a);
                 snprintf(g_eg[g_egn].b, sizeof g_eg[g_egn].b, "%s", b); g_egn++;
@@ -176,6 +180,24 @@ static inline void emerge_cmd(const char *arg) {
             (void)kind;
         }
         fclose(f); printf("[emerge] load=%s candidates=%d edges=%d negative=%d\n", path, g_egn, g_egedges_n, g_egnegn);
+        return;
+    }
+    if (strcmp(arg, "stats") == 0) {
+        int q = 0, h = 0, p = 0;
+        for (int i = 0; i < g_egn; ++i) { q += g_eg[i].queries; h += g_eg[i].hits; p += g_eg[i].promoted; }
+        printf("[emerge] stats queries=%d hits=%d promoted=%d candidates=%d\n", q, h, p, g_egn);
+        return;
+    }
+    if (strcmp(arg, "policy") == 0) {
+        int exact = 0, path = 0, q = 0, h = 0;
+        for (int i = 0; i < g_egn; ++i) {
+            q += g_eg[i].queries; h += g_eg[i].hits;
+            if (!g_eg[i].promoted) continue;
+            if (strchr(g_eg[i].name, '*')) exact = 1;
+            else if (g_eg[i].name[strlen(g_eg[i].name) - 1] == '+') path = 1;
+        }
+        const char *st = exact ? "exact" : path ? "path" : "none";
+        printf("[emerge] policy strategy=%s queries=%d hits=%d confidence=%.2f\n", st, q, h, q ? (double)h / q : 0.0);
         return;
     }
     if (strcmp(arg, "score") == 0) {
@@ -234,8 +256,8 @@ static inline void emerge_cmd(const char *arg) {
     if (strcmp(arg, "show") == 0) {
         printf("[emerge] stored=%d\n", g_egn);
         for (int i = 0; i < g_egn; ++i)
-            printf("[emerge] cand=%s(%s,%s) support=%d score=%d status=%s\n", g_eg[i].name, g_eg[i].a, g_eg[i].b,
-                   g_eg[i].support, g_eg[i].score, g_eg[i].promoted ? "promoted" : g_eg[i].validated ? "validated" : "candidate");
+            printf("[emerge] cand=%s(%s,%s) support=%d score=%d queries=%d hits=%d status=%s\n", g_eg[i].name, g_eg[i].a, g_eg[i].b,
+                   g_eg[i].support, g_eg[i].score, g_eg[i].queries, g_eg[i].hits, g_eg[i].promoted ? "promoted" : g_eg[i].validated ? "validated" : "candidate");
         return;
     }
     if (strncmp(arg, "promote ", 8) == 0) {
