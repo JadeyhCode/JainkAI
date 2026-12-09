@@ -144,6 +144,50 @@ static inline void emerge_cmd(const char *arg) {
         printf("[emerge] query=%s(%s,%s) answer=unknown promoted=0 valid=0\n", name, args[0], args[1]);
         return;
     }
+    if (strncmp(arg, "save ", 5) == 0) {
+        const char *path = arg + 5; while (*path == ' ') path++;
+        FILE *f = fopen(path, "w"); if (!f) { printf("[emerge] save=%s error=open\n", path); return; }
+        for (int i = 0; i < g_egn; ++i)
+            fprintf(f, "C %s %s %s %d %d %d %d\n", g_eg[i].name, g_eg[i].a, g_eg[i].b,
+                    g_eg[i].support, g_eg[i].promoted, g_eg[i].validated, g_eg[i].score);
+        for (int i = 0; i < g_egedges_n; ++i) fprintf(f, "E %s %s %s\n", g_egedges[i].rel, g_egedges[i].a, g_egedges[i].b);
+        for (int i = 0; i < g_egnegn; ++i) fprintf(f, "N %s %s %s\n", g_egneg[i].rel, g_egneg[i].a, g_egneg[i].b);
+        fclose(f); printf("[emerge] save=%s candidates=%d edges=%d negative=%d\n", path, g_egn, g_egedges_n, g_egnegn);
+        return;
+    }
+    if (strncmp(arg, "load ", 5) == 0) {
+        const char *path = arg + 5; while (*path == ' ') path++;
+        FILE *f = fopen(path, "r"); if (!f) { printf("[emerge] load=%s error=missing\n", path); return; }
+        g_egn = 0; g_egedges_n = 0; g_egnegn = 0;
+        char line[512];
+        while (fgets(line, sizeof line, f)) {
+            char kind, n[HN_LEN], a[HN_LEN], b[HN_LEN];
+            if (sscanf(line, "C %31s %31s %31s %d %d %d %d", n, a, b, &g_eg[g_egn].support,
+                       &g_eg[g_egn].promoted, &g_eg[g_egn].validated, &g_eg[g_egn].score) == 7 && g_egn < 64) {
+                snprintf(g_eg[g_egn].name, sizeof g_eg[g_egn].name, "%s", n);
+                snprintf(g_eg[g_egn].a, sizeof g_eg[g_egn].a, "%s", a);
+                snprintf(g_eg[g_egn].b, sizeof g_eg[g_egn].b, "%s", b); g_egn++;
+            } else if (sscanf(line, "E %31s %31s %31s", n, a, b) == 3 && g_egedges_n < 64) {
+                snprintf(g_egedges[g_egedges_n].rel, HN_LEN, "%s", n);
+                snprintf(g_egedges[g_egedges_n].a, HN_LEN, "%s", a);
+                snprintf(g_egedges[g_egedges_n].b, HN_LEN, "%s", b); g_egedges_n++;
+            } else if (sscanf(line, "N %31s %31s %31s", n, a, b) == 3 && g_egnegn < 64) {
+                snprintf(g_egneg[g_egnegn].rel, HN_LEN, "%s", n);
+                snprintf(g_egneg[g_egnegn].a, HN_LEN, "%s", a);
+                snprintf(g_egneg[g_egnegn].b, HN_LEN, "%s", b); g_egnegn++;
+            }
+            (void)kind;
+        }
+        fclose(f); printf("[emerge] load=%s candidates=%d edges=%d negative=%d\n", path, g_egn, g_egedges_n, g_egnegn);
+        return;
+    }
+    if (strcmp(arg, "score") == 0) {
+        printf("[emerge] score candidates=%d\n", g_egn);
+        for (int i = 0; i < g_egn; ++i)
+            printf("[emerge] score=%s value=%d support=%d valid=%d promoted=%d\n", g_eg[i].name,
+                   g_eg[i].validated ? g_eg[i].support : 0, g_eg[i].support, g_eg[i].validated, g_eg[i].promoted);
+        return;
+    }
     if (strncmp(arg, "validate ", 9) == 0) {
         const char *n = arg + 9; while (*n == ' ') n++; EgCand *c = eg_find(n);
         if (!c) { printf("[emerge] validate=%s status=missing\n", n); return; }
