@@ -194,6 +194,7 @@ static inline void emerge_cmd(const char *arg) {
                 fn = nn;
             }
         }
+        eg_hist("apply", n);
         printf("[emerge] apply=%s added=%d edges=%d\n", n, added, g_egedges_n);
         return;
     }
