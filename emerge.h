@@ -77,6 +77,18 @@ static inline void emerge_cmd(const char *arg) {
         else printf("[emerge] named=%s->%s source=emerge note=not_stored\n", oldn, newn);
         return;
     }
+    if (strncmp(arg, "query ", 6) == 0) {
+        char name[HN_LEN], args[HN_ARGS][HN_LEN]; int na = 0;
+        if (!hn_parts(arg + 6, name, args, &na) || na != 2) { printf("[emerge] query=bad_atom\n"); return; }
+        EgCand *c = eg_find(name);
+        if (!c) { printf("[emerge] query=%s(%s,%s) answer=unknown reason=not_stored\n", name, args[0], args[1]); return; }
+        if (strcmp(c->a, args[0]) != 0 || strcmp(c->b, args[1]) != 0) {
+            printf("[emerge] query=%s(%s,%s) answer=unknown reason=not_candidate\n", name, args[0], args[1]); return;
+        }
+        printf("[emerge] query=%s(%s,%s) answer=%s promoted=%d valid=%d\n", name, args[0], args[1],
+               c->promoted ? "proved" : c->validated ? "proved_unpromoted" : "unknown", c->promoted, c->validated);
+        return;
+    }
     if (strncmp(arg, "validate ", 9) == 0) {
         const char *n = arg + 9; while (*n == ' ') n++; EgCand *c = eg_find(n);
         if (!c) { printf("[emerge] validate=%s status=missing\n", n); return; }
