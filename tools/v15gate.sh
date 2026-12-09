@@ -21,5 +21,5 @@ for round in $(seq 1 30); do
     cp _t/par/*.rc "$STATE/rc/" 2>/dev/null || true
     echo "batch=$round rc=$rc" >> "$STATE/status.txt"
 done
-fail=$(find "$STATE/rc" -name '*.rc' -exec sh -c 'grep -q " 0$" "$1" || echo x' _ {} \; 2>/dev/null | wc -l | tr -d ' ')
+fail=$(find "$STATE/rc" -name '*.rc' -exec sh -c 'read a b < "$1"; [ "$a" = 0 ] || echo x' _ {} \; 2>/dev/null | wc -l | tr -d ' ')
 echo "=== final done=$(find "$STATE/rc" -name '*.rc' | wc -l | tr -d ' ')/$(wc -l < "$STATE/all.txt") failish=$fail" | tee "$STATE/final.txt"
