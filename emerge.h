@@ -68,14 +68,11 @@ static inline void emerge_cmd(const char *arg) {
         int cand = 0;
         for (int i = 0; i < n; ++i)
             for (int j = 0; j < n; ++j) {
-                if (i == j || strcmp(e[i].rel, e[j].rel) != 0 || strcmp(e[i].b, e[j].a) != 0) continue;
-                char nm[HN_LEN + 2]; snprintf(nm, sizeof nm, "%s+", e[i].rel);
-                int dup = 0;
-                for (int k = 0; k < i; ++k)
-                    for (int l = 0; l < n; ++l)
-                        if (l != k && strcmp(e[k].rel, e[l].rel) == 0 && strcmp(e[k].b, e[l].a) == 0 &&
-                            strcmp(e[k].a, e[i].a) == 0 && strcmp(e[l].b, e[j].b) == 0) dup = 1;
-                if (dup) continue;
+                if (i == j || strcmp(e[i].b, e[j].a) != 0) continue;
+                char nm[HN_LEN + 2];
+                if (strcmp(e[i].rel, e[j].rel) == 0) snprintf(nm, sizeof nm, "%s+", e[i].rel);
+                else snprintf(nm, sizeof nm, "%s*%s", e[i].rel, e[j].rel);
+
                 EgCand *c = eg_find(nm); int support = 1;
                 if (c) { c->support++; support = c->support; }
                 else if (g_egn < 64) {
@@ -188,18 +185,44 @@ static inline void emerge_cmd(const char *arg) {
                    g_eg[i].validated ? g_eg[i].support : 0, g_eg[i].support, g_eg[i].validated, g_eg[i].promoted);
         return;
     }
+    if (strcmp(arg, "rules") == 0) {
+        for (int i = 0; i < g_egn; ++i) {
+            char *star = strchr(g_eg[i].name, '*');
+            if (star) printf("[emerge] rule=%s(x,z) :- %.*s(x,y),%s(y,z) promoted=%d\n", g_eg[i].name,
+                             (int)(star - g_eg[i].name), g_eg[i].name, star + 1, g_eg[i].promoted);
+            else {
+                size_t l = strlen(g_eg[i].name); if (l && g_eg[i].name[l-1] == '+')
+                    printf("[emerge] rule=%s(x,z) :- %.*s(x,y),%.*s(y,z) promoted=%d\n", g_eg[i].name,
+                           (int)(l-1), g_eg[i].name, (int)(l-1), g_eg[i].name, g_eg[i].promoted);
+            }
+        }
+        return;
+    }
     if (strncmp(arg, "validate ", 9) == 0) {
         const char *n = arg + 9; while (*n == ' ') n++; EgCand *c = eg_find(n);
         if (!c) { printf("[emerge] validate=%s status=missing\n", n); return; }
-        size_t nl = strlen(c->name); if (!nl || c->name[nl-1] != '+') { printf("[emerge] validate=%s status=not_derived\n", n); return; }
-        char base[HN_LEN]; snprintf(base, sizeof base, "%.*s", (int)(nl-1), c->name);
-        int ok = 0;
-        for (int i = 0; i < g_egedges_n && !ok; ++i) {
-            if (strcmp(g_egedges[i].rel, base) != 0 || strcmp(g_egedges[i].a, c->a) != 0) continue;
-            for (int j = 0; j < g_egedges_n; ++j)
-                if (strcmp(g_egedges[j].rel, base) == 0 && strcmp(g_egedges[j].a, g_egedges[i].b) == 0 &&
-                    strcmp(g_egedges[j].b, c->b) == 0) { ok = 1; break; }
-        }
+        size_t nl = strlen(c->name); char base[HN_LEN];
+        int ok = 0; char *star = strchr(c->name, '*');
+        if (star) {
+            char b1[HN_LEN], b2[HN_LEN];
+            snprintf(b1, sizeof b1, "%.*s", (int)(star - c->name), c->name);
+            snprintf(b2, sizeof b2, "%s", star + 1);
+            for (int i = 0; i < g_egedges_n && !ok; ++i) {
+                if (strcmp(g_egedges[i].rel, b1) != 0 || strcmp(g_egedges[i].a, c->a) != 0) continue;
+                for (int j = 0; j < g_egedges_n; ++j)
+                    if (strcmp(g_egedges[j].rel, b2) == 0 && strcmp(g_egedges[j].a, g_egedges[i].b) == 0 &&
+                        strcmp(g_egedges[j].b, c->b) == 0) { ok = 1; break; }
+            }
+            if (ok) snprintf(base, sizeof base, "%.31s*%.31s", b1, b2);
+        } else if (nl && c->name[nl-1] == '+') {
+            snprintf(base, sizeof base, "%.*s", (int)(nl-1), c->name);
+            for (int i = 0; i < g_egedges_n && !ok; ++i) {
+                if (strcmp(g_egedges[i].rel, base) != 0 || strcmp(g_egedges[i].a, c->a) != 0) continue;
+                for (int j = 0; j < g_egedges_n; ++j)
+                    if (strcmp(g_egedges[j].rel, base) == 0 && strcmp(g_egedges[j].a, g_egedges[i].b) == 0 &&
+                        strcmp(g_egedges[j].b, c->b) == 0) { ok = 1; break; }
+            }
+        } else { printf("[emerge] validate=%s status=not_derived\n", n); return; }
         for (int i = 0; i < g_egnegn && ok; ++i)
             if (strcmp(g_egneg[i].rel, base) == 0 && strcmp(g_egneg[i].a, c->a) == 0 && strcmp(g_egneg[i].b, c->b) == 0) {
                 ok = 0; printf("[emerge] validate=%s valid=0 reason=negative\n", n);
