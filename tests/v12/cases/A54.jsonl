@@ -1,0 +1,5 @@
+{"id": "A54-0001", "split": "dev", "prompt": "::emerge load tests/v15/bad_audit.graph\n::emerge audit", "expect": {"type": "contains", "value": ["audit=fail", "bad=1"]}, "judge": "contains_v1", "source": "emerge-audit-bad"}
+{"id": "A54-0002", "split": "dev", "prompt": "::emerge load tests/v15/golden.graph\n::emerge audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "emerge-audit-bad"}
+{"id": "A54-0003", "split": "dev", "prompt": "::emerge load tests/v15/bad_audit.graph\n::emerge promote parent+", "expect": {"type": "contains", "value": ["status=unvalidated"]}, "judge": "contains_v1", "source": "emerge-audit-bad"}
+{"id": "A54-0004", "split": "dev", "prompt": "::emerge load tests/v15/bad_audit.graph\n::emerge policy", "expect": {"type": "contains", "value": ["strategy=none"]}, "judge": "contains_v1", "source": "emerge-audit-bad"}
+{"id": "A54-0005", "split": "holdout", "prompt": "::emerge load tests/v15/bad_audit.graph\n::emerge audit", "expect": {"type": "contains", "value": ["checks=1"]}, "judge": "contains_v1", "source": "emerge-audit-bad"}

@@ -216,7 +216,7 @@ static inline void emerge_cmd(const char *arg) {
         int exact = 0, path = 0, q = 0, h = 0;
         for (int i = 0; i < g_egn; ++i) {
             q += g_eg[i].queries; h += g_eg[i].hits;
-            if (!g_eg[i].promoted) continue;
+            if (!g_eg[i].promoted || !g_eg[i].validated) continue;
             if (strchr(g_eg[i].name, '*')) exact = 1;
             else if (g_eg[i].name[strlen(g_eg[i].name) - 1] == '+') path = 1;
         }
