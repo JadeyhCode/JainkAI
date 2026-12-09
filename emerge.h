@@ -41,8 +41,14 @@ static inline int eg_path_len(const char *name, const char *src, const char *dst
     return 0;
 }
 
+typedef struct { char alias[HN_LEN]; char target[HN_LEN]; } EgAlias;
+static EgAlias g_egalias[16]; static int g_egaliasn = 0;
+
 static inline EgCand *eg_find(const char *name) {
     for (int i = 0; i < g_egn; ++i) if (strcmp(g_eg[i].name, name) == 0) return &g_eg[i];
+    for (int i = 0; i < g_egaliasn; ++i)
+        if (strcmp(g_egalias[i].alias, name) == 0)
+            for (int j = 0; j < g_egn; ++j) if (strcmp(g_eg[j].name, g_egalias[i].target) == 0) return &g_eg[j];
     return NULL;
 }
 
@@ -98,8 +104,11 @@ static inline void emerge_cmd(const char *arg) {
         char oldn[HN_LEN], newn[HN_LEN];
         if (sscanf(arg + 5, "%31s %31s", oldn, newn) != 2) { printf("[emerge] 用法：name <candidate> <new>\n"); return; }
         EgCand *c = eg_find(oldn);
-        if (c) { snprintf(c->name, sizeof c->name, "%s", newn); c->validated = 0; c->score = 0;
-                 printf("[emerge] named=%s->%s status=candidate\n", oldn, newn); }
+        if (c) {
+            int dup = 0; for (int i = 0; i < g_egaliasn; ++i) if (strcmp(g_egalias[i].alias, newn) == 0) dup = 1;
+            if (!dup && g_egaliasn < 16) { snprintf(g_egalias[g_egaliasn].alias, HN_LEN, "%s", newn); snprintf(g_egalias[g_egaliasn].target, HN_LEN, "%.63s", c->name); g_egaliasn++; }
+            printf("[emerge] named=%s->%s status=alias\n", oldn, newn);
+        }
         else printf("[emerge] named=%s->%s source=emerge note=not_stored\n", oldn, newn);
         return;
     }
