@@ -163,6 +163,40 @@ static inline void emerge_cmd(const char *arg) {
         printf("[emerge] add=%s(%s,%s) edges=%d\n", name, args[0], args[1], g_egedges_n);
         return;
     }
+    if (strncmp(arg, "apply ", 6) == 0) {
+        const char *n = arg + 6; while (*n == ' ') n++; EgCand *c = eg_find(n);
+        if (!c) { printf("[emerge] apply=%s status=missing\n", n); return; }
+        if (!c->promoted || !c->validated) { printf("[emerge] apply=%s status=not_promoted\n", n); return; }
+        size_t nl = strlen(c->name); if (!nl || c->name[nl-1] != '+') { printf("[emerge] apply=%s status=not_derived\n", n); return; }
+        char base[HN_LEN]; snprintf(base, sizeof base, "%.*s", (int)(nl-1), c->name);
+        int added = 0;
+        for (int s = 0; s < g_egedges_n; ++s) {
+            char frontier[64][HN_LEN]; int fn = 0; snprintf(frontier[fn++], HN_LEN, "%s", g_egedges[s].a);
+            for (int depth = 0; depth < 8 && fn; ++depth) {
+                char next[64][HN_LEN]; int nn = 0;
+                for (int f = 0; f < fn; ++f)
+                    for (int e = 0; e < g_egedges_n; ++e)
+                        if (strcmp(g_egedges[e].rel, base) == 0 && strcmp(g_egedges[e].a, frontier[f]) == 0) {
+                            int dup = 0;
+                            for (int k = 0; k < g_egedges_n; ++k)
+                                if (strcmp(g_egedges[k].rel, c->name) == 0 && strcmp(g_egedges[k].a, g_egedges[s].a) == 0 &&
+                                    strcmp(g_egedges[k].b, g_egedges[e].b) == 0) dup = 1;
+                            if (!dup && depth >= 1 && g_egedges_n < 64) {
+                                snprintf(g_egedges[g_egedges_n].rel, HN_LEN, "%s", c->name);
+                                snprintf(g_egedges[g_egedges_n].a, HN_LEN, "%s", g_egedges[s].a);
+                                snprintf(g_egedges[g_egedges_n].b, HN_LEN, "%s", g_egedges[e].b);
+                                g_egedges_n++; added++;
+                            }
+                            int seen = 0; for (int k = 0; k < nn; ++k) if (strcmp(next[k], g_egedges[e].b) == 0) seen = 1;
+                            if (!seen && nn < 64) snprintf(next[nn++], HN_LEN, "%s", g_egedges[e].b);
+                        }
+                for (int k = 0; k < nn; ++k) snprintf(frontier[k], HN_LEN, "%s", next[k]);
+                fn = nn;
+            }
+        }
+        printf("[emerge] apply=%s added=%d edges=%d\n", n, added, g_egedges_n);
+        return;
+    }
     if (strcmp(arg, "compose") == 0) {
         char sub[1024]; snprintf(sub, sizeof sub, "induce ");
         size_t off = strlen(sub);
