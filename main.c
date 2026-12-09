@@ -7231,6 +7231,7 @@ int main(int argc, char **argv) {
                         char sub[1024]; snprintf(sub, sizeof sub, "run %s", p + 5);
                         printf("[gmeta] exec=toolchain source=gmeta\n"); gplan_cmd(sub);
                     } else if (strncmp(p, "transfer ", 9) == 0) { printf("[gmeta] exec=transfer source=gmeta\n"); gtransfer_cmd(p + 9); }
+                    else if (strncmp(p, "emerge ", 7) == 0) { printf("[gmeta] exec=emerge source=gmeta\n"); emerge_cmd(p + 7); }
                     else printf("[gmeta] exec=unknown reason=no_route source=gmeta\n");
                 } else meta_cmd(arg ? arg : "");
                 continue;
