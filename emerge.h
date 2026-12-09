@@ -182,6 +182,17 @@ static inline void emerge_cmd(const char *arg) {
         fclose(f); printf("[emerge] load=%s candidates=%d edges=%d negative=%d\n", path, g_egn, g_egedges_n, g_egnegn);
         return;
     }
+    if (strcmp(arg, "audit") == 0) {
+        int checks = 0, bad = 0;
+        for (int i = 0; i < g_egn; ++i) {
+            checks++;
+            if (g_eg[i].promoted && !g_eg[i].validated) bad++;
+            if (g_eg[i].validated && g_eg[i].score != g_eg[i].support) bad++;
+            if (!g_eg[i].name[0] || !g_eg[i].a[0] || !g_eg[i].b[0]) bad++;
+        }
+        printf("[emerge] audit=%s checks=%d bad=%d\n", bad ? "fail" : "pass", checks, bad);
+        return;
+    }
     if (strcmp(arg, "stats") == 0) {
         int q = 0, h = 0, p = 0;
         for (int i = 0; i < g_egn; ++i) { q += g_eg[i].queries; h += g_eg[i].hits; p += g_eg[i].promoted; }
