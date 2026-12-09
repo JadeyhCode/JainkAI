@@ -218,6 +218,22 @@ static inline void emerge_cmd(const char *arg) {
                    g_eg[i].validated ? g_eg[i].support : 0, g_eg[i].support, g_eg[i].validated, g_eg[i].promoted);
         return;
     }
+    if (strncmp(arg, "explain ", 8) == 0) {
+        const char *n = arg + 8; while (*n == ' ') n++; EgCand *c = eg_find(n);
+        if (!c) { printf("[emerge] explain=%s status=missing\n", n); return; }
+        char *star = strchr(c->name, '*');
+        if (star) printf("[emerge] explain=%s rule=%.*s(x,z):-%.*s(x,y),%s(y,z) valid=%d promoted=%d score=%d\n",
+                         c->name, (int)(star - c->name), c->name, (int)(star - c->name), c->name, star + 1,
+                         c->validated, c->promoted, c->score);
+        else {
+            size_t l = strlen(c->name);
+            if (l && c->name[l-1] == '+') printf("[emerge] explain=%s rule=%.*s(x,z):-%.*s(x,y),%.*s(y,z) valid=%d promoted=%d score=%d\n",
+                         c->name, (int)(l-1), c->name, (int)(l-1), c->name, (int)(l-1), c->name,
+                         c->validated, c->promoted, c->score);
+            else printf("[emerge] explain=%s status=not_derived\n", c->name);
+        }
+        return;
+    }
     if (strcmp(arg, "rules") == 0) {
         for (int i = 0; i < g_egn; ++i) {
             char *star = strchr(g_eg[i].name, '*');
