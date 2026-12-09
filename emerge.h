@@ -273,6 +273,12 @@ static inline void emerge_cmd(const char *arg) {
             if (g_eg[i].validated && g_eg[i].score != g_eg[i].support) bad++;
             if (!g_eg[i].name[0] || !g_eg[i].a[0] || !g_eg[i].b[0]) bad++;
         }
+        for (int i = 0; i < g_egaliasn; ++i) {
+            checks++;
+            int found = 0;
+            for (int j = 0; j < g_egn; ++j) if (strcmp(g_eg[j].name, g_egalias[i].target) == 0) found = 1;
+            if (!found) bad++;
+        }
         printf("[emerge] audit=%s checks=%d bad=%d\n", bad ? "fail" : "pass", checks, bad);
         return;
     }
