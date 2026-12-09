@@ -11,6 +11,13 @@ typedef struct { char name[HN_LEN + 2]; char a[HN_LEN]; char b[HN_LEN]; int supp
 static EgCand g_eg[64]; static int g_egn = 0;
 static EgEdge g_egedges[64]; static int g_egedges_n = 0;
 static EgEdge g_egneg[64]; static int g_egnegn = 0;
+typedef struct { char op[16]; char name[HN_LEN]; } EgHist;
+static EgHist g_egh[16]; static int g_eghn = 0; static int g_eghp = 0;
+static inline void eg_hist(const char *op, const char *name) {
+    g_egh[g_eghp].op[0]=0; snprintf(g_egh[g_eghp].op, 16, "%s", op);
+    snprintf(g_egh[g_eghp].name, HN_LEN, "%s", name);
+    g_eghp = (g_eghp + 1) % 16; if (g_eghn < 16) g_eghn++;
+}
 
 static inline int eg_path_len(const char *name, const char *src, const char *dst) {
     size_t nl = strlen(name); if (!nl || name[nl-1] != '+') return 0;
@@ -182,6 +189,12 @@ static inline void emerge_cmd(const char *arg) {
         fclose(f); printf("[emerge] load=%s candidates=%d edges=%d negative=%d\n", path, g_egn, g_egedges_n, g_egnegn);
         return;
     }
+    if (strcmp(arg, "history") == 0) {
+        printf("[emerge] history=%d\n", g_eghn);
+        int start = (g_eghp - g_eghn + 16) % 16;
+        for (int i = 0; i < g_eghn; ++i) { int k = (start + i) % 16; printf("[emerge] hist op=%s name=%s\n", g_egh[k].op, g_egh[k].name); }
+        return;
+    }
     if (strcmp(arg, "audit") == 0) {
         int checks = 0, bad = 0;
         for (int i = 0; i < g_egn; ++i) {
@@ -291,12 +304,12 @@ static inline void emerge_cmd(const char *arg) {
         const char *n = arg + 8; while (*n == ' ') n++; EgCand *c = eg_find(n);
         if (!c) { printf("[emerge] promote=%s status=missing\n", n); return; }
         if (!c->validated) { printf("[emerge] promote=%s status=unvalidated\n", n); return; }
-        c->promoted = 1; printf("[emerge] promote=%s status=promoted\n", n); return;
+        c->promoted = 1; eg_hist("promote", n); printf("[emerge] promote=%s status=promoted\n", n); return;
     }
     if (strncmp(arg, "rollback ", 9) == 0) {
         const char *n = arg + 9; while (*n == ' ') n++; EgCand *c = eg_find(n);
         if (!c) { printf("[emerge] rollback=%s status=missing\n", n); return; }
-        *c = g_eg[--g_egn]; printf("[emerge] rollback=%s status=removed\n", n); return;
+        *c = g_eg[--g_egn]; eg_hist("rollback", n); printf("[emerge] rollback=%s status=removed\n", n); return;
     }
     printf("[emerge] 未知子命令\n");
 }
