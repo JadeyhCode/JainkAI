@@ -10,6 +10,7 @@ typedef struct { char rel[HN_LEN]; char a[HN_LEN]; char b[HN_LEN]; } EgEdge;
 typedef struct { char name[HN_LEN + 2]; char a[HN_LEN]; char b[HN_LEN]; int support; int promoted; int validated; int score; } EgCand;
 static EgCand g_eg[64]; static int g_egn = 0;
 static EgEdge g_egedges[64]; static int g_egedges_n = 0;
+static EgEdge g_egneg[64]; static int g_egnegn = 0;
 
 static inline EgCand *eg_find(const char *name) {
     for (int i = 0; i < g_egn; ++i) if (strcmp(g_eg[i].name, name) == 0) return &g_eg[i];
@@ -20,24 +21,28 @@ static inline void emerge_cmd(const char *arg) {
     if (!arg || !*arg) { printf("[emerge] 用法：induce <rel(a,b);...> | name <rel+> <new>\n"); return; }
     if (strncmp(arg, "induce ", 7) == 0) {
         char buf[1024]; snprintf(buf, sizeof buf, "%s", arg + 7);
-        EgEdge e[64]; int n = 0;
+        EgEdge e[64]; int n = 0; g_egnegn = 0;
         char *s = buf;
         while (s && *s && n < 64) {
             char *semi = strchr(s, ';'); char item[256];
             size_t len = semi ? (size_t)(semi - s) : strlen(s);
             if (len >= sizeof item) break;
             memcpy(item, s, len); item[len] = 0;
+            char *it = item; while (*it == ' ') it++;
+            int neg = 0;
+            if (*it == '!') { neg = 1; it++; while (*it == ' ') it++; }
             char name[HN_LEN], args[HN_ARGS][HN_LEN]; int na = 0;
-            if (hn_parts(item, name, args, &na) && na == 2 && args[0][0] != '?' && args[1][0] != '?') {
-                snprintf(e[n].rel, HN_LEN, "%s", name);
-                snprintf(e[n].a, HN_LEN, "%s", args[0]);
-                snprintf(e[n].b, HN_LEN, "%s", args[1]); n++;
+            if (hn_parts(it, name, args, &na) && na == 2 && args[0][0] != '?' && args[1][0] != '?') {
+                EgEdge *dst = neg ? &g_egneg[g_egnegn] : &e[n];
+                snprintf(dst->rel, HN_LEN, "%s", name); snprintf(dst->a, HN_LEN, "%s", args[0]);
+                snprintf(dst->b, HN_LEN, "%s", args[1]);
+                if (neg) g_egnegn++; else n++;
             }
             if (!semi) break;
             s = semi + 1;
         }
         memcpy(g_egedges, e, (size_t)n * sizeof(EgEdge)); g_egedges_n = n;
-        printf("[emerge] edges=%d\n", n);
+        printf("[emerge] edges=%d negative=%d\n", n, g_egnegn);
         int cand = 0;
         for (int i = 0; i < n; ++i)
             for (int j = 0; j < n; ++j) {
@@ -84,8 +89,12 @@ static inline void emerge_cmd(const char *arg) {
                 if (strcmp(g_egedges[j].rel, base) == 0 && strcmp(g_egedges[j].a, g_egedges[i].b) == 0 &&
                     strcmp(g_egedges[j].b, c->b) == 0) { ok = 1; break; }
         }
+        for (int i = 0; i < g_egnegn && ok; ++i)
+            if (strcmp(g_egneg[i].rel, base) == 0 && strcmp(g_egneg[i].a, c->a) == 0 && strcmp(g_egneg[i].b, c->b) == 0) {
+                ok = 0; printf("[emerge] validate=%s valid=0 reason=negative\n", n);
+            }
         c->validated = ok; c->score = ok ? c->support : 0;
-        printf("[emerge] validate=%s valid=%d score=%d\n", n, ok, c->score);
+        if (ok) printf("[emerge] validate=%s valid=1 score=%d\n", n, c->score);
         return;
     }
     if (strcmp(arg, "show") == 0) {
