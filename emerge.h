@@ -225,13 +225,14 @@ static inline void emerge_cmd(const char *arg) {
                     g_eg[i].support, g_eg[i].promoted, g_eg[i].validated, g_eg[i].score, g_eg[i].queries, g_eg[i].hits);
         for (int i = 0; i < g_egedges_n; ++i) fprintf(f, "E %s %s %s\n", g_egedges[i].rel, g_egedges[i].a, g_egedges[i].b);
         for (int i = 0; i < g_egnegn; ++i) fprintf(f, "N %s %s %s\n", g_egneg[i].rel, g_egneg[i].a, g_egneg[i].b);
+        for (int i = 0; i < g_egaliasn; ++i) fprintf(f, "A %s %s\n", g_egalias[i].alias, g_egalias[i].target);
         fclose(f); printf("[emerge] save=%s candidates=%d edges=%d negative=%d\n", path, g_egn, g_egedges_n, g_egnegn);
         return;
     }
     if (strncmp(arg, "load ", 5) == 0) {
         const char *path = arg + 5; while (*path == ' ') path++;
         FILE *f = fopen(path, "r"); if (!f) { printf("[emerge] load=%s error=missing\n", path); return; }
-        g_egn = 0; g_egedges_n = 0; g_egnegn = 0;
+        g_egn = 0; g_egedges_n = 0; g_egnegn = 0; g_egaliasn = 0;
         char line[512];
         while (fgets(line, sizeof line, f)) {
             char kind, n[HN_LEN], a[HN_LEN], b[HN_LEN];
@@ -245,6 +246,9 @@ static inline void emerge_cmd(const char *arg) {
                 snprintf(g_egedges[g_egedges_n].rel, HN_LEN, "%s", n);
                 snprintf(g_egedges[g_egedges_n].a, HN_LEN, "%s", a);
                 snprintf(g_egedges[g_egedges_n].b, HN_LEN, "%s", b); g_egedges_n++;
+            } else if (sscanf(line, "A %31s %31s", n, a) == 2 && g_egaliasn < 16) {
+                snprintf(g_egalias[g_egaliasn].alias, HN_LEN, "%s", n);
+                snprintf(g_egalias[g_egaliasn].target, HN_LEN, "%s", a); g_egaliasn++;
             } else if (sscanf(line, "N %31s %31s %31s", n, a, b) == 3 && g_egnegn < 64) {
                 snprintf(g_egneg[g_egnegn].rel, HN_LEN, "%s", n);
                 snprintf(g_egneg[g_egnegn].a, HN_LEN, "%s", a);
