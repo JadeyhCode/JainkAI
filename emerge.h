@@ -163,6 +163,16 @@ static inline void emerge_cmd(const char *arg) {
         printf("[emerge] add=%s(%s,%s) edges=%d\n", name, args[0], args[1], g_egedges_n);
         return;
     }
+    if (strcmp(arg, "compose") == 0) {
+        char sub[1024]; snprintf(sub, sizeof sub, "induce ");
+        size_t off = strlen(sub);
+        for (int i = 0; i < g_egedges_n && off + 80 < sizeof sub; ++i)
+            off += (size_t)snprintf(sub + off, sizeof sub - off, "%s%s(%s,%s)", i ? "; " : "",
+                                    g_egedges[i].rel, g_egedges[i].a, g_egedges[i].b);
+        if (g_egedges_n == 0) { printf("[emerge] compose candidates=0 reason=empty\n"); return; }
+        emerge_cmd(sub);
+        return;
+    }
     if (strncmp(arg, "save ", 5) == 0) {
         const char *path = arg + 5; while (*path == ' ') path++;
         FILE *f = fopen(path, "w"); if (!f) { printf("[emerge] save=%s error=open\n", path); return; }
