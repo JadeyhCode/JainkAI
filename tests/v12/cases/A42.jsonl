@@ -1,0 +1,9 @@
+{"id": "A42-0001", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c)\n::emerge show", "expect": {"type": "contains", "value": ["cand=parent+(a,c)", "status=candidate"]}, "judge": "contains_v1", "source": "emerge-store"}
+{"id": "A42-0002", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c)\n::emerge promote parent+\n::emerge show", "expect": {"type": "contains", "value": ["status=promoted"]}, "judge": "contains_v1", "source": "emerge-store"}
+{"id": "A42-0003", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c)\n::emerge rollback parent+\n::emerge show", "expect": {"type": "contains", "value": ["stored=0"]}, "judge": "contains_v1", "source": "emerge-store"}
+{"id": "A42-0004", "split": "dev", "prompt": "::emerge promote nope", "expect": {"type": "contains", "value": ["status=missing"]}, "judge": "contains_v1", "source": "emerge-store"}
+{"id": "A42-0005", "split": "dev", "prompt": "::emerge rollback nope", "expect": {"type": "contains", "value": ["status=missing"]}, "judge": "contains_v1", "source": "emerge-store"}
+{"id": "A42-0006", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c); parent(a,b); parent(b,c)\n::emerge show", "expect": {"type": "contains", "value": ["support=2"]}, "judge": "contains_v1", "source": "emerge-store"}
+{"id": "A42-0007", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c)\n::emerge name parent+ ancestor\n::emerge show", "expect": {"type": "contains", "value": ["cand=ancestor(a,c)"]}, "judge": "contains_v1", "source": "emerge-store"}
+{"id": "A42-0008", "split": "holdout", "prompt": "::emerge induce link(a,b); link(b,c)\n::emerge show", "expect": {"type": "contains", "value": ["cand=link+(a,c)"]}, "judge": "contains_v1", "source": "emerge-store"}
+{"id": "A42-0009", "split": "holdout", "prompt": "::emerge show", "expect": {"type": "contains", "value": ["stored=0"]}, "judge": "contains_v1", "source": "emerge-store"}

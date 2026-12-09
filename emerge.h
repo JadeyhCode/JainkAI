@@ -7,6 +7,13 @@
 #define EMERGE_H
 
 typedef struct { char rel[HN_LEN]; char a[HN_LEN]; char b[HN_LEN]; } EgEdge;
+typedef struct { char name[HN_LEN + 2]; char a[HN_LEN]; char b[HN_LEN]; int support; int promoted; } EgCand;
+static EgCand g_eg[64]; static int g_egn = 0;
+
+static inline EgCand *eg_find(const char *name) {
+    for (int i = 0; i < g_egn; ++i) if (strcmp(g_eg[i].name, name) == 0) return &g_eg[i];
+    return NULL;
+}
 
 static inline void emerge_cmd(const char *arg) {
     if (!arg || !*arg) { printf("[emerge] 用法：induce <rel(a,b);...> | name <rel+> <new>\n"); return; }
@@ -40,18 +47,44 @@ static inline void emerge_cmd(const char *arg) {
                         if (l != k && strcmp(e[k].rel, e[l].rel) == 0 && strcmp(e[k].b, e[l].a) == 0 &&
                             strcmp(e[k].a, e[i].a) == 0 && strcmp(e[l].b, e[j].b) == 0) dup = 1;
                 if (dup) continue;
-                printf("[emerge] candidate=%s(%s,%s) support=1 evidence=%s(%s,%s),%s(%s,%s)\n",
-                       nm, e[i].a, e[j].b, e[i].rel, e[i].a, e[i].b, e[j].rel, e[j].a, e[j].b);
+                EgCand *c = eg_find(nm); int support = 1;
+                if (c) { c->support++; support = c->support; }
+                else if (g_egn < 64) {
+                    c = &g_eg[g_egn++]; snprintf(c->name, sizeof c->name, "%s", nm);
+                    snprintf(c->a, sizeof c->a, "%s", e[i].a); snprintf(c->b, sizeof c->b, "%s", e[j].b);
+                    c->support = 1; c->promoted = 0;
+                }
+                printf("[emerge] candidate=%s(%s,%s) support=%d status=candidate evidence=%s(%s,%s),%s(%s,%s)\n",
+                       nm, e[i].a, e[j].b, support, e[i].rel, e[i].a, e[i].b, e[j].rel, e[j].a, e[j].b);
                 cand++;
             }
-        printf("[emerge] promoted=%d candidates=%d source=emerge\n", cand, cand);
+        printf("[emerge] promoted=%d candidates=%d stored=%d source=emerge\n", cand, cand, g_egn);
         return;
     }
     if (strncmp(arg, "name ", 5) == 0) {
         char oldn[HN_LEN], newn[HN_LEN];
         if (sscanf(arg + 5, "%31s %31s", oldn, newn) != 2) { printf("[emerge] 用法：name <candidate> <new>\n"); return; }
-        printf("[emerge] named=%s->%s source=emerge note=requires_validation\n", oldn, newn);
+        EgCand *c = eg_find(oldn);
+        if (c) { snprintf(c->name, sizeof c->name, "%s", newn); printf("[emerge] named=%s->%s status=candidate\n", oldn, newn); }
+        else printf("[emerge] named=%s->%s source=emerge note=not_stored\n", oldn, newn);
         return;
+    }
+    if (strcmp(arg, "show") == 0) {
+        printf("[emerge] stored=%d\n", g_egn);
+        for (int i = 0; i < g_egn; ++i)
+            printf("[emerge] cand=%s(%s,%s) support=%d status=%s\n", g_eg[i].name, g_eg[i].a, g_eg[i].b,
+                   g_eg[i].support, g_eg[i].promoted ? "promoted" : "candidate");
+        return;
+    }
+    if (strncmp(arg, "promote ", 8) == 0) {
+        const char *n = arg + 8; while (*n == ' ') n++; EgCand *c = eg_find(n);
+        if (!c) { printf("[emerge] promote=%s status=missing\n", n); return; }
+        c->promoted = 1; printf("[emerge] promote=%s status=promoted\n", n); return;
+    }
+    if (strncmp(arg, "rollback ", 9) == 0) {
+        const char *n = arg + 9; while (*n == ' ') n++; EgCand *c = eg_find(n);
+        if (!c) { printf("[emerge] rollback=%s status=missing\n", n); return; }
+        *c = g_eg[--g_egn]; printf("[emerge] rollback=%s status=removed\n", n); return;
     }
     printf("[emerge] 未知子命令\n");
 }
