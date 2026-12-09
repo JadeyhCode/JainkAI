@@ -1,0 +1,8 @@
+{"id": "A41-0001", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c)", "expect": {"type": "contains", "value": ["candidate=parent+(a,c)", "evidence=parent(a,b),parent(b,c)"]}, "judge": "contains_v1", "source": "emerge"}
+{"id": "A41-0002", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c); parent(c,d)", "expect": {"type": "contains", "value": ["candidate=parent+(a,c)", "candidate=parent+(b,d)"]}, "judge": "contains_v1", "source": "emerge"}
+{"id": "A41-0003", "split": "dev", "prompt": "::emerge induce friend(a,b); friend(b,c)", "expect": {"type": "contains", "value": ["candidate=friend+(a,c)"]}, "judge": "contains_v1", "source": "emerge"}
+{"id": "A41-0004", "split": "dev", "prompt": "::emerge induce parent(a,b)", "expect": {"type": "contains", "value": ["candidates=0"]}, "judge": "contains_v1", "source": "emerge"}
+{"id": "A41-0005", "split": "dev", "prompt": "::emerge induce p(a,b); q(b,c)", "expect": {"type": "contains", "value": ["candidates=0"]}, "judge": "contains_v1", "source": "emerge"}
+{"id": "A41-0006", "split": "dev", "prompt": "::emerge name parent+ ancestor", "expect": {"type": "contains", "value": ["named=parent+->ancestor"]}, "judge": "contains_v1", "source": "emerge"}
+{"id": "A41-0007", "split": "holdout", "prompt": "::emerge induce link(a,b); link(b,c)", "expect": {"type": "contains", "value": ["candidate=link+(a,c)"]}, "judge": "contains_v1", "source": "emerge"}
+{"id": "A41-0008", "split": "holdout", "prompt": "::emerge induce parent(a,b); parent(b,c)", "expect": {"type": "contains", "value": ["promoted=1"]}, "judge": "contains_v1", "source": "emerge"}

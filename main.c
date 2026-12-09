@@ -630,6 +630,7 @@ typedef enum {
     CMD_UPROVE,
     CMD_GPLAN,
     CMD_GTRANSFER,
+    CMD_GEMERGE,
     CMD_GTERM,
     CMD_GSELF,
     CMD_GIMPROVE,
@@ -955,6 +956,8 @@ static const CmdDef CMDS[] = {
       "v0.11a 函数符号/嵌套项：parse <term>；unify <a> = <b>（occurs check）；AIP_NOTERM=1 消融", CMD_GTERM },
     { "gtransfer", NULL, 1, "基本",
       "v0.13c 跨域归纳一致性：P1 | examples || P2 | examples；只比较规则形状，不做特征迁移", CMD_GTRANSFER },
+    { "emerge", "<induce|name> ...", 1, "基本",
+      "v0.15b 关系涌现：induce rel(a,b);... 从两步路径提出 rel+ 候选；name rel+ new", CMD_GEMERGE },
     { "gplan", NULL, 1, "基本",
       "v0.13d 多步工具链：run add 2 3 | mul $ 4；$ 为上一步结果；AIP_NOGPLAN=1 消融", CMD_GPLAN },
     { "uprove", NULL, 1, "基本",
@@ -7124,6 +7127,12 @@ int main(int argc, char **argv) {
                 const char *arg = strchr(cmd, ' ');
                 if (arg) while (*arg == ' ') arg++;
                 gtransfer_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_GEMERGE: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                emerge_cmd(arg ? arg : "");
                 continue;
             }
             case CMD_GPLAN: {
