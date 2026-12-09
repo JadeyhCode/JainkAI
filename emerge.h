@@ -151,6 +151,18 @@ static inline void emerge_cmd(const char *arg) {
         printf("[emerge] query=%s(%s,%s) answer=unknown promoted=0 valid=0\n", name, args[0], args[1]);
         return;
     }
+    if (strncmp(arg, "add ", 4) == 0) {
+        char name[HN_LEN], args[HN_ARGS][HN_LEN]; int na = 0;
+        if (!hn_parts(arg + 4, name, args, &na) || na != 2 || args[0][0] == '?' || args[1][0] == '?') {
+            printf("[emerge] add=bad_atom\n"); return;
+        }
+        if (g_egedges_n >= 64) { printf("[emerge] add=%s error=full\n", name); return; }
+        snprintf(g_egedges[g_egedges_n].rel, HN_LEN, "%s", name);
+        snprintf(g_egedges[g_egedges_n].a, HN_LEN, "%s", args[0]);
+        snprintf(g_egedges[g_egedges_n].b, HN_LEN, "%s", args[1]); g_egedges_n++;
+        printf("[emerge] add=%s(%s,%s) edges=%d\n", name, args[0], args[1], g_egedges_n);
+        return;
+    }
     if (strncmp(arg, "save ", 5) == 0) {
         const char *path = arg + 5; while (*path == ' ') path++;
         FILE *f = fopen(path, "w"); if (!f) { printf("[emerge] save=%s error=open\n", path); return; }
