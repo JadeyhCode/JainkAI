@@ -7,8 +7,9 @@
 #define EMERGE_H
 
 typedef struct { char rel[HN_LEN]; char a[HN_LEN]; char b[HN_LEN]; } EgEdge;
-typedef struct { char name[HN_LEN + 2]; char a[HN_LEN]; char b[HN_LEN]; int support; int promoted; } EgCand;
+typedef struct { char name[HN_LEN + 2]; char a[HN_LEN]; char b[HN_LEN]; int support; int promoted; int validated; int score; } EgCand;
 static EgCand g_eg[64]; static int g_egn = 0;
+static EgEdge g_egedges[64]; static int g_egedges_n = 0;
 
 static inline EgCand *eg_find(const char *name) {
     for (int i = 0; i < g_egn; ++i) if (strcmp(g_eg[i].name, name) == 0) return &g_eg[i];
@@ -35,6 +36,7 @@ static inline void emerge_cmd(const char *arg) {
             if (!semi) break;
             s = semi + 1;
         }
+        memcpy(g_egedges, e, (size_t)n * sizeof(EgEdge)); g_egedges_n = n;
         printf("[emerge] edges=%d\n", n);
         int cand = 0;
         for (int i = 0; i < n; ++i)
@@ -52,7 +54,7 @@ static inline void emerge_cmd(const char *arg) {
                 else if (g_egn < 64) {
                     c = &g_eg[g_egn++]; snprintf(c->name, sizeof c->name, "%s", nm);
                     snprintf(c->a, sizeof c->a, "%s", e[i].a); snprintf(c->b, sizeof c->b, "%s", e[j].b);
-                    c->support = 1; c->promoted = 0;
+                    c->support = 1; c->promoted = 0; c->validated = 0; c->score = 0;
                 }
                 printf("[emerge] candidate=%s(%s,%s) support=%d status=candidate evidence=%s(%s,%s),%s(%s,%s)\n",
                        nm, e[i].a, e[j].b, support, e[i].rel, e[i].a, e[i].b, e[j].rel, e[j].a, e[j].b);
@@ -65,20 +67,38 @@ static inline void emerge_cmd(const char *arg) {
         char oldn[HN_LEN], newn[HN_LEN];
         if (sscanf(arg + 5, "%31s %31s", oldn, newn) != 2) { printf("[emerge] 用法：name <candidate> <new>\n"); return; }
         EgCand *c = eg_find(oldn);
-        if (c) { snprintf(c->name, sizeof c->name, "%s", newn); printf("[emerge] named=%s->%s status=candidate\n", oldn, newn); }
+        if (c) { snprintf(c->name, sizeof c->name, "%s", newn); c->validated = 0; c->score = 0;
+                 printf("[emerge] named=%s->%s status=candidate\n", oldn, newn); }
         else printf("[emerge] named=%s->%s source=emerge note=not_stored\n", oldn, newn);
+        return;
+    }
+    if (strncmp(arg, "validate ", 9) == 0) {
+        const char *n = arg + 9; while (*n == ' ') n++; EgCand *c = eg_find(n);
+        if (!c) { printf("[emerge] validate=%s status=missing\n", n); return; }
+        size_t nl = strlen(c->name); if (!nl || c->name[nl-1] != '+') { printf("[emerge] validate=%s status=not_derived\n", n); return; }
+        char base[HN_LEN]; snprintf(base, sizeof base, "%.*s", (int)(nl-1), c->name);
+        int ok = 0;
+        for (int i = 0; i < g_egedges_n && !ok; ++i) {
+            if (strcmp(g_egedges[i].rel, base) != 0 || strcmp(g_egedges[i].a, c->a) != 0) continue;
+            for (int j = 0; j < g_egedges_n; ++j)
+                if (strcmp(g_egedges[j].rel, base) == 0 && strcmp(g_egedges[j].a, g_egedges[i].b) == 0 &&
+                    strcmp(g_egedges[j].b, c->b) == 0) { ok = 1; break; }
+        }
+        c->validated = ok; c->score = ok ? c->support : 0;
+        printf("[emerge] validate=%s valid=%d score=%d\n", n, ok, c->score);
         return;
     }
     if (strcmp(arg, "show") == 0) {
         printf("[emerge] stored=%d\n", g_egn);
         for (int i = 0; i < g_egn; ++i)
-            printf("[emerge] cand=%s(%s,%s) support=%d status=%s\n", g_eg[i].name, g_eg[i].a, g_eg[i].b,
-                   g_eg[i].support, g_eg[i].promoted ? "promoted" : "candidate");
+            printf("[emerge] cand=%s(%s,%s) support=%d score=%d status=%s\n", g_eg[i].name, g_eg[i].a, g_eg[i].b,
+                   g_eg[i].support, g_eg[i].score, g_eg[i].promoted ? "promoted" : g_eg[i].validated ? "validated" : "candidate");
         return;
     }
     if (strncmp(arg, "promote ", 8) == 0) {
         const char *n = arg + 8; while (*n == ' ') n++; EgCand *c = eg_find(n);
         if (!c) { printf("[emerge] promote=%s status=missing\n", n); return; }
+        if (!c->validated) { printf("[emerge] promote=%s status=unvalidated\n", n); return; }
         c->promoted = 1; printf("[emerge] promote=%s status=promoted\n", n); return;
     }
     if (strncmp(arg, "rollback ", 9) == 0) {

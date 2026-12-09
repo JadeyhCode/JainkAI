@@ -1,5 +1,5 @@
 {"id": "A42-0001", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c)\n::emerge show", "expect": {"type": "contains", "value": ["cand=parent+(a,c)", "status=candidate"]}, "judge": "contains_v1", "source": "emerge-store"}
-{"id": "A42-0002", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c)\n::emerge promote parent+\n::emerge show", "expect": {"type": "contains", "value": ["status=promoted"]}, "judge": "contains_v1", "source": "emerge-store"}
+{"id": "A42-0002", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c)\n::emerge validate parent+\n::emerge promote parent+\n::emerge show", "expect": {"type": "contains", "value": ["status=promoted"]}, "judge": "contains_v1", "source": "emerge-store"}
 {"id": "A42-0003", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c)\n::emerge rollback parent+\n::emerge show", "expect": {"type": "contains", "value": ["stored=0"]}, "judge": "contains_v1", "source": "emerge-store"}
 {"id": "A42-0004", "split": "dev", "prompt": "::emerge promote nope", "expect": {"type": "contains", "value": ["status=missing"]}, "judge": "contains_v1", "source": "emerge-store"}
 {"id": "A42-0005", "split": "dev", "prompt": "::emerge rollback nope", "expect": {"type": "contains", "value": ["status=missing"]}, "judge": "contains_v1", "source": "emerge-store"}
