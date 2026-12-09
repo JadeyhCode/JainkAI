@@ -12,6 +12,28 @@ static EgCand g_eg[64]; static int g_egn = 0;
 static EgEdge g_egedges[64]; static int g_egedges_n = 0;
 static EgEdge g_egneg[64]; static int g_egnegn = 0;
 
+static inline int eg_path_len(const char *name, const char *src, const char *dst) {
+    size_t nl = strlen(name); if (!nl || name[nl-1] != '+') return 0;
+    int promoted_exists = 0;
+    for (int k = 0; k < g_egn; ++k) if (strcmp(g_eg[k].name, name) == 0 && g_eg[k].promoted) promoted_exists = 1;
+    if (!promoted_exists) return 0;
+    char base[HN_LEN]; snprintf(base, sizeof base, "%.*s", (int)(nl-1), name);
+    char frontier[64][HN_LEN]; int fn = 0; snprintf(frontier[fn++], HN_LEN, "%s", src);
+    for (int depth = 0; depth < 8 && fn; ++depth) {
+        char next[64][HN_LEN]; int nn = 0;
+        for (int f = 0; f < fn; ++f)
+            for (int e = 0; e < g_egedges_n; ++e)
+                if (strcmp(g_egedges[e].rel, base) == 0 && strcmp(g_egedges[e].a, frontier[f]) == 0) {
+                    if (strcmp(g_egedges[e].b, dst) == 0) return depth + 1;
+                    int dup = 0; for (int k = 0; k < nn; ++k) if (strcmp(next[k], g_egedges[e].b) == 0) dup = 1;
+                    if (!dup && nn < 64) snprintf(next[nn++], HN_LEN, "%s", g_egedges[e].b);
+                }
+        for (int k = 0; k < nn; ++k) snprintf(frontier[k], HN_LEN, "%s", next[k]);
+        fn = nn;
+    }
+    return 0;
+}
+
 static inline EgCand *eg_find(const char *name) {
     for (int i = 0; i < g_egn; ++i) if (strcmp(g_eg[i].name, name) == 0) return &g_eg[i];
     return NULL;
@@ -83,10 +105,43 @@ static inline void emerge_cmd(const char *arg) {
         EgCand *c = eg_find(name);
         if (!c) { printf("[emerge] query=%s(%s,%s) answer=unknown reason=not_stored\n", name, args[0], args[1]); return; }
         if (strcmp(c->a, args[0]) != 0 || strcmp(c->b, args[1]) != 0) {
-            printf("[emerge] query=%s(%s,%s) answer=unknown reason=not_candidate\n", name, args[0], args[1]); return;
+            int plen = eg_path_len(name, args[0], args[1]);
+            if (plen) printf("[emerge] query=%s(%s,%s) answer=proved_path length=%d\n", name, args[0], args[1], plen);
+            else printf("[emerge] query=%s(%s,%s) answer=unknown reason=not_candidate\n", name, args[0], args[1]);
+            return;
         }
-        printf("[emerge] query=%s(%s,%s) answer=%s promoted=%d valid=%d\n", name, args[0], args[1],
-               c->promoted ? "proved" : c->validated ? "proved_unpromoted" : "unknown", c->promoted, c->validated);
+        if (c->promoted) {
+            printf("[emerge] query=%s(%s,%s) answer=proved promoted=1 valid=1\n", name, args[0], args[1]); return;
+        }
+        if (c->validated) {
+            printf("[emerge] query=%s(%s,%s) answer=proved_unpromoted promoted=0 valid=1\n", name, args[0], args[1]); return;
+        }
+        size_t nl = strlen(name);
+        if (nl && name[nl-1] == '+') {
+            char base[HN_LEN]; snprintf(base, sizeof base, "%.*s", (int)(nl-1), name);
+            int promoted_exists = 0;
+            for (int k = 0; k < g_egn; ++k) if (strcmp(g_eg[k].name, name) == 0 && g_eg[k].promoted) promoted_exists = 1;
+            if (!promoted_exists) {
+                printf("[emerge] query=%s(%s,%s) answer=unknown reason=not_promoted\n", name, args[0], args[1]); return;
+            }
+            char frontier[64][HN_LEN]; int fn = 0; snprintf(frontier[fn++], HN_LEN, "%s", args[0]);
+            int seen = 0, found = 0;
+            for (int depth = 0; depth < 8 && !found && fn; ++depth) {
+                char next[64][HN_LEN]; int nn = 0;
+                for (int f = 0; f < fn; ++f)
+                    for (int e = 0; e < g_egedges_n; ++e)
+                        if (strcmp(g_egedges[e].rel, base) == 0 && strcmp(g_egedges[e].a, frontier[f]) == 0) {
+                            if (strcmp(g_egedges[e].b, args[1]) == 0) { found = depth + 1; break; }
+                            int dup = 0; for (int k = 0; k < nn; ++k) if (strcmp(next[k], g_egedges[e].b) == 0) dup = 1;
+                            if (!dup && nn < 64) snprintf(next[nn++], HN_LEN, "%s", g_egedges[e].b);
+                        }
+                for (int k = 0; k < nn; ++k) snprintf(frontier[k], HN_LEN, "%s", next[k]);
+                fn = nn; seen++;
+                if (seen >= 8) break;
+            }
+            if (found) { printf("[emerge] query=%s(%s,%s) answer=proved_path length=%d\n", name, args[0], args[1], found); return; }
+        }
+        printf("[emerge] query=%s(%s,%s) answer=unknown promoted=0 valid=0\n", name, args[0], args[1]);
         return;
     }
     if (strncmp(arg, "validate ", 9) == 0) {
