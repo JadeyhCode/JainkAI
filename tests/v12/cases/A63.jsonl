@@ -1,0 +1,5 @@
+{"id": "A63-0001", "split": "dev", "prompt": "::emerge load tests/v15/golden.graph\n::emerge query parent+(a,c)\n::emerge rank", "expect": {"type": "contains", "value": ["rank=1 name=parent+ score=2"]}, "judge": "contains_v1", "source": "emerge-rank"}
+{"id": "A63-0002", "split": "dev", "prompt": "::emerge rank", "expect": {"type": "contains", "value": ["rank=0"]}, "judge": "contains_v1", "source": "emerge-rank"}
+{"id": "A63-0003", "split": "dev", "prompt": "::emerge load tests/v15/golden.graph\n::emerge rank", "expect": {"type": "contains", "value": ["score=1"]}, "judge": "contains_v1", "source": "emerge-rank"}
+{"id": "A63-0004", "split": "dev", "prompt": "::emerge load tests/v15/bad_audit.graph\n::emerge rank", "expect": {"type": "contains", "value": ["score=0"]}, "judge": "contains_v1", "source": "emerge-rank"}
+{"id": "A63-0005", "split": "holdout", "prompt": "::emerge load tests/v15/golden.graph\n::emerge query parent+(a,c)\n::emerge rank", "expect": {"type": "contains", "value": ["hits=1"]}, "judge": "contains_v1", "source": "emerge-rank"}

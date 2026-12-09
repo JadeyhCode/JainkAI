@@ -282,6 +282,22 @@ static inline void emerge_cmd(const char *arg) {
         printf("[emerge] audit=%s checks=%d bad=%d\n", bad ? "fail" : "pass", checks, bad);
         return;
     }
+    if (strcmp(arg, "rank") == 0) {
+        int idx[64]; for (int i = 0; i < g_egn; ++i) idx[i]=i;
+        for (int i = 0; i < g_egn; ++i)
+            for (int j = i + 1; j < g_egn; ++j) {
+                int si = (g_eg[idx[i]].validated ? g_eg[idx[i]].support : 0) + g_eg[idx[i]].hits;
+                int sj = (g_eg[idx[j]].validated ? g_eg[idx[j]].support : 0) + g_eg[idx[j]].hits;
+                if (sj > si) { int t=idx[i]; idx[i]=idx[j]; idx[j]=t; }
+            }
+        printf("[emerge] rank=%d\n", g_egn);
+        for (int k = 0; k < g_egn; ++k) {
+            EgCand *c=&g_eg[idx[k]];
+            int score=(c->validated ? c->support : 0) + c->hits;
+            printf("[emerge] rank=%d name=%s score=%d support=%d hits=%d promoted=%d\n", k+1, c->name, score, c->support, c->hits, c->promoted);
+        }
+        return;
+    }
     if (strcmp(arg, "stats") == 0) {
         int q = 0, h = 0, p = 0;
         for (int i = 0; i < g_egn; ++i) { q += g_eg[i].queries; h += g_eg[i].hits; p += g_eg[i].promoted; }
