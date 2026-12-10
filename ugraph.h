@@ -236,6 +236,24 @@ static inline void ug_cmd(const char *arg) {
         printf("[ugraph] diff=%s same=%d current_bytes=%zu file_bytes=%zu\n", p, same, strlen(cur), strlen(ref));
         return;
     }
+    if (strncmp(arg, "find ", 5) == 0) {
+        const char *k = arg + 5; while (*k == ' ') k++;
+        int n = 0;
+        for (int i = 0; i < g_ugn; ++i) if (strcmp(g_ug[i].kind, k) == 0) { printf("[ugraph] find=%s node=%s label=%s\n", k, g_ug[i].id, g_ug[i].label); n++; }
+        printf("[ugraph] find=%s count=%d\n", k, n);
+        return;
+    }
+    if (strncmp(arg, "neighbors ", 10) == 0) {
+        const char *id = arg + 10; while (*id == ' ') id++;
+        if (!ug_node(id)) { printf("[ugraph] neighbors=%s status=missing\n", id); return; }
+        int n = 0;
+        for (int i = 0; i < g_ugen; ++i) {
+            if (strcmp(g_uge[i].from, id) == 0) { printf("[ugraph] out=%s kind=%s\n", g_uge[i].to, g_uge[i].kind); n++; }
+            if (strcmp(g_uge[i].to, id) == 0) { printf("[ugraph] in=%s kind=%s\n", g_uge[i].from, g_uge[i].kind); n++; }
+        }
+        printf("[ugraph] neighbors=%s count=%d\n", id, n);
+        return;
+    }
     if (strcmp(arg, "audit") == 0) {
         int bad = 0;
         for (int i = 0; i < g_ugen; ++i) if (!ug_node(g_uge[i].from) || !ug_node(g_uge[i].to)) bad++;
