@@ -4,6 +4,8 @@
 #ifndef UGRAPH_H
 #define UGRAPH_H
 
+static inline void gplan_cmd(const char *arg);
+
 typedef struct { char id[32]; char kind[24]; char label[64]; } UGNode;
 typedef struct { char from[32]; char to[32]; char kind[24]; } UGEdge;
 static UGNode g_ug[128]; static int g_ugn = 0;
@@ -70,6 +72,51 @@ static inline void ug_cmd(const char *arg) {
         for (int i = 0; i < g_ugen; ++i) if (strcmp(g_uge[i].from, rid) == 0 && strcmp(g_uge[i].kind, "contains") == 0) clauses++;
         for (int i = 0; i < g_ugen; ++i) if (strcmp(g_uge[i].kind, "derived_from") == 0) linked++;
         printf("[ugraph] replay=%s clauses=%d derived_edges=%d status=ok\n", rid, clauses, linked);
+        return;
+    }
+    if (strncmp(arg, "plan ", 5) == 0) {
+        int run = g_ugruns++;
+        char chain[512]; snprintf(chain, sizeof chain, "%s", arg + 5);
+        char call[600]; snprintf(call, sizeof call, "run %s", chain);
+        gplan_cmd(call);
+        char rid[32]; snprintf(rid, sizeof rid, "plan%d", run);
+        ug_add_node(rid, "task", "plan");
+        char *p = chain; int step = 0; char prev[32] = "";
+        while (p && *p && step < 8) {
+            char *bar = strchr(p, '|'); char item[128];
+            size_t n = bar ? (size_t)(bar - p) : strlen(p); if (n >= sizeof item) break;
+            memcpy(item, p, n); item[n] = 0;
+            char tool[24] = "", a[32] = "", b[32] = "";
+            int k = sscanf(item, "%23s %31s %31s", tool, a, b);
+            if (k >= 2) {
+                char sid[32], tid[32], label[80];
+                snprintf(sid, sizeof sid, "p%d_s%d", run, step + 1);
+                snprintf(label, sizeof label, "%s %s %s", tool, a, b);
+                ug_add_node(sid, "step", label);
+                ug_add_edge(rid, sid, "contains");
+                snprintf(tid, sizeof tid, "tool_%s", tool);
+                ug_add_node(tid, "tool", tool);
+                ug_add_edge(sid, tid, "uses");
+                if (prev[0]) ug_add_edge(prev, sid, "next");
+                snprintf(prev, sizeof prev, "%s", sid);
+                step++;
+            }
+            if (!bar) break;
+            p = bar + 1;
+        }
+        printf("[ugraph] plan_run=%d steps=%d encoded=1\n", run, step);
+        return;
+    }
+    if (strncmp(arg, "plan-replay ", 12) == 0) {
+        char rid[32]; snprintf(rid, sizeof rid, "%.31s", arg + 12);
+        if (!ug_node(rid)) { printf("[ugraph] replay=%s status=missing\n", rid); return; }
+        int steps = 0, tools = 0, nexts = 0;
+        for (int i = 0; i < g_ugen; ++i) {
+            if (strcmp(g_uge[i].from, rid) == 0 && strcmp(g_uge[i].kind, "contains") == 0) steps++;
+            if (strcmp(g_uge[i].kind, "uses") == 0) tools++;
+            if (strcmp(g_uge[i].kind, "next") == 0) nexts++;
+        }
+        printf("[ugraph] replay=%s steps=%d tools=%d next=%d status=ok\n", rid, steps, tools, nexts);
         return;
     }
     if (strncmp(arg, "add node ", 9) == 0) {
