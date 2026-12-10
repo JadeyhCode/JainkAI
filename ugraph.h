@@ -62,6 +62,11 @@ static inline void ug_cmd(const char *arg) {
             if (!lab[0]) snprintf(lab, sizeof lab, "C%d", i);
             ug_add_node(nid, "clause", lab);
             ug_add_edge(rid, nid, "contains");
+            for (int k = 0; k < g_res.c[i].n; ++k) {
+                char pid[48]; snprintf(pid, sizeof pid, "pred_%.31s", g_res.c[i].l[k].a.pred);
+                ug_add_node(pid, "predicate", g_res.c[i].l[k].a.pred);
+                ug_add_edge(nid, pid, "contains_pred");
+            }
             if (g_res.c[i].p1 >= 0) {
                 char p[32]; snprintf(p, sizeof p, "c%d_%d", run, g_res.c[i].p1);
                 ug_add_edge(nid, p, "derived_from");
