@@ -348,8 +348,14 @@ static inline void ug_cmd(const char *arg) {
     if (strcmp(arg, "clear") == 0) { g_ugn = g_ugen = 0; printf("[ugraph] clear=1 nodes=0 edges=0\n"); return; }
     if (strcmp(arg, "hash") == 0) {
         unsigned long h = 1469598103934665603UL;
-        for (int i = 0; i < g_ugn; ++i) { const char *p = g_ug[i].id; while (*p) { h ^= (unsigned char)*p++; h *= 1099511628211UL; } }
-        for (int i = 0; i < g_ugen; ++i) { const char *p = g_uge[i].kind; while (*p) { h ^= (unsigned char)*p++; h *= 1099511628211UL; } }
+        for (int i = 0; i < g_ugn; ++i) {
+            const char *parts[4] = { g_ug[i].id, g_ug[i].kind, g_ug[i].label, g_ug[i].attr };
+            for (int k = 0; k < 4; ++k) { const char *p = parts[k]; while (*p) { h ^= (unsigned char)*p++; h *= 1099511628211UL; } h ^= 0xff; h *= 1099511628211UL; }
+        }
+        for (int i = 0; i < g_ugen; ++i) {
+            const char *parts[3] = { g_uge[i].from, g_uge[i].to, g_uge[i].kind };
+            for (int k = 0; k < 3; ++k) { const char *p = parts[k]; while (*p) { h ^= (unsigned char)*p++; h *= 1099511628211UL; } h ^= 0xfe; h *= 1099511628211UL; }
+        }
         printf("[ugraph] hash=%lx nodes=%d edges=%d\n", h, g_ugn, g_ugen); return;
     }
     if (strncmp(arg, "diff ", 5) == 0) {
