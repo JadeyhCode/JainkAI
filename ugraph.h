@@ -74,6 +74,36 @@ static inline void ug_cmd(const char *arg) {
         printf("[ugraph] replay=%s clauses=%d derived_edges=%d status=ok\n", rid, clauses, linked);
         return;
     }
+    if (strncmp(arg, "term ", 5) == 0) {
+        const char *t = arg + 5; while (*t == ' ') t++;
+        int valid = 0; const char *type = "other";
+        if (strcmp(t,"nil")==0 || strncmp(t,"cons(",5)==0) { type="list"; valid=ut_tc_list(t); }
+        else if (strcmp(t,"zero")==0 || strncmp(t,"succ(",5)==0) { type="nat"; valid=ut_tc_nat(t); }
+        else if (strncmp(t,"grammar(",8)==0) { type="grammar"; valid=ut_tc_rules(t,"grammar"); }
+        else if (strncmp(t,"graph(",6)==0) { type="graph"; valid=ut_tc_graph(t); }
+        else if (strncmp(t,"program(",8)==0) { type="program"; valid=ut_tc_rules(t,"program"); }
+        char tid[32], tyid[32]; int n=g_ugruns++;
+        snprintf(tid, sizeof tid, "term%d", n); snprintf(tyid, sizeof tyid, "type_%s", type);
+        ug_add_node(tid, "term", t);
+        ug_add_node(tyid, "type", type);
+        ug_add_edge(tid, tyid, "has_type");
+        printf("[ugraph] term=%s type=%s valid=%d node=%s\n", t, type, valid, tid);
+        return;
+    }
+    if (strcmp(arg, "emerge") == 0) {
+        int imported = 0;
+        for (int i = 0; i < g_egn; ++i) {
+            char rid[40], a[32], b[32];
+            snprintf(rid, sizeof rid, "rel_%.31s", g_eg[i].name);
+            snprintf(a, sizeof a, "sym_%.27s", g_eg[i].a); snprintf(b, sizeof b, "sym_%.27s", g_eg[i].b);
+            ug_add_node(rid, "relation", g_eg[i].name);
+            ug_add_node(a, "symbol", g_eg[i].a); ug_add_node(b, "symbol", g_eg[i].b);
+            ug_add_edge(rid, a, "from"); ug_add_edge(rid, b, "to");
+            imported++;
+        }
+        printf("[ugraph] emerge_imported=%d candidates=%d\n", imported, g_egn);
+        return;
+    }
     if (strncmp(arg, "plan ", 5) == 0) {
         int run = g_ugruns++;
         char chain[512]; snprintf(chain, sizeof chain, "%s", arg + 5);
