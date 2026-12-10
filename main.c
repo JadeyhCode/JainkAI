@@ -632,6 +632,7 @@ typedef enum {
     CMD_GTRANSFER,
     CMD_GEMERGE,
     CMD_GUNIFY,
+    CMD_ULAB,
     CMD_GTERM,
     CMD_GSELF,
     CMD_GIMPROVE,
@@ -961,6 +962,8 @@ static const CmdDef CMDS[] = {
       "v0.15b 关系涌现：induce rel(a,b);... 从两步路径提出 rel+ 候选；name rel+ new", CMD_GEMERGE },
     { "gunify", "<add|show|audit|save|load>", 1, "基本",
       "v0.16a 统一 typed graph：add node/edge、show、audit、save/load", CMD_GUNIFY },
+    { "lab", "<task|code|test|run|failure|patch>", 1, "基本",
+      "v0.17a 代码实验室图 IR：task/code/test/run/failure/patch", CMD_ULAB },
     { "gplan", NULL, 1, "基本",
       "v0.13d 多步工具链：run add 2 3 | mul $ 4；$ 为上一步结果；AIP_NOGPLAN=1 消融", CMD_GPLAN },
     { "uprove", NULL, 1, "基本",
@@ -7130,6 +7133,12 @@ int main(int argc, char **argv) {
                 const char *arg = strchr(cmd, ' ');
                 if (arg) while (*arg == ' ') arg++;
                 gtransfer_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_ULAB: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                lab_cmd(arg ? arg : "");
                 continue;
             }
             case CMD_GUNIFY: {
