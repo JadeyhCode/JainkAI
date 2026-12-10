@@ -367,6 +367,12 @@ static inline void ug_cmd(const char *arg) {
         printf("[ugraph] diff=%s same=%d current_bytes=%zu file_bytes=%zu\n", p, same, strlen(cur), strlen(ref));
         return;
     }
+    if (strncmp(arg, "match ", 6) == 0) {
+        const char *k = arg + 6; while (*k == ' ') k++;
+        int n = 0;
+        for (int i = 0; i < g_ugn; ++i) if (strstr(g_ug[i].label, k) || strstr(g_ug[i].id, k)) { printf("[ugraph] match=%s node=%s kind=%s label=%s\n", k, g_ug[i].id, g_ug[i].kind, g_ug[i].label); n++; }
+        printf("[ugraph] match=%s count=%d\n", k, n); return;
+    }
     if (strncmp(arg, "find ", 5) == 0) {
         const char *k = arg + 5; while (*k == ' ') k++;
         int n = 0;
