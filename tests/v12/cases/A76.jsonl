@@ -1,0 +1,6 @@
+{"id": "A76-0001", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify del node term0", "expect": {"type": "contains", "value": ["nodes=9", "edges=5"]}, "judge": "contains_v1", "source": "ugraph-del"}
+{"id": "A76-0002", "split": "dev", "prompt": "::gunify del node nope", "expect": {"type": "contains", "value": ["status=missing"]}, "judge": "contains_v1", "source": "ugraph-del"}
+{"id": "A76-0003", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify del edge plan0 p0_s1 contains", "expect": {"type": "contains", "value": ["removed=1"]}, "judge": "contains_v1", "source": "ugraph-del"}
+{"id": "A76-0004", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify del node term0\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-del"}
+{"id": "A76-0005", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify del node term0\n::gunify save _t/ug76.txt\n::gunify load _t/ug76.txt", "expect": {"type": "contains", "value": ["nodes=9"]}, "judge": "contains_v1", "source": "ugraph-del"}
+{"id": "A76-0006", "split": "holdout", "prompt": "::gunify load tests/v16/golden.graph\n::gunify del edge plan0 p0_s1 contains", "expect": {"type": "contains", "value": ["edges=5"]}, "judge": "contains_v1", "source": "ugraph-del"}

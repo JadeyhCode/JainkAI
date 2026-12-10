@@ -318,6 +318,28 @@ static inline void ug_cmd(const char *arg) {
         printf("[ugraph] neighbors=%s count=%d\n", id, n);
         return;
     }
+    if (strncmp(arg, "del node ", 9) == 0) {
+        const char *id = arg + 9; while (*id == ' ') id++;
+        int at = -1; for (int i = 0; i < g_ugn; ++i) if (strcmp(g_ug[i].id, id) == 0) at = i;
+        if (at < 0) { printf("[ugraph] del=%s status=missing\n", id); return; }
+        for (int i = at; i + 1 < g_ugn; ++i) g_ug[i] = g_ug[i+1];
+        g_ugn--;
+        int w = 0;
+        for (int i = 0; i < g_ugen; ++i)
+            if (strcmp(g_uge[i].from, id) != 0 && strcmp(g_uge[i].to, id) != 0) g_uge[w++] = g_uge[i];
+        g_ugen = w;
+        printf("[ugraph] del=%s nodes=%d edges=%d\n", id, g_ugn, g_ugen); return;
+    }
+    if (strncmp(arg, "del edge ", 9) == 0) {
+        char from[32], to[32], kind[24];
+        if (sscanf(arg + 9, "%31s %31s %23s", from, to, kind) != 3) { printf("[ugraph] del=bad_edge\n"); return; }
+        int w = 0, removed = 0;
+        for (int i = 0; i < g_ugen; ++i) {
+            if (strcmp(g_uge[i].from, from) == 0 && strcmp(g_uge[i].to, to) == 0 && strcmp(g_uge[i].kind, kind) == 0) removed++;
+            else g_uge[w++] = g_uge[i];
+        }
+        g_ugen = w; printf("[ugraph] del_edge=%s->%s removed=%d edges=%d\n", from, to, removed, g_ugen); return;
+    }
     if (strcmp(arg, "audit") == 0) {
         int bad = 0;
         for (int i = 0; i < g_ugen; ++i) if (!ug_node(g_uge[i].from) || !ug_node(g_uge[i].to)) bad++;
