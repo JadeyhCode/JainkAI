@@ -1,0 +1,6 @@
+{"id": "A80-0001", "split": "dev", "prompt": "::gunify route ax^2+bx+c=0", "expect": {"type": "contains", "value": ["route=algebra", "node=route0"]}, "judge": "contains_v1", "source": "ugraph-route"}
+{"id": "A80-0002", "split": "dev", "prompt": "::gunify route ax^2+bx+c=0\n::gunify find strategy", "expect": {"type": "contains", "value": ["find=strategy node=route0"]}, "judge": "contains_v1", "source": "ugraph-route"}
+{"id": "A80-0003", "split": "dev", "prompt": "::gunify route prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "contains", "value": ["route=proof"]}, "judge": "contains_v1", "source": "ugraph-route"}
+{"id": "A80-0004", "split": "dev", "prompt": "::gunify route nope", "expect": {"type": "contains", "value": ["route=unknown"]}, "judge": "contains_v1", "source": "ugraph-route"}
+{"id": "A80-0005", "split": "dev", "prompt": "::gunify route ax^2+bx+c=0\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-route"}
+{"id": "A80-0006", "split": "holdout", "prompt": "::gunify route cons(a,nil)", "expect": {"type": "contains", "value": ["route=term"]}, "judge": "contains_v1", "source": "ugraph-route"}

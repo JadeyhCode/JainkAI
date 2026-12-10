@@ -88,6 +88,14 @@ static inline void ug_cmd(const char *arg) {
         printf("[ugraph] rule=%s node=%s\n", text, rid);
         return;
     }
+    if (strncmp(arg, "route ", 6) == 0) {
+        const char *why = NULL; double conf = 0;
+        const char *strategy = meta_route_name(arg + 6, &why, &conf);
+        int n = g_ugruns++; char sid[32]; snprintf(sid, sizeof sid, "route%d", n);
+        ug_add_node(sid, "strategy", strategy);
+        printf("[ugraph] route=%s node=%s why=%s confidence=%.2f\n", strategy, sid, why, conf);
+        return;
+    }
     if (strncmp(arg, "sld ", 4) == 0) {
         const char *src = arg + 4; while (*src == ' ') src++;
         if (strncmp(src, "prove ", 6) == 0) src += 6;
