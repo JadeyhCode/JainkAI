@@ -25,7 +25,7 @@ def main():
     ap.add_argument("--src", required=True)
     ap.add_argument("--input", default="")
     ap.add_argument("--want", required=True)
-    ap.add_argument("--max", type=int, default=160)
+    ap.add_argument("--max", type=int, default=400)
     a = ap.parse_args()
     src = open(a.src, encoding="utf-8").read()
     tmp = tempfile.mkdtemp(prefix="v17dbg-")
@@ -43,16 +43,18 @@ def main():
                     print(json.dumps({"status": "fixed", "tried": tried, "patch": {"pos": i, "insert": "="},
                                       "output": out}, ensure_ascii=False)); return 0
                 if tried >= a.max: break
-        for i, ch in enumerate(src):
-            if ch not in CAND: continue
-            for c in CAND:
-                if c == ch: continue
+        for ops in ("+-*/%<>=!", CAND):
+            for i, ch in enumerate(src):
+                if ch not in ops: continue
+                for c in CAND:
+                    if c == ch: continue
+                    if tried >= a.max: break
+                    cand = src[:i] + c + src[i+1:]
+                    out, st = run(cand, a.input, tmp); tried += 1
+                    if out == a.want:
+                        print(json.dumps({"status": "fixed", "tried": tried, "patch": {"pos": i, "from": ch, "to": c},
+                                          "output": out}, ensure_ascii=False)); return 0
                 if tried >= a.max: break
-                cand = src[:i] + c + src[i+1:]
-                out, st = run(cand, a.input, tmp); tried += 1
-                if out == a.want:
-                    print(json.dumps({"status": "fixed", "tried": tried, "patch": {"pos": i, "from": ch, "to": c},
-                                      "output": out}, ensure_ascii=False)); return 0
             if tried >= a.max: break
         print(json.dumps({"status": "not_fixed", "tried": tried, "baseline": base, "st": st})); return 1
     finally:
