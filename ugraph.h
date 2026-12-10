@@ -51,6 +51,43 @@ static inline void ug_clause_label(const RsClause *c, char *out, size_t cap) {
 
 static inline void ug_cmd(const char *arg) {
     if (!arg) { printf("[ugraph] 用法：add node|edge ... | show | audit | stats | save|load <file>\n"); return; }
+    if (strncmp(arg, "rule ", 5) == 0) {
+        const char *text = arg + 5; while (*text == ' ') text++;
+        if (!*text) { printf("[ugraph] rule=bad\n"); return; }
+        int n = g_ugruns++;
+        char rid[32]; snprintf(rid, sizeof rid, "rule%d", n);
+        ug_add_node(rid, "rule", text);
+        char head[64]; snprintf(head, sizeof head, "%.63s", text);
+        char *colon = strstr(head, ":-"); if (colon) *colon = 0;
+        char *lp = strchr(head, '('); if (lp) *lp = 0;
+        char hp[40]; snprintf(hp, sizeof hp, "pred_%.31s", head);
+        ug_add_node(hp, "predicate", head); ug_add_edge(rid, hp, "defines");
+        char *body = (char *)strstr(text, ":-");
+        if (body) {
+            body += 2;
+            char tmp[128]; snprintf(tmp, sizeof tmp, "%.127s", body);
+            char *save = tmp;
+            while (save && *save) {
+                int dep = 0; char *comma = NULL;
+                for (char *p = save; *p; ++p) {
+                    if (*p == '(') dep++;
+                    else if (*p == ')') { if (dep) dep--; }
+                    else if (*p == ',' && dep == 0) { comma = p; break; }
+                }
+                char item[64];
+                size_t len = comma ? (size_t)(comma - save) : strlen(save); if (len >= sizeof item) break;
+                memcpy(item, save, len); item[len] = 0;
+                char *q = item; while (*q == ' ') q++;
+                if (*q == '~') q++;
+                char *lp2 = strchr(q, '('); if (lp2) *lp2 = 0;
+                if (*q) { char bp[40]; snprintf(bp, sizeof bp, "pred_%.31s", q); ug_add_node(bp, "predicate", q); ug_add_edge(rid, bp, "uses_pred"); }
+                if (!comma) break;
+                save = comma + 1;
+            }
+        }
+        printf("[ugraph] rule=%s node=%s\n", text, rid);
+        return;
+    }
     if (strncmp(arg, "proof ", 6) == 0) {
         int run = g_ugruns++;
         res_cmd(arg + 6);

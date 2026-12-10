@@ -1,0 +1,5 @@
+{"id": "A74-0001", "split": "dev", "prompt": "::gunify rule ancestor(x,z) :- parent(x,y), parent(y,z)\n::gunify show", "expect": {"type": "contains", "value": ["kind=rule", "defines", "uses_pred"]}, "judge": "contains_v1", "source": "ugraph-rule"}
+{"id": "A74-0002", "split": "dev", "prompt": "::gunify rule ancestor(x,z) :- parent(x,y), parent(y,z)\n::gunify find rule", "expect": {"type": "contains", "value": ["find=rule node=rule0"]}, "judge": "contains_v1", "source": "ugraph-rule"}
+{"id": "A74-0003", "split": "dev", "prompt": "::gunify rule ancestor(x,z) :- parent(x,y), parent(y,z)\n::gunify neighbors pred_parent", "expect": {"type": "contains", "value": ["in=rule0", "count=1"]}, "judge": "contains_v1", "source": "ugraph-rule"}
+{"id": "A74-0004", "split": "dev", "prompt": "::gunify rule ancestor(x,z) :- parent(x,y), parent(y,z)\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-rule"}
+{"id": "A74-0005", "split": "holdout", "prompt": "::gunify rule p(x) :- q(x), ~r(x)\n::gunify show", "expect": {"type": "contains", "value": ["kind=rule"]}, "judge": "contains_v1", "source": "ugraph-rule"}
