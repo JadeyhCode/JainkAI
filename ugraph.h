@@ -243,6 +243,16 @@ static inline void ug_cmd(const char *arg) {
         ug_add_edge(task, sid, "contains"); ug_add_edge(sid, tid, "uses");
         printf("[ugraph] step=%s tool=%s task=%s\n", sid, tool, task); return;
     }
+    if (strncmp(arg, "task-replay ", 12) == 0) {
+        const char *id = arg + 12; while (*id == ' ') id++;
+        if (!ug_node(id)) { printf("[ugraph] replay=%s status=missing\n", id); return; }
+        int steps = 0, tools = 0;
+        for (int i = 0; i < g_ugen; ++i) {
+            if (strcmp(g_uge[i].from, id) == 0 && strcmp(g_uge[i].kind, "contains") == 0) steps++;
+            if (strcmp(g_uge[i].kind, "uses") == 0) tools++;
+        }
+        printf("[ugraph] replay=%s steps=%d tools=%d status=ok\n", id, steps, tools); return;
+    }
     if (strncmp(arg, "plan ", 5) == 0) {
         int run = g_ugruns++;
         char chain[512]; snprintf(chain, sizeof chain, "%s", arg + 5);
