@@ -4,7 +4,7 @@
 #ifndef UGRAPH_H
 #define UGRAPH_H
 
-typedef struct { char id[32]; char kind[24]; char label[64]; } UGNode;
+typedef struct { char id[32]; char kind[24]; char label[64]; char attr[64]; } UGNode;
 typedef struct { char from[32]; char to[32]; char kind[24]; } UGEdge;
 static UGNode g_ug[128]; static int g_ugn = 0;
 static UGEdge g_uge[256]; static int g_ugen = 0;
@@ -288,6 +288,13 @@ static inline void ug_cmd(const char *arg) {
         printf("[ugraph] replay=%s steps=%d tools=%d next=%d status=ok\n", rid, steps, tools, nexts);
         return;
     }
+    if (strncmp(arg, "set ", 4) == 0) {
+        char id[32], key[24], val[40];
+        if (sscanf(arg + 4, "%31s %23s %39s", id, key, val) != 3) { printf("[ugraph] set=bad\n"); return; }
+        UGNode *n = ug_node(id); if (!n) { printf("[ugraph] set=%s status=missing\n", id); return; }
+        snprintf(n->attr, sizeof n->attr, "%s=%s", key, val);
+        printf("[ugraph] set=%s attr=%s\n", id, n->attr); return;
+    }
     if (strncmp(arg, "add node ", 9) == 0) {
         char id[32], kind[24], label[64] = ""; int k = sscanf(arg + 9, "%31s %23s %63[^\n]", id, kind, label);
         if (k < 2) { printf("[ugraph] add=bad_node\n"); return; }
@@ -302,7 +309,7 @@ static inline void ug_cmd(const char *arg) {
     }
     if (strcmp(arg, "show") == 0) {
         printf("[ugraph] nodes=%d edges=%d\n", g_ugn, g_ugen);
-        for (int i = 0; i < g_ugn; ++i) printf("[ugraph] node=%s kind=%s label=%s\n", g_ug[i].id, g_ug[i].kind, g_ug[i].label);
+        for (int i = 0; i < g_ugn; ++i) printf("[ugraph] node=%s kind=%s label=%s attrs=%s\n", g_ug[i].id, g_ug[i].kind, g_ug[i].label, g_ug[i].attr);
         for (int i = 0; i < g_ugen; ++i) printf("[ugraph] edge=%s->%s kind=%s\n", g_uge[i].from, g_uge[i].to, g_uge[i].kind);
         return;
     }
@@ -398,7 +405,10 @@ static inline void ug_cmd(const char *arg) {
     if (strncmp(arg, "save ", 5) == 0) {
         const char *p = arg + 5; while (*p == ' ') p++;
         FILE *f = fopen(p, "w"); if (!f) { printf("[ugraph] save=%s error=open\n", p); return; }
-        for (int i = 0; i < g_ugn; ++i) fprintf(f, "N %s %s %s\n", g_ug[i].id, g_ug[i].kind, g_ug[i].label);
+        for (int i = 0; i < g_ugn; ++i) {
+            fprintf(f, "N %s %s %s\n", g_ug[i].id, g_ug[i].kind, g_ug[i].label);
+            if (g_ug[i].attr[0]) fprintf(f, "A %s %s\n", g_ug[i].id, g_ug[i].attr);
+        }
         for (int i = 0; i < g_ugen; ++i) fprintf(f, "E %s %s %s\n", g_uge[i].from, g_uge[i].to, g_uge[i].kind);
         fclose(f); printf("[ugraph] save=%s nodes=%d edges=%d\n", p, g_ugn, g_ugen); return;
     }
@@ -409,6 +419,7 @@ static inline void ug_cmd(const char *arg) {
         while (fgets(line, sizeof line, f)) {
             char k, a[32], b[24], c[64];
             if (sscanf(line, "N %31s %23s %63[^\n]", a, b, c) == 3) ug_add_node(a, b, c);
+            else if (sscanf(line, "A %31s %39s", a, c) == 2) { UGNode *n = ug_node(a); if (n) snprintf(n->attr, sizeof n->attr, "%s", c); }
             else if (sscanf(line, "E %31s %31s %23s", a, b, c) == 3) { if (ug_node(a) && ug_node(b)) ug_add_edge(a, b, c); }
             (void)k;
         }
