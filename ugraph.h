@@ -8,6 +8,7 @@ typedef struct { char id[32]; char kind[24]; char label[64]; } UGNode;
 typedef struct { char from[32]; char to[32]; char kind[24]; } UGEdge;
 static UGNode g_ug[128]; static int g_ugn = 0;
 static UGEdge g_uge[256]; static int g_ugen = 0;
+static int g_ugruns = 0;
 
 static inline UGNode *ug_node(const char *id) {
     for (int i = 0; i < g_ugn; ++i) if (strcmp(g_ug[i].id, id) == 0) return &g_ug[i];
@@ -33,6 +34,44 @@ static inline int ug_add_edge(const char *from, const char *to, const char *kind
 }
 static inline void ug_cmd(const char *arg) {
     if (!arg) { printf("[ugraph] 用法：add node|edge ... | show | audit | stats | save|load <file>\n"); return; }
+    if (strncmp(arg, "proof ", 6) == 0) {
+        int run = g_ugruns++;
+        res_cmd(arg + 6);
+        char rid[32]; snprintf(rid, sizeof rid, "run%d", run);
+        ug_add_node(rid, "proof_run", "resolution");
+        for (int i = 0; i < g_res.n; ++i) {
+            char nid[32]; snprintf(nid, sizeof nid, "c%d_%d", run, i);
+            char lab[24]; snprintf(lab, sizeof lab, "C%d", i);
+            ug_add_node(nid, "clause", lab);
+            ug_add_edge(rid, nid, "contains");
+            if (g_res.c[i].p1 >= 0) {
+                char p[32]; snprintf(p, sizeof p, "c%d_%d", run, g_res.c[i].p1);
+                ug_add_edge(nid, p, "derived_from");
+            }
+            if (g_res.c[i].p2 >= 0) {
+                char p[32]; snprintf(p, sizeof p, "c%d_%d", run, g_res.c[i].p2);
+                ug_add_edge(nid, p, "derived_from");
+            }
+        }
+        if (g_res.empty_p1 >= 0) {
+            char eid[32]; snprintf(eid, sizeof eid, "e%d", run);
+            ug_add_node(eid, "empty_clause", "[]");
+            ug_add_edge(rid, eid, "contains");
+            char p[32]; snprintf(p, sizeof p, "c%d_%d", run, g_res.empty_p1); ug_add_edge(eid, p, "derived_from");
+            if (g_res.empty_p2 >= 0) { snprintf(p, sizeof p, "c%d_%d", run, g_res.empty_p2); ug_add_edge(eid, p, "derived_from"); }
+        }
+        printf("[ugraph] proof_run=%d clauses=%d encoded=1\n", run, g_res.n);
+        return;
+    }
+    if (strncmp(arg, "proof-replay ", 13) == 0) {
+        char rid[32]; snprintf(rid, sizeof rid, "%.31s", arg + 13);
+        if (!ug_node(rid)) { printf("[ugraph] replay=%s status=missing\n", rid); return; }
+        int clauses = 0, linked = 0;
+        for (int i = 0; i < g_ugen; ++i) if (strcmp(g_uge[i].from, rid) == 0 && strcmp(g_uge[i].kind, "contains") == 0) clauses++;
+        for (int i = 0; i < g_ugen; ++i) if (strcmp(g_uge[i].kind, "derived_from") == 0) linked++;
+        printf("[ugraph] replay=%s clauses=%d derived_edges=%d status=ok\n", rid, clauses, linked);
+        return;
+    }
     if (strncmp(arg, "add node ", 9) == 0) {
         char id[32], kind[24], label[64] = ""; int k = sscanf(arg + 9, "%31s %23s %63[^\n]", id, kind, label);
         if (k < 2) { printf("[ugraph] add=bad_node\n"); return; }
