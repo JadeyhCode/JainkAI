@@ -106,6 +106,23 @@ static inline void ug_cmd(const char *arg) {
         printf("[ugraph] term=%s type=%s valid=%d node=%s\n", t, type, valid, tid);
         return;
     }
+    if (strncmp(arg, "load-emerge ", 12) == 0) {
+        const char *p = arg + 12; while (*p == ' ') p++;
+        char sub[512]; snprintf(sub, sizeof sub, "load %s", p);
+        emerge_cmd(sub);
+        int imported = 0;
+        for (int i = 0; i < g_egn; ++i) {
+            char rid[40], a[32], b[32];
+            snprintf(rid, sizeof rid, "rel_%.31s", g_eg[i].name);
+            snprintf(a, sizeof a, "sym_%.27s", g_eg[i].a); snprintf(b, sizeof b, "sym_%.27s", g_eg[i].b);
+            ug_add_node(rid, "relation", g_eg[i].name);
+            ug_add_node(a, "symbol", g_eg[i].a); ug_add_node(b, "symbol", g_eg[i].b);
+            ug_add_edge(rid, a, "from"); ug_add_edge(rid, b, "to");
+            imported++;
+        }
+        printf("[ugraph] legacy_imported=%d candidates=%d\n", imported, g_egn);
+        return;
+    }
     if (strcmp(arg, "strategies") == 0) {
         int n = 0;
         for (int i = 0; i < g_egn; ++i) {

@@ -1,0 +1,5 @@
+{"id": "A71-0001", "split": "dev", "prompt": "::gunify load-emerge tests/v15/golden.graph", "expect": {"type": "contains", "value": ["legacy_imported=1"]}, "judge": "contains_v1", "source": "ugraph-legacy"}
+{"id": "A71-0002", "split": "dev", "prompt": "::gunify load-emerge tests/v15/golden.graph\n::gunify show", "expect": {"type": "contains", "value": ["kind=relation", "from"]}, "judge": "contains_v1", "source": "ugraph-legacy"}
+{"id": "A71-0003", "split": "dev", "prompt": "::gunify load-emerge tests/v15/golden.graph\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-legacy"}
+{"id": "A71-0004", "split": "dev", "prompt": "::gunify load-emerge tests/v15/no-legacy.graph", "expect": {"type": "contains", "value": ["error=missing"]}, "judge": "contains_v1", "source": "ugraph-legacy"}
+{"id": "A71-0005", "split": "holdout", "prompt": "::gunify load-emerge tests/v15/golden.graph\n::gunify show", "expect": {"type": "contains", "value": ["sym_a"]}, "judge": "contains_v1", "source": "ugraph-legacy"}
