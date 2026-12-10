@@ -558,3 +558,4 @@ irquad|python3 tools/irquad_blind.py
 irquadmac|python3 tools/irquadmac_blind.py
 irquadcomp|python3 tools/irquadcomp_blind.py
 irquadsynth|python3 tools/irquadsynth_blind.py
+v17lab|sh tests/v17/check.sh
