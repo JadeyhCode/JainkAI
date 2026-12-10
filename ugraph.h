@@ -220,6 +220,21 @@ static inline void ug_cmd(const char *arg) {
         printf("[ugraph] emerge_imported=%d candidates=%d\n", imported, g_egn);
         return;
     }
+    if (strncmp(arg, "task ", 5) == 0) {
+        const char *name = arg + 5; while (*name == ' ') name++;
+        int n = g_ugruns++; char tid[32]; snprintf(tid, sizeof tid, "task%d", n);
+        ug_add_node(tid, "task", name); printf("[ugraph] task=%s node=%s\n", name, tid); return;
+    }
+    if (strncmp(arg, "step ", 5) == 0) {
+        char task[32], tool[24];
+        if (sscanf(arg + 5, "%31s %23s", task, tool) != 2) { printf("[ugraph] step=bad\n"); return; }
+        if (!ug_node(task)) { printf("[ugraph] step=%s status=missing_task\n", task); return; }
+        int n = g_ugruns++; char sid[32], tid[32]; snprintf(sid, sizeof sid, "step%d", n);
+        snprintf(tid, sizeof tid, "tool_%.23s", tool);
+        ug_add_node(sid, "step", tool); ug_add_node(tid, "tool", tool);
+        ug_add_edge(task, sid, "contains"); ug_add_edge(sid, tid, "uses");
+        printf("[ugraph] step=%s tool=%s task=%s\n", sid, tool, task); return;
+    }
     if (strncmp(arg, "plan ", 5) == 0) {
         int run = g_ugruns++;
         char chain[512]; snprintf(chain, sizeof chain, "%s", arg + 5);
