@@ -1,0 +1,16 @@
+N term0 term cons(a,nil)
+N type_list type list
+N run0 proof_run resolution
+N c0_0 clause C0
+N plan0 task plan
+N p0_s1 step add 2 3
+N tool_add tool add
+N rel_parent+ relation parent+
+N sym_a symbol a
+N sym_c symbol c
+E term0 type_list has_type
+E run0 c0_0 contains
+E plan0 p0_s1 contains
+E p0_s1 tool_add uses
+E rel_parent+ sym_a from
+E rel_parent+ sym_c to

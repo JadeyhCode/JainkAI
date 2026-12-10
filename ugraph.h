@@ -167,6 +167,26 @@ static inline void ug_cmd(const char *arg) {
         for (int i = 0; i < g_ugen; ++i) printf("[ugraph] edge=%s->%s kind=%s\n", g_uge[i].from, g_uge[i].to, g_uge[i].kind);
         return;
     }
+    if (strcmp(arg, "clear") == 0) { g_ugn = g_ugen = 0; printf("[ugraph] clear=1 nodes=0 edges=0\n"); return; }
+    if (strcmp(arg, "hash") == 0) {
+        unsigned long h = 1469598103934665603UL;
+        for (int i = 0; i < g_ugn; ++i) { const char *p = g_ug[i].id; while (*p) { h ^= (unsigned char)*p++; h *= 1099511628211UL; } }
+        for (int i = 0; i < g_ugen; ++i) { const char *p = g_uge[i].kind; while (*p) { h ^= (unsigned char)*p++; h *= 1099511628211UL; } }
+        printf("[ugraph] hash=%lx nodes=%d edges=%d\n", h, g_ugn, g_ugen); return;
+    }
+    if (strncmp(arg, "diff ", 5) == 0) {
+        const char *p = arg + 5; while (*p == ' ') p++;
+        char cur[8192]; size_t off = 0;
+        for (int i = 0; i < g_ugn && off + 120 < sizeof cur; ++i)
+            off += (size_t)snprintf(cur + off, sizeof cur - off, "N %s %s %s\n", g_ug[i].id, g_ug[i].kind, g_ug[i].label);
+        for (int i = 0; i < g_ugen && off + 100 < sizeof cur; ++i)
+            off += (size_t)snprintf(cur + off, sizeof cur - off, "E %s %s %s\n", g_uge[i].from, g_uge[i].to, g_uge[i].kind);
+        FILE *f = fopen(p, "r"); if (!f) { printf("[ugraph] diff=%s error=missing\n", p); return; }
+        char ref[8192]; size_t rn = fread(ref, 1, sizeof ref - 1, f); ref[rn] = 0; fclose(f);
+        int same = (strlen(cur) == strlen(ref) && strcmp(cur, ref) == 0);
+        printf("[ugraph] diff=%s same=%d current_bytes=%zu file_bytes=%zu\n", p, same, strlen(cur), strlen(ref));
+        return;
+    }
     if (strcmp(arg, "audit") == 0) {
         int bad = 0;
         for (int i = 0; i < g_ugen; ++i) if (!ug_node(g_uge[i].from) || !ug_node(g_uge[i].to)) bad++;
