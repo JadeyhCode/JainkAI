@@ -34,6 +34,21 @@ static inline int ug_add_edge(const char *from, const char *to, const char *kind
     snprintf(g_uge[g_ugen].kind, sizeof g_uge[g_ugen].kind, "%.23s", kind);
     g_ugen++; return 1;
 }
+static inline void ug_clause_label(const RsClause *c, char *out, size_t cap) {
+    size_t off = 0; if (!cap) return; out[0] = 0;
+    for (int i = 0; i < c->n && off < cap; ++i) {
+        if (i) off += (size_t)snprintf(out + off, cap - off, " v ");
+        if (c->l[i].neg) off += (size_t)snprintf(out + off, cap - off, "~");
+        off += (size_t)snprintf(out + off, cap - off, "%s", c->l[i].a.pred);
+        if (c->l[i].a.nargs) {
+            off += (size_t)snprintf(out + off, cap - off, "(");
+            for (int k = 0; k < c->l[i].a.nargs; ++k)
+                off += (size_t)snprintf(out + off, cap - off, "%s%s", k ? "," : "", c->l[i].a.arg[k]);
+            off += (size_t)snprintf(out + off, cap - off, ")");
+        }
+    }
+}
+
 static inline void ug_cmd(const char *arg) {
     if (!arg) { printf("[ugraph] 用法：add node|edge ... | show | audit | stats | save|load <file>\n"); return; }
     if (strncmp(arg, "proof ", 6) == 0) {
@@ -43,7 +58,8 @@ static inline void ug_cmd(const char *arg) {
         ug_add_node(rid, "proof_run", "resolution");
         for (int i = 0; i < g_res.n; ++i) {
             char nid[32]; snprintf(nid, sizeof nid, "c%d_%d", run, i);
-            char lab[24]; snprintf(lab, sizeof lab, "C%d", i);
+            char lab[64]; ug_clause_label(&g_res.c[i], lab, sizeof lab);
+            if (!lab[0]) snprintf(lab, sizeof lab, "C%d", i);
             ug_add_node(nid, "clause", lab);
             ug_add_edge(rid, nid, "contains");
             if (g_res.c[i].p1 >= 0) {
