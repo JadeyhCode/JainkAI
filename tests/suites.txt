@@ -560,3 +560,4 @@ irquadcomp|python3 tools/irquadcomp_blind.py
 irquadsynth|python3 tools/irquadsynth_blind.py
 v17lab|sh tests/v17/check.sh
 v17gen|sh tests/v17/gen_check.sh
+v17debug|sh tests/v17/debug_check.sh
