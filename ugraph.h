@@ -11,6 +11,8 @@ typedef struct { char from[32]; char to[32]; char kind[24]; } UGEdge;
 static UGNode g_ug[128]; static int g_ugn = 0;
 static UGEdge g_uge[256]; static int g_ugen = 0;
 static int g_ugruns = 0;
+typedef struct { char name[32]; UGNode n[128]; int nn; UGEdge e[256]; int en; } UGSnap;
+static UGSnap g_ugs[4]; static int g_ugsn = 0;
 
 static inline UGNode *ug_node(const char *id) {
     for (int i = 0; i < g_ugn; ++i) if (strcmp(g_ug[i].id, id) == 0) return &g_ug[i];
@@ -256,6 +258,28 @@ static inline void ug_cmd(const char *arg) {
         printf("[ugraph] nodes=%d edges=%d\n", g_ugn, g_ugen);
         for (int i = 0; i < g_ugn; ++i) printf("[ugraph] node=%s kind=%s label=%s\n", g_ug[i].id, g_ug[i].kind, g_ug[i].label);
         for (int i = 0; i < g_ugen; ++i) printf("[ugraph] edge=%s->%s kind=%s\n", g_uge[i].from, g_uge[i].to, g_uge[i].kind);
+        return;
+    }
+    if (strncmp(arg, "snapshot ", 9) == 0) {
+        const char *n = arg + 9; while (*n == ' ') n++;
+        if (g_ugsn >= 4) { printf("[ugraph] snapshot=full\n"); return; }
+        snprintf(g_ugs[g_ugsn].name, sizeof g_ugs[g_ugsn].name, "%.31s", n);
+        memcpy(g_ugs[g_ugsn].n, g_ug, sizeof g_ug); g_ugs[g_ugsn].nn = g_ugn;
+        memcpy(g_ugs[g_ugsn].e, g_uge, sizeof g_uge); g_ugs[g_ugsn].en = g_ugen;
+        g_ugsn++; printf("[ugraph] snapshot=%s nodes=%d edges=%d\n", n, g_ugn, g_ugen); return;
+    }
+    if (strncmp(arg, "restore ", 8) == 0) {
+        const char *n = arg + 8; while (*n == ' ') n++;
+        for (int i = 0; i < g_ugsn; ++i) if (strcmp(g_ugs[i].name, n) == 0) {
+            memcpy(g_ug, g_ugs[i].n, sizeof g_ug); g_ugn = g_ugs[i].nn;
+            memcpy(g_uge, g_ugs[i].e, sizeof g_uge); g_ugen = g_ugs[i].en;
+            printf("[ugraph] restore=%s nodes=%d edges=%d\n", n, g_ugn, g_ugen); return;
+        }
+        printf("[ugraph] restore=%s status=missing\n", n); return;
+    }
+    if (strcmp(arg, "snapshots") == 0) {
+        printf("[ugraph] snapshots=%d\n", g_ugsn);
+        for (int i = 0; i < g_ugsn; ++i) printf("[ugraph] snap=%s nodes=%d edges=%d\n", g_ugs[i].name, g_ugs[i].nn, g_ugs[i].en);
         return;
     }
     if (strcmp(arg, "clear") == 0) { g_ugn = g_ugen = 0; printf("[ugraph] clear=1 nodes=0 edges=0\n"); return; }
