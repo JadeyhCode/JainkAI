@@ -1,0 +1,82 @@
+/* ugraph.h — v0.16a：统一 typed graph store。
+ * node: id/kind/label；edge: from/to/kind。稳定 ID；save/load；audit。
+ * 只提供存储与查询契约，不含领域分支。 */
+#ifndef UGRAPH_H
+#define UGRAPH_H
+
+typedef struct { char id[32]; char kind[24]; char label[64]; } UGNode;
+typedef struct { char from[32]; char to[32]; char kind[24]; } UGEdge;
+static UGNode g_ug[128]; static int g_ugn = 0;
+static UGEdge g_uge[256]; static int g_ugen = 0;
+
+static inline UGNode *ug_node(const char *id) {
+    for (int i = 0; i < g_ugn; ++i) if (strcmp(g_ug[i].id, id) == 0) return &g_ug[i];
+    return NULL;
+}
+static inline int ug_add_node(const char *id, const char *kind, const char *label) {
+    if (!id || !*id || !kind || !*kind || g_ugn >= 128) return 0;
+    UGNode *n = ug_node(id);
+    if (n) { snprintf(n->kind, sizeof n->kind, "%.23s", kind); snprintf(n->label, sizeof n->label, "%.63s", label ? label : ""); return 1; }
+    snprintf(g_ug[g_ugn].id, sizeof g_ug[g_ugn].id, "%.31s", id);
+    snprintf(g_ug[g_ugn].kind, sizeof g_ug[g_ugn].kind, "%.23s", kind);
+    snprintf(g_ug[g_ugn].label, sizeof g_ug[g_ugn].label, "%.63s", label ? label : "");
+    g_ugn++; return 1;
+}
+static inline int ug_add_edge(const char *from, const char *to, const char *kind) {
+    if (!ug_node(from) || !ug_node(to) || !kind || !*kind || g_ugen >= 256) return 0;
+    for (int i = 0; i < g_ugen; ++i)
+        if (strcmp(g_uge[i].from, from) == 0 && strcmp(g_uge[i].to, to) == 0 && strcmp(g_uge[i].kind, kind) == 0) return 1;
+    snprintf(g_uge[g_ugen].from, sizeof g_uge[g_ugen].from, "%.31s", from);
+    snprintf(g_uge[g_ugen].to, sizeof g_uge[g_ugen].to, "%.31s", to);
+    snprintf(g_uge[g_ugen].kind, sizeof g_uge[g_ugen].kind, "%.23s", kind);
+    g_ugen++; return 1;
+}
+static inline void ug_cmd(const char *arg) {
+    if (!arg) { printf("[ugraph] 用法：add node|edge ... | show | audit | stats | save|load <file>\n"); return; }
+    if (strncmp(arg, "add node ", 9) == 0) {
+        char id[32], kind[24], label[64] = ""; int k = sscanf(arg + 9, "%31s %23s %63[^\n]", id, kind, label);
+        if (k < 2) { printf("[ugraph] add=bad_node\n"); return; }
+        printf("[ugraph] node=%s kind=%s ok=%d\n", id, kind, ug_add_node(id, kind, label));
+        return;
+    }
+    if (strncmp(arg, "add edge ", 9) == 0) {
+        char from[32], to[32], kind[24];
+        if (sscanf(arg + 9, "%31s %31s %23s", from, to, kind) != 3) { printf("[ugraph] add=bad_edge\n"); return; }
+        printf("[ugraph] edge=%s->%s kind=%s ok=%d\n", from, to, kind, ug_add_edge(from, to, kind));
+        return;
+    }
+    if (strcmp(arg, "show") == 0) {
+        printf("[ugraph] nodes=%d edges=%d\n", g_ugn, g_ugen);
+        for (int i = 0; i < g_ugn; ++i) printf("[ugraph] node=%s kind=%s label=%s\n", g_ug[i].id, g_ug[i].kind, g_ug[i].label);
+        for (int i = 0; i < g_ugen; ++i) printf("[ugraph] edge=%s->%s kind=%s\n", g_uge[i].from, g_uge[i].to, g_uge[i].kind);
+        return;
+    }
+    if (strcmp(arg, "audit") == 0) {
+        int bad = 0;
+        for (int i = 0; i < g_ugen; ++i) if (!ug_node(g_uge[i].from) || !ug_node(g_uge[i].to)) bad++;
+        printf("[ugraph] audit=%s nodes=%d edges=%d bad=%d\n", bad ? "fail" : "pass", g_ugn, g_ugen, bad);
+        return;
+    }
+    if (strcmp(arg, "stats") == 0) { printf("[ugraph] nodes=%d edges=%d\n", g_ugn, g_ugen); return; }
+    if (strncmp(arg, "save ", 5) == 0) {
+        const char *p = arg + 5; while (*p == ' ') p++;
+        FILE *f = fopen(p, "w"); if (!f) { printf("[ugraph] save=%s error=open\n", p); return; }
+        for (int i = 0; i < g_ugn; ++i) fprintf(f, "N %s %s %s\n", g_ug[i].id, g_ug[i].kind, g_ug[i].label);
+        for (int i = 0; i < g_ugen; ++i) fprintf(f, "E %s %s %s\n", g_uge[i].from, g_uge[i].to, g_uge[i].kind);
+        fclose(f); printf("[ugraph] save=%s nodes=%d edges=%d\n", p, g_ugn, g_ugen); return;
+    }
+    if (strncmp(arg, "load ", 5) == 0) {
+        const char *p = arg + 5; while (*p == ' ') p++;
+        FILE *f = fopen(p, "r"); if (!f) { printf("[ugraph] load=%s error=missing\n", p); return; }
+        g_ugn = g_ugen = 0; char line[512];
+        while (fgets(line, sizeof line, f)) {
+            char k, a[32], b[24], c[64];
+            if (sscanf(line, "N %31s %23s %63[^\n]", a, b, c) == 3) ug_add_node(a, b, c);
+            else if (sscanf(line, "E %31s %31s %23s", a, b, c) == 3) { if (ug_node(a) && ug_node(b)) ug_add_edge(a, b, c); }
+            (void)k;
+        }
+        fclose(f); printf("[ugraph] load=%s nodes=%d edges=%d\n", p, g_ugn, g_ugen); return;
+    }
+    printf("[ugraph] 未知子命令\n");
+}
+#endif

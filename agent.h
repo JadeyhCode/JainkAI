@@ -58,6 +58,7 @@
 #include "learn.h"        /* v0.11c：布尔规则归纳 */
 #include "gtransfer.h"  /* v0.13c：跨域归纳一致性 */
 #include "emerge.h"     /* v0.15b：关系涌现 */
+#include "ugraph.h"     /* v0.16a：统一 typed graph */
 #include "irhook.h"     /* v0.10：IR 桥接钩子 */
 #include "gbridge.h"    /* v0.10 迁移：生产问答的并行统一图路径 */
 #include "gmigrate.h"   /* v0.10 迁移：旧图盘点/校验 */
