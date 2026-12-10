@@ -90,6 +90,22 @@ static inline void ug_cmd(const char *arg) {
         printf("[ugraph] term=%s type=%s valid=%d node=%s\n", t, type, valid, tid);
         return;
     }
+    if (strcmp(arg, "strategies") == 0) {
+        int n = 0;
+        for (int i = 0; i < g_egn; ++i) {
+            if (!g_eg[i].promoted || !g_eg[i].validated) continue;
+            char rid[40], sid[40], kind[24];
+            snprintf(rid, sizeof rid, "rel_%.31s", g_eg[i].name);
+            snprintf(sid, sizeof sid, "strat_%.31s", g_eg[i].name);
+            snprintf(kind, sizeof kind, "%s", strchr(g_eg[i].name, '*') ? "exact" : "path");
+            ug_add_node(rid, "relation", g_eg[i].name);
+            ug_add_node(sid, "strategy", kind);
+            ug_add_edge(rid, sid, "has_strategy");
+            n++;
+        }
+        printf("[ugraph] strategies=%d\n", n);
+        return;
+    }
     if (strcmp(arg, "emerge") == 0) {
         int imported = 0;
         for (int i = 0; i < g_egn; ++i) {
