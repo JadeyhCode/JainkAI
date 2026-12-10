@@ -355,8 +355,10 @@ static inline void ug_cmd(const char *arg) {
     if (strncmp(arg, "diff ", 5) == 0) {
         const char *p = arg + 5; while (*p == ' ') p++;
         char cur[8192]; size_t off = 0;
-        for (int i = 0; i < g_ugn && off + 120 < sizeof cur; ++i)
+        for (int i = 0; i < g_ugn && off + 120 < sizeof cur; ++i) {
             off += (size_t)snprintf(cur + off, sizeof cur - off, "N %s %s %s\n", g_ug[i].id, g_ug[i].kind, g_ug[i].label);
+            if (g_ug[i].attr[0]) off += (size_t)snprintf(cur + off, sizeof cur - off, "A %s %s\n", g_ug[i].id, g_ug[i].attr);
+        }
         for (int i = 0; i < g_ugen && off + 100 < sizeof cur; ++i)
             off += (size_t)snprintf(cur + off, sizeof cur - off, "E %s %s %s\n", g_uge[i].from, g_uge[i].to, g_uge[i].kind);
         FILE *f = fopen(p, "r"); if (!f) { printf("[ugraph] diff=%s error=missing\n", p); return; }
