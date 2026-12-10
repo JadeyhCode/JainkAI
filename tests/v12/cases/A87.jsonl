@@ -1,0 +1,4 @@
+{"id": "A87-0001", "split": "dev", "prompt": "::gunify proof prove Q(a) | P(a) ; ~P(?x) v Q(?x)\n::gunify proof-replay run0", "expect": {"type": "contains", "value": ["orphans=0", "status=ok"]}, "judge": "contains_v1", "source": "ugraph-replay"}
+{"id": "A87-0002", "split": "dev", "prompt": "::gunify proof prove Q(a) | P(a) ; ~P(?x) v Q(?x)\n::gunify show", "expect": {"type": "contains", "value": ["attrs=input=1"]}, "judge": "contains_v1", "source": "ugraph-replay"}
+{"id": "A87-0003", "split": "dev", "prompt": "::gunify proof prove Q(a) | P(a) ; ~P(?x) v Q(?x)\n::gunify proof-replay nope", "expect": {"type": "contains", "value": ["status=missing"]}, "judge": "contains_v1", "source": "ugraph-replay"}
+{"id": "A87-0004", "split": "holdout", "prompt": "::gunify proof prove Q(a) | P(a) ; ~P(?x) v Q(?x)\n::gunify proof-replay run0\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-replay"}

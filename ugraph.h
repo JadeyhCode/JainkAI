@@ -131,6 +131,7 @@ static inline void ug_cmd(const char *arg) {
             char lab[64]; ug_clause_label(&g_res.c[i], lab, sizeof lab);
             if (!lab[0]) snprintf(lab, sizeof lab, "C%d", i);
             ug_add_node(nid, "clause", lab);
+            if (g_res.c[i].p1 < 0 && g_res.c[i].p2 < 0) { UGNode *nn = ug_node(nid); if (nn) snprintf(nn->attr, sizeof nn->attr, "input=1"); }
             ug_add_edge(rid, nid, "contains");
             for (int k = 0; k < g_res.c[i].n; ++k) {
                 char pid[48]; snprintf(pid, sizeof pid, "pred_%.31s", g_res.c[i].l[k].a.pred);
@@ -162,7 +163,16 @@ static inline void ug_cmd(const char *arg) {
         int clauses = 0, linked = 0;
         for (int i = 0; i < g_ugen; ++i) if (strcmp(g_uge[i].from, rid) == 0 && strcmp(g_uge[i].kind, "contains") == 0) clauses++;
         for (int i = 0; i < g_ugen; ++i) if (strcmp(g_uge[i].kind, "derived_from") == 0) linked++;
-        printf("[ugraph] replay=%s clauses=%d derived_edges=%d status=ok\n", rid, clauses, linked);
+        int orphans = 0;
+        for (int i = 0; i < g_ugn; ++i) {
+            if (strcmp(g_ug[i].kind, "clause") != 0 || strncmp(g_ug[i].id, "c", 1) != 0) continue;
+            if (strstr(g_ug[i].attr, "input=1")) continue;
+            int has = 0;
+            for (int j = 0; j < g_ugen; ++j)
+                if (strcmp(g_uge[j].from, g_ug[i].id) == 0 && strcmp(g_uge[j].kind, "derived_from") == 0) has = 1;
+            if (!has) orphans++;
+        }
+        printf("[ugraph] replay=%s clauses=%d derived_edges=%d orphans=%d status=%s\n", rid, clauses, linked, orphans, orphans ? "incomplete" : "ok");
         return;
     }
     if (strncmp(arg, "term ", 5) == 0) {
