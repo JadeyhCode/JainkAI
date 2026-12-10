@@ -88,6 +88,31 @@ static inline void ug_cmd(const char *arg) {
         printf("[ugraph] rule=%s node=%s\n", text, rid);
         return;
     }
+    if (strncmp(arg, "sld ", 4) == 0) {
+        const char *src = arg + 4; while (*src == ' ') src++;
+        if (strncmp(src, "prove ", 6) == 0) src += 6;
+        char buf[512]; snprintf(buf, sizeof buf, "%s", src);
+        char *bar = strchr(buf, '|'); if (!bar) { printf("[ugraph] sld=bad\n"); return; }
+        *bar = 0; char *g = buf; while (*g == ' ') g++; char *body = bar + 1;
+        HnAtom goal; if (!hn_atom(g, &goal)) { printf("[ugraph] sld=bad_goal\n"); return; }
+        sld_load(body);
+        HnEnv env; memset(&env, 0, sizeof env); char st[8][160]; int sn = 0;
+        int ok = sld_prove(&goal, &env, 8, 64, st, &sn);
+        int run = g_ugruns++; char rid[32]; snprintf(rid, sizeof rid, "sld%d", run);
+        ug_add_node(rid, "sld_run", g);
+        for (int i = 0; i < g_sld.nf; ++i) {
+            char nid[32], lab[64]; snprintf(nid, sizeof nid, "sld%d_f%d", run, i);
+            up_atom_text(&g_sld.facts[i], lab, sizeof lab);
+            ug_add_node(nid, "fact", lab); ug_add_edge(rid, nid, "contains_fact");
+        }
+        for (int i = 0; i < g_sld.nr; ++i) {
+            char nid[32], lab[64]; snprintf(nid, sizeof nid, "sld%d_r%d", run, i);
+            up_atom_text(&g_sld.rules[i].head, lab, sizeof lab);
+            ug_add_node(nid, "sld_rule", lab); ug_add_edge(rid, nid, "contains_rule");
+        }
+        printf("[ugraph] sld_run=%d status=%s facts=%d rules=%d\n", run, ok ? "proved" : "unknown", g_sld.nf, g_sld.nr);
+        return;
+    }
     if (strncmp(arg, "proof ", 6) == 0) {
         int run = g_ugruns++;
         res_cmd(arg + 6);
