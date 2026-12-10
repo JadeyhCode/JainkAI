@@ -4,8 +4,6 @@
 #ifndef UGRAPH_H
 #define UGRAPH_H
 
-static inline void gplan_cmd(const char *arg);
-
 typedef struct { char id[32]; char kind[24]; char label[64]; } UGNode;
 typedef struct { char from[32]; char to[32]; char kind[24]; } UGEdge;
 static UGNode g_ug[128]; static int g_ugn = 0;
