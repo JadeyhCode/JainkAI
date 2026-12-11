@@ -44,7 +44,7 @@ def main():
             c.execute("""INSERT INTO knowledge(id,kind,statement,statement_hash,evidence,evidence_hash,source,created,tests_total,tests_passed)
                          VALUES(?,?,?,?,?,?,?,?,1,1)""",
                       ("k"+sh[:16]+eh[:8],a.kind,a.statement,sh,a.evidence,eh,a.source,int(time.time())))
-            c.commit(); print(json.dumps({"status":"learned","id":"k"+sh[:16]+eh[:8]}))
+            c.commit(); print(json.dumps({"status":"learned","id":"k"+sh[:16]+eh[:8]})); return 0
         except sqlite3.IntegrityError:
             print(json.dumps({"status":"duplicate"})); return 0
     if a.cmd=="stats":
