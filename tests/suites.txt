@@ -566,3 +566,4 @@ v18store|sh tests/v18/store_check.sh
 v18tasks|sh tests/v18/tasks_check.sh
 v18learn|sh tests/v18/learn_check.sh
 v18pairs|sh tests/v18/pairs_check.sh
+v18loop|sh tests/v18/loop_check.sh
