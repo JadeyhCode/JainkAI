@@ -569,3 +569,4 @@ v18pairs|sh tests/v18/pairs_check.sh
 v18loop|sh tests/v18/loop_check.sh
 v19ledger|sh tests/v19/ledger_check.sh
 v19pilot|sh tests/v19/pilot_check.sh
+v19curriculum|sh tests/v19/curriculum_check.sh
