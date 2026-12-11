@@ -40,7 +40,7 @@ def main():
     if a.cmd == "bulk":
         n=0; t=time.time()
         with open(a.file, encoding="utf-8") as f:
-            batch=[]; ins=c.executemany("INSERT OR IGNORE INTO edges(src,dst,kind) VALUES(?,?,?)")
+            batch=[]
             for line in f:
                 p=line.rstrip("\n").split("\t")
                 if len(p)!=3: continue
