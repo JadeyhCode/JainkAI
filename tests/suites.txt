@@ -571,3 +571,4 @@ v19ledger|sh tests/v19/ledger_check.sh
 v19pilot|sh tests/v19/pilot_check.sh
 v19curriculum|sh tests/v19/curriculum_check.sh
 v19transfer|sh tests/v19/transfer_check.sh
+v19bulk|sh tests/v19/bulk_check.sh
