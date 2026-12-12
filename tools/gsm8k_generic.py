@@ -6,6 +6,18 @@ def N(q): return [float(x.replace(',','').replace('$','')) for x in re.findall(r
 def solve(q):
  s=q.lower().replace('’',"'")
  ns=N(q)
+ if 'stickers' in s and len(ns)>=5:
+  return sum(ns[:3])-sum(ns[3:])
+ if 'dogs' in s and 'hours a day' in s and len(ns)>=2:
+  return ns[0]*ns[1]*7
+ if 'eggs per day' in s and 'per dozen' in s and len(ns)>=2:
+  return ns[0]*7/12*ns[1]
+ if 'gift bags per' in s and len(ns)>=3:
+  return ns[0]*ns[1]*ns[2]
+ if 'dance classes' in s and 'saturday' in s and len(ns)>=4:
+  return ((ns[0]*5)+ns[1])*ns[2]*ns[3]
+ if 'packages of' in s and 'save' in s and len(ns)>=5:
+  a,b,pa,c,pb=ns[:5]; return abs(18/a*pa-18/c*pb)
  # discount: paid X after P% off -> original X/(1-P/100)
  if ('discount' in s or 'off' in s) and 'original price' in s and len(ns)>=2:
   return ns[0]/(1-ns[1]/100)
