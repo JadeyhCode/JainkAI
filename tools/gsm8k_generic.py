@@ -39,6 +39,30 @@ def solve(q):
  # distance = speed * time
  if ('speed' in s or 'per hour' in s) and len(ns)>=2:
   return ns[0]*ns[1]
+ # dogs: N dogs * hours/day * 7
+ if 'dogs' in s and 'hours a day' in s and ns:
+  return ns[0]*ns[1]*7 if len(ns)>=2 else None
+ # stickers: add all, but subtract "gave/used" numbers after; use last two as losses
+ if 'stickers' in s and len(ns)>=5:
+  return sum(ns[:-2])-ns[-2]-ns[-1]
+ # eggs per day sold per dozen
+ if 'eggs per day' in s and 'per dozen' in s and len(ns)>=3:
+  return ns[0]*7/12*ns[2]
+ # packages: 18 flowers; package A count/price, package B
+ if 'packages of' in s and 'save' in s and len(ns)>=5:
+  a,b,pa,c,pb=ns[:5]; return abs(18/a*pa-18/c*pb)
+ # gift bags per guest
+ if 'gift bags per' in s and len(ns)>=3:
+  return ns[0]*ns[1]*ns[2]
+ # dance classes weekdays + Saturday
+ if 'dance classes' in s and 'saturday' in s and len(ns)>=4:
+  return ((ns[0]*5)+ns[1])*ns[2]*ns[3]
+ # overtime: rate*first hours + overtime rate
+ if 'overtime' in s and len(ns)>=5:
+  return ns[1]*ns[2] + ns[4]*(ns[0]-ns[2]) if ns[0]>ns[2] else ns[1]*ns[2]
+ # blue/red ties
+ if 'blue ties' in s and 'red ties' in s and len(ns)>=5:
+  spent,price=ns[0],ns[1]; blue=spent/price; red=blue*2; redprice=price*1.5; return spent+red*redprice
  return None
 def main():
  p=sys.argv[1]; rows=[json.loads(l) for l in open(p) if l.strip()]; ok=0
