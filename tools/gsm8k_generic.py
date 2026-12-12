@@ -2,7 +2,7 @@
 """v0.20 通用算术原型：只做可解释的数量关系，不查答案。
 在 dev200 上设计；locked200 不参与设计。"""
 import json,re,sys
-def N(q): return [float(x.replace(',','')) for x in re.findall(r'\$?\d[\d,]*(?:\.\d+)?',q)]
+def N(q): return [float(x.replace(',','').replace('$','')) for x in re.findall(r'\$?\d[\d,]*(?:\.\d+)?',q)]
 def solve(q):
  s=q.lower().replace('’',"'")
  ns=N(q)
