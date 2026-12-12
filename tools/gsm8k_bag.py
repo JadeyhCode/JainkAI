@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""v0.20 候选池 + verifier：多候选简单程序，按题干约束选。"""
+import argparse,json,re,sys
+sys.path.insert(0,'tools')
+import gsm8k_generic as g, gsm8k_case as c, gsm8k_ruleexec as r
+import gsm8k_case_pos as cp
+from gsm8k_verifier import score
+def cands(q,rows,rules):
+ ns=[float(x.replace(',','')) for x in re.findall(r'\d[\d,]*(?:\.\d+)?',q)]
+ d={'g':g.solve(q),'r':r.solve(q,rules),'c':c.solve(q,rows),'p':cp.solve(q,rows)}
+ if len(ns)>=2:
+  d['sum']=sum(ns); d['sub']=ns[0]-sum(ns[1:]); d['prod']=ns[0]*ns[1]
+  d['ratio']=ns[0]/ns[1] if ns[1] else None
+  d['max']=max(ns); d['min']=min(ns); d['pair']=ns[0]+ns[1]; d['diff']=abs(ns[0]-ns[1])
+ if len(ns)>=3:
+  d['sp']=(ns[0]+ns[1])*ns[2]; d['mul']=ns[0]*(ns[1]+ns[2])
+ return {k:v for k,v in d.items() if v is not None}
+def pick(q,rows,rules):
+ d=cands(q,rows,rules)
+ k=max(d,key=lambda k:score(q,d[k]))
+ return k,d[k]
+def main():
+ ap=argparse.ArgumentParser(); ap.add_argument('test'); ap.add_argument('--train',default='/tmp/gsm8k_train_full.jsonl'); a=ap.parse_args()
+ rows=c.train_rows(a.train); rules=r.train_rules(a.train); ok=0;n=0
+ for l in open(a.test):
+  d=json.loads(l); n+=1; gold=float(re.search(r'####\s*(-?[\d,]+)',d['answer']).group(1).replace(',',''))
+  try: _,v=pick(d['question'],rows,rules)
+  except Exception: v=None
+  if v is not None and abs(float(v)-gold)<1e-6: ok+=1
+ print(a.test,ok,'/',n)
+if __name__=='__main__': main()
