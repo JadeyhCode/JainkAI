@@ -16,15 +16,17 @@ def load_rules(db):
         if "insert" not in d and d.get("from") and d.get("to"): rules.add((d["from"],d["to"]))
     return sorted(rules)
 
-def make(n,outdir):
+def make(n,outdir,start=0):
     os.makedirs(outdir,exist_ok=True); rng=random.Random(2909); out=[]
     for k in range(n):
         a=rng.randint(1,99); b=rng.randint(1,99); op=rng.choice(["+","-","*"])
         good=f'#include <stdio.h>\nint main(void){{printf("%d\\n",{a}{op}{b});return 0;}}\n'
         badop=rng.choice([c for c in "+-*" if c!=op])
         bad=good.replace(f"{a}{op}{b}",f"{a}{badop}{b}",1)
-        src=os.path.join(outdir,f"u{k}.c"); open(src,"w",encoding="utf-8").write(bad)
-        out.append((k,src,f"{a} {b}",str(eval(f"{a}{op}{b}"))))
+        src=os.path.join(outdir,f"u{k}.c")
+        if k >= start:
+            open(src,"w",encoding="utf-8").write(bad)
+            out.append((k,src,f"{a} {b}",str(eval(f"{a}{op}{b}"))))
     return out
 
 def try_task(args):
@@ -49,6 +51,7 @@ def try_task(args):
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("db"); ap.add_argument("--n",type=int,default=100); ap.add_argument("--jobs",type=int,default=8)
     ap.add_argument("--dir",default="/mnt/models/v19/transfer"); ap.add_argument("--learn-db",default="/mnt/models/v19/k10k.db")
+    ap.add_argument("--start",type=int,default=0)
     a=ap.parse_args(); rules=load_rules(a.learn_db); t=time.time()
     c=sqlite3.connect(a.db); c.execute("PRAGMA journal_mode=WAL")
     c.execute("""CREATE TABLE IF NOT EXISTS knowledge(
@@ -56,7 +59,7 @@ def main():
         source TEXT, created INTEGER, confidence REAL DEFAULT 1.0, tests_total INTEGER DEFAULT 0,
         tests_passed INTEGER DEFAULT 0, retention_checks INTEGER DEFAULT 0, retention_passed INTEGER DEFAULT 0,
         UNIQUE(statement_hash,evidence_hash))""")
-    tasks=make(a.n,a.dir); ok=0; dup=0
+    tasks=make(a.n,a.dir,a.start); ok=0; dup=0
     with mp.Pool(a.jobs) as pool:
         for res in pool.imap_unordered(try_task,[(k,s,i,w,rules) for k,s,i,w in tasks],chunksize=4):
             if not res: continue
@@ -69,6 +72,6 @@ def main():
             except sqlite3.IntegrityError: dup+=1
             if ok%100==0: c.commit()
     c.commit(); n=c.execute("SELECT COUNT(*) FROM knowledge").fetchone()[0]
-    print(json.dumps({"tasks":a.n,"rules":len(rules),"learned_new":ok,"duplicates":dup,"total":n,"seconds":round(time.time()-t,1),"rate_per_sec":round(ok/max(.001,time.time()-t),2)}))
+    print(json.dumps({"tasks":a.n,"start":a.start,"rules":len(rules),"learned_new":ok,"duplicates":dup,"total":n,"seconds":round(time.time()-t,1),"rate_per_sec":round(ok/max(.001,time.time()-t),2)}))
     return 0
 if __name__=="__main__": sys.exit(main())
