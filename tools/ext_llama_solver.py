@@ -16,13 +16,15 @@ def num(s):
  try: return float(m[-1].replace(',','')) if m else None
  except Exception: return None
 def main():
- ap=argparse.ArgumentParser(); ap.add_argument('test'); ap.add_argument('--url',default='http://127.0.0.1:18080'); ap.add_argument('--limit',type=int,default=200); a=ap.parse_args()
- rows=[json.loads(l) for l in open(a.test) if l.strip()][:a.limit]; ok=0;t=time.time()
+ ap=argparse.ArgumentParser(); ap.add_argument('test'); ap.add_argument('--url',default='http://127.0.0.1:18080'); ap.add_argument('--limit',type=int,default=200); ap.add_argument('--save',default=''); a=ap.parse_args()
+ rows=[json.loads(l) for l in open(a.test) if l.strip()][:a.limit]; ok=0;t=time.time(); out=open(a.save,'w') if a.save else None
  for i,d in enumerate(rows,1):
-  try: out=ask(a.url,d['question'])
+  try: outmsg=ask(a.url,d['question'])
   except Exception as e: print('ERR',i,e); continue
-  got=num(out); gold=float(re.search(r'####\s*(-?[\d,]+)',d['answer']).group(1).replace(',',''))
+  got=num(outmsg); gold=float(re.search(r'####\s*(-?[\d,]+)',d['answer']).group(1).replace(',',''))
   good=got is not None and abs(got-gold)<1e-6; ok+=good
+  if out: out.write(json.dumps({'q':d['question'],'response':outmsg,'got':got,'gold':gold,'pass':bool(good)},ensure_ascii=False)+'\n'); out.flush()
   print(f"{i} {'PASS' if good else 'MISS'} got={got} gold={gold} sec={time.time()-t:.1f}",flush=True)
+ if out: out.close()
  print(json.dumps({'n':len(rows),'pass':ok,'rate':ok/len(rows) if rows else 0,'seconds':round(time.time()-t,1)}))
 if __name__=='__main__': main()
