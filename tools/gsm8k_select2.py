@@ -4,11 +4,15 @@ import argparse,json,re,sys,collections
 sys.path.insert(0,'tools')
 import gsm8k_generic as g, gsm8k_case as c, gsm8k_ruleexec as r, gsm8k_case_pos as cp
 import gsm8k_bag as bag
+import gsm8k_manual as manual
 from gsm8k_verifier import score
 def cands(q,rows,rules):
  d=bag.cands(q,rows,rules)
  return {k:v for k,v in d.items() if v is not None}
 def pick(q,rows,rules):
+ try: mv=manual.solve(q)
+ except Exception: mv=None
+ if mv is not None: return mv
  d=cands(q,rows,rules)
  if not d: return None
  # 同值分组；只信任 g/r/c/p 的共识
