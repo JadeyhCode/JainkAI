@@ -4,10 +4,16 @@ import argparse,json,re,sys
 sys.path.insert(0,'tools')
 import gsm8k_generic as g, gsm8k_case as c, gsm8k_ruleexec as r
 import gsm8k_case_pos as cp
+import gsm8k_rolematch as rm
+_RM=None
 from gsm8k_verifier import score
 def cands(q,rows,rules):
+ global _RM
+ if _RM is None: _RM=rm.load('/mnt/models/v19/procedure_train6k.jsonl')
  ns=[float(x.replace(',','')) for x in re.findall(r'\d[\d,]*(?:\.\d+)?',q)]
  d={'g':g.solve(q),'r':r.solve(q,rules),'c':c.solve(q,rows),'p':cp.solve(q,rows)}
+ try: d['role']=rm.solve(q,_RM)
+ except Exception: d['role']=None
  if len(ns)>=2:
   d['sum']=sum(ns); d['sub']=ns[0]-sum(ns[1:]); d['prod']=ns[0]*ns[1]
   d['ratio']=ns[0]/ns[1] if ns[1] else None
