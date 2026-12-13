@@ -34,16 +34,17 @@ def load(p):
  for l in open(p):
   d=json.loads(l); out.append((d['q'],d['steps'],sig(d['q'],d['steps']),nums(d['q'])))
  return out
-def solve(q, rows):
+def solve(q, rows, scored=False):
  qn=nums(q); qs=sig(q,[]); qt=target(q); qu=set(units(q))
  best=None
  for tq,steps,s,tn in rows:
   if len(tn)!=len(qn): continue
   score=2*len(qu&set(s[1])) + (1 if s[0]==qt else 0) + (1 if s[3]==qs[3] else 0)
   if best is None or score>best[0]: best=(score,steps,s,tn)
- if not best or best[0]<=0: return None
+ if not best or best[0]<=0:
+  return (None,0) if scored else None
  score,steps,s,tn=best
- if len(tn)!=len(qn): return None
+ if len(tn)!=len(qn): return (None,0) if scored else None
  mp={id(v):qn[i] for i,v in enumerate(tn)}
  env={}
  for st in steps:
@@ -54,9 +55,9 @@ def solve(q, rows):
     if any(abs(v-x)<1e-9 for x in env.values()): continue
     if v in mp: node.value=mp[v]
   try: val=ev(ast.Expression(e),env)
-  except Exception: return None
+  except Exception: return (None,0) if scored else None
   env[f's{len(env)}']=val
- return val
+ return (val,score) if scored else val
 def main():
  test=sys.argv[1]; rows=load('/mnt/models/v19/procedure_train6k.jsonl'); ok=0;n=0
  for l in open(test):

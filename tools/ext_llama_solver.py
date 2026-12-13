@@ -17,7 +17,11 @@ def num(s):
  except Exception: return None
 def main():
  ap=argparse.ArgumentParser(); ap.add_argument('test'); ap.add_argument('--url',default='http://127.0.0.1:18080'); ap.add_argument('--limit',type=int,default=200); ap.add_argument('--save',default=''); a=ap.parse_args()
- rows=[json.loads(l) for l in open(a.test) if l.strip()][:a.limit]; ok=0;t=time.time(); out=open(a.save,'w') if a.save else None
+ rows=[]
+ for l in open(a.test):
+  try: rows.append(json.loads(l))
+  except Exception: pass
+ rows=rows[:a.limit]; ok=0;t=time.time(); out=open(a.save,'w') if a.save else None
  for i,d in enumerate(rows,1):
   try: outmsg=ask(a.url,d['question'])
   except Exception as e: print('ERR',i,e); continue
