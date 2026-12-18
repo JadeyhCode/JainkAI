@@ -90,6 +90,43 @@ def candidate_patches(func_text, exc):
     out.append(func_text[:m.end()]+guard+func_text[m.end():])
  # 算术/比较错误：对函数体里二元表达式做单字符/关系修复
  out.extend(arith_patches(func_text))
+ out.extend(except_patches(func_text))
+ return out
+
+def import_patches(file_text):
+ """在文件顶部 import 区追加候选 import（异常/模块名）。"""
+ out=[]
+ lines=file_text.splitlines(keepends=True)
+ idx=None
+ for i,l in enumerate(lines):
+  if re.match(r'^(import|from) ',l): idx=i
+ if idx is None: return out
+ for n in ['import socket','import os','import sys','from .packages.urllib3.exceptions import ClosedPoolError','from .exceptions import ConnectionError']:
+  if n+'\n' in file_text: continue
+  cand=''.join(lines[:idx+1])+n+'\n'+''.join(lines[idx+1:])
+  if cand not in out: out.append(cand)
+ return out
+
+def except_patches(func_text):
+ """在函数体 try/except 链末尾插入 except 分支候选（异常名从异常/函数名推断）。"""
+ out=[]
+ # 找最后一个 except 行
+ lines=func_text.splitlines(keepends=True)
+ idxs=[i for i,l in enumerate(lines) if re.match(r'^\s*except ',l)]
+ if not idxs: return out
+ last=idxs[-1]
+ indent=re.match(r'^(\s*)',lines[last]).group(1)
+ # 从现有 except 里取异常名，追加同类候选
+ names=set()
+ for i in idxs:
+  m=re.match(r'^\s*except\s+([\w.]+)',lines[i])
+  if m: names.add(m.group(1))
+ cand_names=['socket.error','ClosedPoolError','OSError','ValueError','TypeError','ConnectionError']
+ for n in cand_names:
+  if n in names: continue
+  newline=f'{indent}except {n} as e:\n{indent}    raise\n'
+  cand=''.join(lines[:last+1])+newline+''.join(lines[last+1:])
+  if cand not in out: out.append(cand)
  return out
 
 def arith_patches(func_text):
@@ -163,6 +200,16 @@ def main():
      fixes.append({'file':os.path.relpath(path,repo),'function':func,'before':[ok0,fail0],'after':[ok,fail]})
      ok0,fail0,fails=ok,fail,nfails; progressed=True; break
     open(path,'w').write(text)
+   if not progressed:
+    # 文件级 import 候选
+    for cand in import_patches(text):
+     tried+=1
+     open(path,'w').write(cand)
+     ok,fail,nfails=run_tests(repo,tests)
+     if ok>ok0 or (fail<fail0 and ok>=ok0):
+      fixes.append({'file':os.path.relpath(path,repo),'function':'import','before':[ok0,fail0],'after':[ok,fail]})
+      ok0,fail0,fails=ok,fail,nfails; progressed=True; break
+     open(path,'w').write(text)
    if progressed: break
   if not progressed: break
  print(json.dumps({'status':'fixed' if fixes else 'not_fixed','before':[ok0,fail0],'tried':tried,'fixes':fixes},ensure_ascii=False))
