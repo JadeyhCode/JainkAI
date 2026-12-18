@@ -10,3 +10,9 @@ def test_mean():
 
 def test_mean_empty():
     assert calc.mean([]) == 0
+
+def test_first_empty():
+    assert calc.first([]) is None
+
+def test_pair():
+    assert calc.average_pair([4, 8]) == 6
