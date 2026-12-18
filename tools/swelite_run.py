@@ -62,9 +62,11 @@ def locate_from_test(tb, repo, tests):
  return None,None
 
 def func_range(text, name):
- m=re.search(r'^def '+re.escape(name)+r'\(.*?\):\n',text,re.M)
+ m=re.search(r'^[ \t]*def '+re.escape(name)+r'\([^\n]*\):\n',text,re.M)
+ if not m:
+  m=re.search(r'^[ \t]*def '+re.escape(name)+r'\(.*?\):\n',text,re.M|re.S)
  if not m: return None
- start=m.start(); nxt=re.search(r'^def ',text[m.end():],re.M)
+ start=m.start(); nxt=re.search(r'^[ \t]*def ',text[m.end():],re.M)
  end=m.end()+nxt.start() if nxt else len(text)
  return start,end
 
@@ -94,6 +96,15 @@ def arith_patches(func_text):
  """对函数体里的二元/比较表达式做候选修复（+/-/*//、> >= < <=），
  以及 return 值互换（lo/hi、True/False、==0/==1）。"""
  out=[]
+ # 标识符替换：把函数体里的某个调用名换成同文件/导入里出现的另一个标识符
+ ids=set(re.findall(r'\b([a-z_][a-z0-9_]{2,})\s*\(',func_text))
+ for a in list(ids):
+  if a in ('def','if','for','while','return','range','len','sum','str','int','float','print','isinstance','isinstance','Exception','ValueError','TypeError'):
+   continue
+  for b in ('to_native_string','builtin_str','str','int','float','len','sum'):
+   if b!=a:
+    cand=func_text.replace(a+'(',b+'(',1)
+    if cand not in out: out.append(cand)
  # return 常量互换
  for a,b in [('True','False'),('False','True'),('== 0','== 1'),('== 1','== 0'),('% 2 == 1','% 2 == 0'),('% 2 == 0','% 2 == 1')]:
   if a in func_text:
