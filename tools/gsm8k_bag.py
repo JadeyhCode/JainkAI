@@ -23,7 +23,6 @@ def cands(q,rows,rules):
  try:
   if _ILP is None: _ILP=ilp.learn()
   # 用 ILP 规则按数字顺序执行一个候选
-  import re
   ns=[float(x.replace(',','')) for x in re.findall(r'\d[\d,]*(?:\.\d+)?',q)]
   if len(ns)>=2:
    acc=ns[0]

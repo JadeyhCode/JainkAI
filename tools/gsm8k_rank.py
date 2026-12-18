@@ -8,8 +8,9 @@ KEYS=['how many','how much','total','together','left','remain','each',' per ','m
 def fvec(q,vals,method,value):
  ns=[float(x.replace(',','')) for x in re.findall(r'\d[\d,]*(?:\.\d+)?',q)]
  x=float(value)
- f=[1.0]+[1.0 if m==method else 0.0 for m in ['g','r','sum','sub','prod','ratio','max','min','sp','mul','pair','diff']]
+ f=[1.0]+[1.0 if m==method else 0.0 for m in ['g','r','c','p','role','sem','ilp','sum','sub','prod','ratio','max','min','sp','mul','pair','diff']]
  f += [1.0 if k in q.lower() else 0.0 for k in KEYS]
+ f += [1.0 if u in q.lower() else 0.0 for u in ['dollars','$','percent','%','hours','days','miles','apples','eggs'] ]
  f += [min(len(ns),6)/6.0, abs(x-round(x))<1e-9, x>=0, score(q,x),
        (x/max(ns) if ns and max(ns) else 0), any(abs(x-n)<1e-9 for n in ns)]
  # 一致性
