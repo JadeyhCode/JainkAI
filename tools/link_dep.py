@@ -36,7 +36,10 @@ def parse_links(text,timeout=15):
   elif ln.startswith('Bye'): break
  return links
 def strip_pos(w):
+ w=re.sub(r'\[!\]','',w)
  w=re.sub(r'[{}!]','',w)
+ # 词性后缀：如 costs.v / glass.n-u；数字小数如 1.2 保留
+ if re.fullmatch(r'\d[\d,]*(?:\.\d+)?',w): return w
  return re.split(r'[.\\]',w)[0]
 if __name__=='__main__':
  ls=parse_links('One glass costs $5, but every second glass costs only 60% of the price.')
