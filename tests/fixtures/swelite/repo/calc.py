@@ -16,3 +16,14 @@ def first(xs):
 
 def average_pair(xs):
     return (xs[0] + xs[1]) / 2
+
+
+def sum_to(n):
+    total = 0
+    for i in range(1, n + 1):
+        total = total + i
+    return total
+
+
+def is_positive(x):
+    return x >= 0

@@ -16,3 +16,9 @@ def test_first_empty():
 
 def test_pair():
     assert calc.average_pair([4, 8]) == 6
+
+def test_sum_to():
+    assert calc.sum_to(5) == 15
+
+def test_is_positive_zero():
+    assert calc.is_positive(0) is False

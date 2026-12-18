@@ -31,6 +31,25 @@ def locate_failure(tb, repo):
    return path,func
  return None,None
 
+def locate_from_test(tb, repo, tests):
+ """断言失败时 traceback 可能只有测试帧；用测试名/断言行推断被测函数。"""
+ frames=re.findall(r'File "([^"]+)", line (\d+), in (\w+)', tb)
+ if not frames: return None,None
+ # 取最后一个 in test_* 的帧
+ tf=[f for f in frames if f[2].startswith('test_')]
+ if not tf: return None,None
+ testfile=os.path.normpath(tf[-1][0]); line=int(tf[-1][1]); testname=tf[-1][2]
+ # 测试名 test_xxx -> 函数 xxx 的前缀匹配
+ cand=testname[len('test_'):] if testname.startswith('test_') else testname
+ repo_files=[f for f in os.listdir(repo) if f.endswith('.py')]
+ for rf in repo_files:
+  text=open(os.path.join(repo,rf)).read()
+  for fm in re.finditer(r'^def (\w+)\(',text,re.M):
+   fn=fm.group(1)
+   if fn in cand or cand.startswith(fn):
+    return os.path.join(repo,rf), fn
+ return None,None
+
 def func_range(text, name):
  m=re.search(r'^def '+re.escape(name)+r'\(.*?\):\n',text,re.M)
  if not m: return None
@@ -56,6 +75,31 @@ def candidate_patches(func_text, exc):
    if args:
     guard=f'    if not {args[0]}:\n        return None\n'
     out.append(func_text[:m.end()]+guard+func_text[m.end():])
+ # 算术/比较错误：对函数体里二元表达式做单字符/关系修复
+ out.extend(arith_patches(func_text))
+ return out
+
+def arith_patches(func_text):
+ """对函数体里的二元/比较表达式做候选修复（+/-/*//、> >= < <=）。"""
+ out=[]
+ lines=func_text.splitlines(keepends=True)
+ for idx,line in enumerate(lines):
+  # 比较符修复
+  for pat,reps in [(r'>=',['>']),(r'<=',['<']),(r'==',['!=','=']),(r'!=',['==']),(r'>',['>=']),('<',['<='])]:
+   pos=line.find(pat)
+   if pos<0: continue
+   for r in reps:
+    newline=line[:pos]+r+line[pos+len(pat):]
+    cand=''.join(lines[:idx])+newline+''.join(lines[idx+1:])
+    if cand!=func_text and cand not in out: out.append(cand)
+  # 算术符修复
+  for op,reps in [('+','-*'),('-','+*'),('*','+-'),('/','*')]:
+   pos=line.find(op)
+   if pos<0: continue
+   for r in reps:
+    newline=line[:pos]+r+line[pos+1:]
+    cand=''.join(lines[:idx])+newline+''.join(lines[idx+1:])
+    if cand!=func_text and cand not in out: out.append(cand)
  return out
 
 def main():
@@ -70,6 +114,8 @@ def main():
   progressed=False
   for tb in fails[:1]:
    path,func=locate_failure(tb,repo)
+   if not path or not func:
+    path,func=locate_from_test(tb,repo,tests)
    if not path or not func: continue
    text=open(path).read(); rng=func_range(text,func)
    if not rng: continue
