@@ -7,7 +7,18 @@ def run_tests(repo,tests):
  """纯 python 断言测试；不依赖 pytest。返回 (ok, fail, failures[traceback text])。"""
  for m in list(sys.modules):
   if m in ('calc','utils','strings'): del sys.modules[m]
- if repo not in sys.path: sys.path.insert(0,repo)
+ # 清理可能残留的 repo 模块
+ for m,mod in list(sys.modules.items()):
+  f=getattr(mod,'__file__',None) or ''
+  if f and os.path.normpath(repo) in os.path.normpath(f): del sys.modules[m]
+ # 清 __pycache__，避免同秒 mtime 复用旧 pyc
+ for root,dirs,files in os.walk(repo):
+  for d in list(dirs):
+   if d=='__pycache__':
+    shutil.rmtree(os.path.join(root,d),ignore_errors=True); dirs.remove(d)
+ # 清掉旧的 repo 路径，避免旧目录优先
+ sys.path[:] = [p for p in sys.path if os.path.normpath(p) != os.path.normpath(repo) and not os.path.normpath(p).startswith(os.path.normpath(repo))]
+ sys.path.insert(0,repo)
  ok=0; fails=[]
  for f in sorted(os.listdir(tests)):
   if not f.endswith('.py'): continue
@@ -80,8 +91,21 @@ def candidate_patches(func_text, exc):
  return out
 
 def arith_patches(func_text):
- """对函数体里的二元/比较表达式做候选修复（+/-/*//、> >= < <=）。"""
+ """对函数体里的二元/比较表达式做候选修复（+/-/*//、> >= < <=），
+ 以及 return 值互换（lo/hi、True/False、==0/==1）。"""
  out=[]
+ # return 常量互换
+ for a,b in [('True','False'),('False','True'),('== 0','== 1'),('== 1','== 0'),('% 2 == 1','% 2 == 0'),('% 2 == 0','% 2 == 1')]:
+  if a in func_text:
+   cand=func_text.replace(a,b)
+   if cand not in out: out.append(cand)
+ # return 变量互换（函数体里两个不同变量）
+ rets=re.findall(r'return (\w+)\s*$',func_text,re.M)
+ if len(rets)>=2 and len(set(rets))>=2:
+  a,b=rets[0],rets[1]
+  if a!=b:
+   cand=func_text.replace(f'return {a}',f'return __SWAP__').replace(f'return {b}',f'return {a}').replace('return __SWAP__',f'return {b}')
+   if cand not in out: out.append(cand)
  lines=func_text.splitlines(keepends=True)
  for idx,line in enumerate(lines):
   # 比较符修复
