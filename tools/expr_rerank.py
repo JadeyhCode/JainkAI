@@ -10,7 +10,8 @@ def feats(q,v,e,n):
  ops=e.count('+'),e.count('-'),e.count('*'),e.count('/')
  return [1.0, v, abs(v), v/max(1,max(ns)) if ns else 0, len(e), len(ns), *ops,
          *[1.0 if k in q.lower() else 0.0 for k in KEYS],
-         int(abs(v-round(v))<1e-9), int(v>=0), int(any(abs(v-x)<1e-9 for x in ns))]
+         int(abs(v-round(v))<1e-9), int(v>=0), int(any(abs(v-x)<1e-9 for x in ns)),
+         int('/' in e), int('*' in e), int('-' in e), len(ns)]
 def rows(q,gold,max_n=4):
  ns=dp.numbers(q); allv=dp.enum(ns,max_n)
  if not allv: return [],[]
