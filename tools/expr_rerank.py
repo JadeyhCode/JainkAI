@@ -33,7 +33,7 @@ def main():
  for q,g in t:
   x,y=rows(q,g,a.max_n); X+=x; Y+=y
  X=np.array(X);Y=np.array(Y); print('train rows',len(X),'pos',Y.sum(),file=sys.stderr)
- clf=HistGradientBoostingClassifier(max_iter=150,learning_rate=0.08,max_depth=6,random_state=1); clf.fit(X,Y)
+ clf=HistGradientBoostingClassifier(max_iter=int(__import__('os').environ.get('ITER','150')),learning_rate=float(__import__('os').environ.get('LR','0.08')),max_depth=int(__import__('os').environ.get('DEPTH','6')),random_state=1); clf.fit(X,Y)
  if a.save_model:
   import pickle; pickle.dump(clf,open(a.save_model,'wb'))
  ok=0;n=0;oracle=0
