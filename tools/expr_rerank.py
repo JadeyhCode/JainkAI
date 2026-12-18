@@ -28,12 +28,14 @@ def load(p):
   if m: out.append((d['question'],float(m.group(1).replace(',',''))))
  return out
 def main():
- ap=__import__('argparse').ArgumentParser(); ap.add_argument('test'); ap.add_argument('--train',default='/mnt/models/v19/train_full.jsonl'); ap.add_argument('--max-n',type=int,default=4); a=ap.parse_args()
- X=[];Y=[]; t=load(a.train)[:2000]
+ ap=__import__('argparse').ArgumentParser(); ap.add_argument('test'); ap.add_argument('--train',default='/mnt/models/v19/train_full.jsonl'); ap.add_argument('--max-n',type=int,default=4); ap.add_argument('--save-model',default=''); a=ap.parse_args()
+ X=[];Y=[]; t=load(a.train)
  for q,g in t:
   x,y=rows(q,g,a.max_n); X+=x; Y+=y
  X=np.array(X);Y=np.array(Y); print('train rows',len(X),'pos',Y.sum(),file=sys.stderr)
  clf=HistGradientBoostingClassifier(max_iter=150,learning_rate=0.08,max_depth=6,random_state=1); clf.fit(X,Y)
+ if a.save_model:
+  import pickle; pickle.dump(clf,open(a.save_model,'wb'))
  ok=0;n=0;oracle=0
  for q,g in load(a.test):
   ns=dp.numbers(q); allv=dp.enum(ns,a.max_n)
