@@ -12,7 +12,7 @@ class Dummy:
         self.method = request.method
         raise RuntimeError('stop')
 
-def test_method_bytes():
+def test_request_bytes_method():
     s = Session(); s.adapters.clear(); s.mount('http://', Dummy())
     try: s.request(b'GET', 'http://x')
     except RuntimeError: pass

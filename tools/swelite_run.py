@@ -11,6 +11,10 @@ def run_tests(repo,tests):
  for m,mod in list(sys.modules.items()):
   f=getattr(mod,'__file__',None) or ''
   if f and os.path.normpath(repo) in os.path.normpath(f): del sys.modules[m]
+ # 清理同名包（如上一轮 clone 的 requests），避免跨案例复用
+ tops={d for d in os.listdir(repo) if os.path.isdir(os.path.join(repo,d)) and os.path.exists(os.path.join(repo,d,'__init__.py'))}
+ for m in list(sys.modules):
+  if m.split('.')[0] in tops: del sys.modules[m]
  # 清 __pycache__，避免同秒 mtime 复用旧 pyc
  for root,dirs,files in os.walk(repo):
   for d in list(dirs):
@@ -52,13 +56,44 @@ def locate_from_test(tb, repo, tests):
  testfile=os.path.normpath(tf[-1][0]); line=int(tf[-1][1]); testname=tf[-1][2]
  # 测试名 test_xxx -> 函数 xxx 的前缀匹配
  cand=testname[len('test_'):] if testname.startswith('test_') else testname
- repo_files=[f for f in os.listdir(repo) if f.endswith('.py')]
- for rf in repo_files:
-  text=open(os.path.join(repo,rf)).read()
-  for fm in re.finditer(r'^def (\w+)\(',text,re.M):
+ # 从失败的测试函数体里收集被调用/引用的名字（如 s.request(...) -> request）
+ names=[]
+ base=os.path.basename(testfile)
+ for tf2 in os.listdir(tests):
+  if not tf2.endswith('.py'): continue
+  tt=open(os.path.join(tests,tf2)).read()
+  m=re.search(r'^def '+re.escape(testname)+r'\(.*?\):\n(.*?)(?=^def |\Z)',tt,re.M|re.S)
+  if m:
+   body=m.group(1)
+   for cm in re.finditer(r'\.(\w+)\(',body): names.append(cm.group(1))
+   for cm in re.finditer(r'\b(\w+)\(',body): names.append(cm.group(1))
+ repo_files=[]
+ for root,dirs,files in os.walk(repo):
+  dirs[:]=[d for d in dirs if d not in ('.git','__pycache__')]
+  for f in files:
+   if f.endswith('.py'): repo_files.append(os.path.join(root,f))
+ # 测试 import 的模块 -> 优先对应仓库文件（如 requests.sessions -> requests/sessions.py）
+ pref=[]
+ for tf2 in os.listdir(tests):
+  if not tf2.endswith('.py'): continue
+  tt=open(os.path.join(tests,tf2)).read()
+  for im in re.finditer(r'^\s*(?:from|import)\s+([\w.]+)',tt,re.M):
+   mod=im.group(1)
+   rel=os.path.join(*mod.split('.'))+'.py'
+   for rf in repo_files:
+    if rf.endswith(os.sep+rel) or rf==os.path.join(repo,rel): pref.append(rf)
+ ordered=list(dict.fromkeys(pref))+sorted(repo_files,key=lambda p: ('packages' in p, p))
+ for rf in ordered:
+  text=open(rf).read()
+  for fm in re.finditer(r'^[ \t]*def (\w+)\(',text,re.M):
+   fn=fm.group(1)
+   if fn in names: return rf, fn
+ for rf in ordered:
+  text=open(rf).read()
+  for fm in re.finditer(r'^[ \t]*def (\w+)\(',text,re.M):
    fn=fm.group(1)
    if fn in cand or cand.startswith(fn):
-    return os.path.join(repo,rf), fn
+    return rf, fn
  return None,None
 
 def func_range(text, name):
@@ -91,6 +126,7 @@ def candidate_patches(func_text, exc):
  # 算术/比较错误：对函数体里二元表达式做单字符/关系修复
  out.extend(arith_patches(func_text))
  out.extend(except_patches(func_text))
+ out.extend(branch_patches(func_text))
  return out
 
 def import_patches(file_text):
@@ -127,6 +163,20 @@ def except_patches(func_text):
   newline=f'{indent}except {n} as e:\n{indent}    raise\n'
   cand=''.join(lines[:last+1])+newline+''.join(lines[last+1:])
   if cand not in out: out.append(cand)
+ return out
+
+def branch_patches(func_text):
+ """条件分支候选：把 append(x) 改成 isinstance 展开（list/tuple/set -> extend）。"""
+ out=[]
+ m=re.search(r'^([ \t]*)([\w.\[\]\'"]+)\.append\((\w+)\)[ \t]*$',func_text,re.M)
+ if m:
+  indent,obj,arg=m.group(1),m.group(2),m.group(3)
+  repl=(f'{indent}if isinstance({arg}, (list, tuple, set)):\n'
+        f'{indent}    {obj}.extend({arg})\n'
+        f'{indent}else:\n'
+        f'{indent}    {obj}.append({arg})')
+  cand=func_text[:m.start()]+repl+func_text[m.end():]
+  if cand!=func_text: out.append(cand)
  return out
 
 def arith_patches(func_text):
@@ -180,6 +230,7 @@ def main():
  tmp=tempfile.mkdtemp(prefix='swelite-'); shutil.copytree(a.repo,os.path.join(tmp,'repo')); shutil.copytree(a.tests,os.path.join(tmp,'tests'))
  repo=os.path.join(tmp,'repo'); tests=os.path.join(tmp,'tests')
  ok0,fail0,fails=run_tests(repo,tests)
+ init=[ok0,fail0]
  tried=0; fixes=[]
  for _round in range(8):
   if not fails: break
@@ -212,6 +263,6 @@ def main():
      open(path,'w').write(text)
    if progressed: break
   if not progressed: break
- print(json.dumps({'status':'fixed' if fixes else 'not_fixed','before':[ok0,fail0],'tried':tried,'fixes':fixes},ensure_ascii=False))
+ print(json.dumps({'status':'fixed' if fixes else 'not_fixed','before':init,'after':[ok0,fail0],'tried':tried,'fixes':fixes},ensure_ascii=False))
  shutil.rmtree(tmp,ignore_errors=True)
 if __name__=='__main__': main()
