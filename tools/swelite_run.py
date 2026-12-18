@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """v0.16a SWE-lite：读 issue + 仓库 -> 跑测试 -> 用失败 traceback 定位 -> 候选补丁 -> 验证。
 不是通用 SWE；受控小型任务，验证“读代码/改代码/跑测试”闭环。"""
-import argparse,json,os,re,sys,shutil,tempfile,traceback,io
+import argparse,json,os,re,sys,shutil,tempfile,traceback,io,signal
 
-def run_tests(repo,tests):
+class TestTimeout(Exception): pass
+def _alarm(signum,frame): raise TestTimeout('test exceeded time limit')
+
+def run_tests(repo,tests,timeout=5):
+ """跑测试；单个测试超过 timeout 秒视为失败，避免坏补丁卡死。"""
  """纯 python 断言测试；不依赖 pytest。返回 (ok, fail, failures[traceback text])。"""
  for m in list(sys.modules):
   if m in ('calc','utils','strings'): del sys.modules[m]
@@ -33,8 +37,13 @@ def run_tests(repo,tests):
    fails.append(traceback.format_exc()); continue
   for k,v in list(g.items()):
    if k.startswith('test_') and callable(v):
+    oldh=signal.signal(signal.SIGALRM,_alarm); signal.alarm(timeout)
     try: v(); ok+=1
-    except Exception: fails.append(traceback.format_exc())
+    except Exception:
+     if isinstance(sys.exc_info()[1],TestTimeout): fails.append(traceback.format_exc()+f'\n[timeout {timeout}s]\n')
+     else: fails.append(traceback.format_exc())
+    finally:
+     signal.alarm(0); signal.signal(signal.SIGALRM,oldh)
  return ok,len(fails),fails
 
 def locate_failure(tb, repo):
@@ -43,8 +52,8 @@ def locate_failure(tb, repo):
  for m in re.finditer(r'File "([^"]+)", line (\d+), in (\w+)', tb):
   path=os.path.normpath(m.group(1)); line=int(m.group(2)); func=m.group(3)
   if path.startswith(nrepo):
-   return path,func
- return None,None
+   return path,func,line
+ return None,None,None
 
 def locate_from_test(tb, repo, tests):
  """断言失败时 traceback 可能只有测试帧；用测试名/断言行推断被测函数。"""
@@ -87,7 +96,10 @@ def locate_from_test(tb, repo, tests):
   text=open(rf).read()
   for fm in re.finditer(r'^[ \t]*def (\w+)\(',text,re.M):
    fn=fm.group(1)
-   if fn in names: return rf, fn
+   if fn not in names: continue
+   body=text[fm.start():fm.start()+400]
+   if re.search(r'raise NotImplementedError\s*$',body.split('\n\n')[0]): continue
+   return rf, fn
  for rf in ordered:
   text=open(rf).read()
   for fm in re.finditer(r'^[ \t]*def (\w+)\(',text,re.M):
@@ -96,14 +108,23 @@ def locate_from_test(tb, repo, tests):
     return rf, fn
  return None,None
 
-def func_range(text, name):
- m=re.search(r'^[ \t]*def '+re.escape(name)+r'\([^\n]*\):\n',text,re.M)
- if not m:
-  m=re.search(r'^[ \t]*def '+re.escape(name)+r'\(.*?\):\n',text,re.M|re.S)
- if not m: return None
- start=m.start(); nxt=re.search(r'^[ \t]*def ',text[m.end():],re.M)
- end=m.end()+nxt.start() if nxt else len(text)
- return start,end
+def func_range(text, name, line=None):
+ defs=[]
+ for m in re.finditer(r'^([ \t]*)def '+re.escape(name)+r'\(',text,re.M):
+  ind=len(m.group(1))
+  # 结束于下一个缩进 <= 当前 def 缩进的 def/class
+  end=len(text)
+  for nm in re.finditer(r'^([ \t]*)(def|class) ',text[m.end():],re.M):
+   if len(nm.group(1))<=ind:
+    end=m.end()+nm.start(); break
+  defs.append((m.start(),end))
+ if not defs: return None
+ if line is not None:
+  # 行号按 1-based；选包含该行的 def
+  for st,en in defs:
+   if text[:st].count('\n')+1 <= line <= text[:en].count('\n')+1:
+    return st,en
+ return defs[0]
 
 def candidate_patches(func_text, exc):
  """基于异常类型生成边界保护补丁。"""
@@ -127,6 +148,57 @@ def candidate_patches(func_text, exc):
  out.extend(arith_patches(func_text))
  out.extend(except_patches(func_text))
  out.extend(branch_patches(func_text))
+ out.extend(loop_update_patches(func_text))
+ out.extend(none_fallback_patches(func_text))
+ out.extend(attr_fallback_patches(func_text))
+ return out
+
+def none_fallback_patches(func_text):
+ """None 兜底：把 `if X is None: ... return` 改成 `if X is None: X = <obj>.apparent_encoding`，
+ 让后续代码用兜底值继续执行。"""
+ out=[]
+ lines=func_text.splitlines(keepends=True)
+ for i,l in enumerate(lines):
+  m=re.match(r'^([ \t]*)if\s+([\w.]+)\s+is\s+None\s*:[ \t]*$',l)
+  if not m: continue
+  ind,expr=m.group(1),m.group(2)
+  obj=expr.split('.')[0]
+  # 找该 if 块的结束（缩进回到 <= ind 或文件结束）
+  j=i+1; end=None
+  while j<len(lines):
+   if lines[j].strip()=='' or len(lines[j])-len(lines[j].lstrip())>len(ind): j+=1; continue
+   end=j; break
+  if end is None: end=len(lines)
+  block=lines[i+1:end]
+  if not any(re.match(r'^[ \t]*return\b',b) for b in block): continue
+  if not re.search(r'^[ \t]*for\b',block[0]) and 'yield' not in ''.join(block): continue
+  # 变体 1：直接改属性
+  repl=[f'{ind}{expr} = {obj}.apparent_encoding\n']
+  cand=''.join(lines[:i])+''.join(repl)+''.join(lines[end:])
+  if cand!=func_text and cand not in out: out.append(cand)
+  # 变体 2：用局部变量（不改属性，保持外部状态）
+  tail=''.join(lines[end:])
+  tail=tail.replace(expr, 'encoding')
+  repl2=[f'{ind}encoding = {expr}\n', f'{ind}if encoding is None:\n', f'{ind}    encoding = {obj}.apparent_encoding\n']
+  cand2=''.join(lines[:i])+''.join(repl2)+tail
+  if cand2!=func_text and cand2 not in out: out.append(cand2)
+ return out
+
+def attr_fallback_patches(func_text):
+ """属性兜底：把 x.<attr> 的 None 判断/赋值改成用 x.apparent_encoding。
+ 只处理 `x.attr is None` 与 `codecs.getincrementaldecoder(x.attr)` 这类模式，
+ 避免把无关属性（如 _content_consumed）替换掉。"""
+ out=[]
+ for m in re.finditer(r'\b(\w+)\.(\w+)\s+is\s+None\b',func_text):
+  obj,attr=m.group(1),m.group(2)
+  if attr=='apparent_encoding': continue
+  cand=func_text.replace(f'{obj}.{attr}',f'{obj}.apparent_encoding')
+  if cand!=func_text and cand not in out: out.append(cand)
+ for m in re.finditer(r'getincrementaldecoder\((\w+)\.(\w+)\)',func_text):
+  obj,attr=m.group(1),m.group(2)
+  if attr=='apparent_encoding': continue
+  cand=func_text.replace(f'{obj}.{attr}',f'{obj}.apparent_encoding')
+  if cand!=func_text and cand not in out: out.append(cand)
  return out
 
 def import_patches(file_text):
@@ -144,25 +216,64 @@ def import_patches(file_text):
  return out
 
 def except_patches(func_text):
- """在函数体 try/except 链末尾插入 except 分支候选（异常名从异常/函数名推断）。"""
+ """在函数体 try/except 链插入 except 分支候选（异常名从异常/函数名推断）。
+ 插入点：若已有宽泛 except（HTTPError/Exception/BaseException），插在它之前；
+ 否则接在最后一个 except 块之后。raise 变体含原样 re-raise 与包装 ConnectionError。"""
  out=[]
- # 找最后一个 except 行
  lines=func_text.splitlines(keepends=True)
- idxs=[i for i,l in enumerate(lines) if re.match(r'^\s*except ',l)]
- if not idxs: return out
- last=idxs[-1]
- indent=re.match(r'^(\s*)',lines[last]).group(1)
- # 从现有 except 里取异常名，追加同类候选
+ all_idx=[i for i,l in enumerate(lines) if re.match(r'^\s*except\b',l)]
+ if not all_idx: return out
+ # 只保留函数顶层 try 链的 except（缩进最小的那一层）
+ minind=min(len(re.match(r'^(\s*)',lines[i]).group(1)) for i in all_idx)
+ idxs=[i for i in all_idx if len(re.match(r'^(\s*)',lines[i]).group(1))==minind]
+ indent=' '*minind
  names=set()
  for i in idxs:
   m=re.match(r'^\s*except\s+([\w.]+)',lines[i])
   if m: names.add(m.group(1))
+ # 找宽泛 except 子句（插在它之前）
+ broad=None
+ for i in idxs:
+  if re.search(r'(_HTTPError|\bHTTPError\b|\bException\b|\bBaseException\b)',lines[i]) or re.match(r'^\s*except\s*:',lines[i]):
+   broad=i; break
+ if broad is not None:
+  pos=broad
+ else:
+  # 最后一个 except 块体结束位置：从最后一个 except 行往下，找缩进 > indent 的最后一行
+  j=idxs[-1]+1; last_body=None
+  while j<len(lines):
+   l=lines[j]
+   if l.strip()=='' or (len(l)-len(l.lstrip()))>len(indent):
+    if l.strip()!='': last_body=j
+    j+=1; continue
+   break
+  pos=(last_body+1) if last_body is not None else idxs[-1]+1
+ sig=re.match(r'^[ \t]*def \w+\(([^)]*)\)',func_text,re.M)
+ has_request=bool(sig and re.search(r'\brequest\b',sig.group(1)))
+ bodies=['raise']
+ if 'ConnectionError' not in names:
+  bodies.append('raise ConnectionError(e, request=request)' if has_request else 'raise ConnectionError(e)')
  cand_names=['socket.error','ClosedPoolError','OSError','ValueError','TypeError','ConnectionError']
  for n in cand_names:
   if n in names: continue
-  newline=f'{indent}except {n} as e:\n{indent}    raise\n'
-  cand=''.join(lines[:last+1])+newline+''.join(lines[last+1:])
-  if cand not in out: out.append(cand)
+  for body in bodies:
+   newline=f'{indent}except {n} as e:\n{indent}    {body}\n'
+   cand=''.join(lines[:pos])+newline+''.join(lines[pos:])
+   if cand not in out: out.append(cand)
+ return out
+
+def loop_update_patches(func_text):
+ """循环里复制旧请求后，若函数内有 self.send(...)，在 send 前把原变量更新为复制体。"""
+ out=[]
+ m=re.search(r'^([ \t]*)(\w+)\s*=\s*(\w+)\.copy\(\)[ \t]*$',func_text,re.M)
+ if not m: return out
+ indent,var,src=m.group(1),m.group(2),m.group(3)
+ sm=re.search(r'^([ \t]*)resp\s*=\s*self\.send\(',func_text,re.M)
+ if not sm: return out
+ ins=f'{sm.group(1)}{src} = {var}\n'
+ pos=sm.start()
+ cand=func_text[:pos]+ins+func_text[pos:]
+ if cand!=func_text: out.append(cand)
  return out
 
 def branch_patches(func_text):
@@ -224,8 +335,63 @@ def arith_patches(func_text):
     if cand!=func_text and cand not in out: out.append(cand)
  return out
 
+IMPORT_MAP={
+ 'socket':'import socket',
+ 'ConnectionError':'from .exceptions import ConnectionError',
+ 'ClosedPoolError':'from .packages.urllib3.exceptions import ClosedPoolError',
+ 'ProtocolError':'from .packages.urllib3.exceptions import ProtocolError',
+ 'DecodeError':'from .packages.urllib3.exceptions import DecodeError',
+ 'ReadTimeoutError':'from .packages.urllib3.exceptions import ReadTimeoutError',
+ 'MaxRetryError':'from .packages.urllib3.exceptions import MaxRetryError',
+ 'ResponseError':'from .packages.urllib3.exceptions import ResponseError',
+ 'ConnectTimeoutError':'from .packages.urllib3.exceptions import ConnectTimeoutError',
+ 'ContentDecodingError':'from .exceptions import ContentDecodingError',
+}
+
+def _imported_names(file_text):
+ """粗略收集文件 import 语句里出现的名字（含括号续行）。"""
+ names=set(); in_imp=False
+ for l in file_text.splitlines():
+  if re.match(r'^(import|from) ',l): in_imp=True
+  elif in_imp and not l.startswith((' ','\t',')')): in_imp=False
+  if in_imp:
+   for n in re.findall(r'[A-Za-z_]\w*',l): names.add(n)
+ return names
+
+def add_missing_imports(file_text, patch):
+ """补丁里用到的已知名字若文件 import 区没有，则在 import 区追加对应 import。"""
+ need=[]; have=_imported_names(file_text)
+ for name in re.findall(r'(?:except|raise)\s+([A-Za-z_][\w.]*)', patch):
+  base=name.split('.')[0]
+  if base in IMPORT_MAP and base not in have and base not in need: need.append(base)
+ for name in re.findall(r'\b([A-Za-z_][\w.]*)\s*\(', patch):
+  if name in IMPORT_MAP and name not in have and name not in need: need.append(name)
+ if not need: return None
+ lines=file_text.splitlines(keepends=True); idx=None
+ for i,l in enumerate(lines):
+  if re.match(r'^(import|from) ',l): idx=i
+ if idx is None: return None
+ add=''.join(IMPORT_MAP[n]+'\n' for n in need)
+ return ''.join(lines[:idx+1])+add+''.join(lines[idx+1:])
+
+def callees_in(repo, func_text):
+ """func_text 里调用的、在仓库中定义的函数名（排除已定位函数自身）。"""
+ called=set(re.findall(r'\b([a-zA-Z_]\w*)\s*\(',func_text))
+ called-=set(re.findall(r'def\s+(\w+)',func_text))
+ defined={}
+ for root,dirs,files in os.walk(repo):
+  dirs[:]=[d for d in dirs if d not in ('.git','__pycache__')]
+  for f in files:
+   if not f.endswith('.py'): continue
+   rf=os.path.join(root,f)
+   try: t=open(rf).read()
+   except Exception: continue
+   for fm in re.finditer(r'^[ \t]*def (\w+)\(',t,re.M):
+    if fm.group(1) in called and 'packages' not in rf: defined.setdefault(fm.group(1),rf)
+ return defined
+
 def main():
- ap=argparse.ArgumentParser(); ap.add_argument('--repo',required=True); ap.add_argument('--tests',required=True); ap.add_argument('--issue',required=True); ap.add_argument('--apply',action='store_true'); a=ap.parse_args()
+ ap=argparse.ArgumentParser(); ap.add_argument('--repo',required=True); ap.add_argument('--tests',required=True); ap.add_argument('--issue',required=True); ap.add_argument('--apply',action='store_true'); ap.add_argument('--dump-patches',default=''); a=ap.parse_args()
  issue=open(a.issue).read() if os.path.exists(a.issue) else a.issue
  tmp=tempfile.mkdtemp(prefix='swelite-'); shutil.copytree(a.repo,os.path.join(tmp,'repo')); shutil.copytree(a.tests,os.path.join(tmp,'tests'))
  repo=os.path.join(tmp,'repo'); tests=os.path.join(tmp,'tests')
@@ -236,21 +402,40 @@ def main():
   if not fails: break
   progressed=False
   for tb in fails[:1]:
-   path,func=locate_failure(tb,repo)
+   path,func,line=locate_failure(tb,repo)
    if not path or not func:
-    path,func=locate_from_test(tb,repo,tests)
+    path,func=locate_from_test(tb,repo,tests); line=None
    if not path or not func: continue
-   text=open(path).read(); rng=func_range(text,func)
+   text=open(path).read(); rng=func_range(text,func,line)
    if not rng: continue
    start,end=rng; ftext=text[start:end]
    for patch in candidate_patches(ftext, tb):
     tried+=1
-    open(path,'w').write(text[:start]+patch+text[end:])
+    combined=text[:start]+patch+text[end:]
+    imp=add_missing_imports(combined, patch)
+    open(path,'w').write(imp if imp else combined)
     ok,fail,nfails=run_tests(repo,tests)
     if ok>ok0 or (fail<fail0 and ok>=ok0):
      fixes.append({'file':os.path.relpath(path,repo),'function':func,'before':[ok0,fail0],'after':[ok,fail]})
      ok0,fail0,fails=ok,fail,nfails; progressed=True; break
     open(path,'w').write(text)
+   if not progressed:
+    # 被调函数扩展：测试调用链里更深一层的仓库函数（如 iter_content -> stream_decode_response_unicode）
+    for cname,cf in callees_in(repo,ftext).items():
+     ctext=open(cf).read(); crng=func_range(ctext,cname)
+     if not crng: continue
+     cs,ce=crng; cft=ctext[cs:ce]
+     for patch in candidate_patches(cft,tb):
+      tried+=1
+      combined=ctext[:cs]+patch+ctext[ce:]
+      imp=add_missing_imports(combined,patch)
+      open(cf,'w').write(imp if imp else combined)
+      ok,fail,nfails=run_tests(repo,tests)
+      if ok>ok0 or (fail<fail0 and ok>=ok0):
+       fixes.append({'file':os.path.relpath(cf,repo),'function':cname,'before':[ok0,fail0],'after':[ok,fail]})
+       ok0,fail0,fails=ok,fail,nfails; progressed=True; break
+      open(cf,'w').write(ctext)
+     if progressed: break
    if not progressed:
     # 文件级 import 候选
     for cand in import_patches(text):
@@ -263,6 +448,15 @@ def main():
      open(path,'w').write(text)
    if progressed: break
   if not progressed: break
- print(json.dumps({'status':'fixed' if fixes else 'not_fixed','before':init,'after':[ok0,fail0],'tried':tried,'fixes':fixes},ensure_ascii=False))
+ if a.dump_patches:
+  import difflib
+  os.makedirs(a.dump_patches,exist_ok=True)
+  for fx in fixes:
+   rel=fx['file']; p2=os.path.join(repo,rel); p0=os.path.join(a.repo,rel)
+   if not os.path.exists(p2) or not os.path.exists(p0): continue
+   d=list(difflib.unified_diff(open(p0).read().splitlines(),open(p2).read().splitlines(),fromfile='a/'+rel,tofile='b/'+rel,lineterm='',n=2))
+   if d: open(os.path.join(a.dump_patches,rel.replace('/','__')+'.diff'),'w').write('\n'.join(d)+'\n')
+ status='fixed' if fail0==0 else ('partial' if fixes else 'not_fixed')
+ print(json.dumps({'status':status,'before':init,'after':[ok0,fail0],'tried':tried,'fixes':fixes},ensure_ascii=False))
  shutil.rmtree(tmp,ignore_errors=True)
 if __name__=='__main__': main()

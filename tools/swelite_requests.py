@@ -8,6 +8,10 @@ import swelite_run as sr
 CASES=[
  ('2317','091991be','test_2317.py'),
  ('863','a0df2cbb','test_863.py'),
+ ('1963','110048f9','test_1963.py'),
+ ('2148','fe693c49','test_2148.py'),
+ ('2674','0be38a0c','test_2674.py'),
+ ('3362','36453b95','test_3362.py'),
 ]
 def run_case(repo,base,case_file,cases_dir,issue):
  tmp=tempfile.mkdtemp(prefix='swelite-req-')
@@ -18,7 +22,8 @@ def run_case(repo,base,case_file,cases_dir,issue):
   tests=os.path.join(tmp,'tests'); os.makedirs(tests)
   shutil.copy(os.path.join(cases_dir,case_file),tests)
   ok0,fail0,_=sr.run_tests(work,tests)
-  r=subprocess.run([sys.executable,'tools/swelite_run.py','--repo',work,'--tests',tests,'--issue',issue],
+  dump=os.path.join(os.getcwd(),'_bench','swelite_patches',case_file[len('test_'):-3])
+  r=subprocess.run([sys.executable,'tools/swelite_run.py','--repo',work,'--tests',tests,'--issue',issue,'--dump-patches',dump],
                    capture_output=True,text=True)
   try: out=json.loads(r.stdout.strip().splitlines()[-1])
   except Exception: out={'raw':r.stdout[-400:],'err':r.stderr[-400:]}
