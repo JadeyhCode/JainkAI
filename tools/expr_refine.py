@@ -114,4 +114,26 @@ def main():
    if best is not None and best[0]>=0.5: pick=best[1]
    ok+=abs(pick-g)<1e-9
   print(name,'base',okbase,'with refine(0.5)',ok,'n',n,flush=True)
+  # 阈值扫描：保存每题精化候选分数
+  sweep=json.dumps({'base':okbase,'n':n})
+  # 重新计算每题最佳精化分数用于扫描
+  scores=[]
+  for r in recs:
+   q=r['q']; g=r['gold']; cs=r['cands']; v1,prob1,e1=cs[0][0],cs[0][1],cs[0][2]
+   ns=dp.numbers(q); used=used_of(e1); unused=[x for x in ns if round(x,6) not in used]
+   best=None
+   for x in unused:
+    for op in ('+','-','*','/'):
+     try: v=v1+x if op=='+' else v1-x if op=='-' else v1*x if op=='*' else (v1/x if x else None)
+     except Exception: v=None
+     if v is None or abs(v)>1e9: continue
+     f=refine_feats(q,v1,e1,op,x,v,prob1)
+     pr=float(rclf.predict_proba(np.array([f]))[0,1])
+     if best is None or pr>best[0]: best=(pr,v)
+   scores.append((best[0] if best else 0.0,best[1] if best else v1,v1,g))
+  import numpy as np2
+  arr=np2.array([s[0] for s in scores])
+  for thr in (0.01,0.02,0.03,0.05,0.08,0.1,0.15,0.2,0.3):
+   o=sum(1 for s in scores if (s[1] if s[0]>=thr else s[2])==s[3] or abs((s[1] if s[0]>=thr else s[2])-s[3])<1e-9)
+   print(name,'thr',thr,'acc',o,'maxprob',round(float(arr.max()),3),flush=True)
 if __name__=='__main__': main()
