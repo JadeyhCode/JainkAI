@@ -36,7 +36,7 @@ def main():
    for v,e in allv.items():
     if abs(v)>1e9: continue
     X.append(views(q,v,e,ns)[i]); Y.append(1 if abs(v-g)<1e-6 else 0)
-  X=np.array(X,dtype=np.float32); Y=np.array(Y)
+  X=np.array(X,dtype=np.float64); Y=np.array(Y)
   clfs=[]
   for s in seeds:
    c=HistGradientBoostingClassifier(max_iter=150,learning_rate=0.08,max_depth=6,random_state=s)
@@ -52,7 +52,7 @@ def main():
   cs=[(v,e) for v,e in allv.items() if abs(v)<1e9]
   ps=[]
   for i in range(3):
-   F=np.array([views(q,v,e,ns)[i] for v,e in cs],dtype=np.float32)
+   F=np.array([views(q,v,e,ns)[i] for v,e in cs],dtype=np.float64)
    ps.append(np.mean([c.predict_proba(F)[:,1] for c in models[i]],axis=0))
   p=np.mean(ps,axis=0)
   v=cs[int(np.argmax(p))][0]; ok+=abs(v-g)<1e-6

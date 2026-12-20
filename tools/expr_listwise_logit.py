@@ -25,14 +25,14 @@ def build_groups(rows,max_n=4):
   if not cs: continue
   gi=[i for i,(v,e) in enumerate(cs) if abs(v-g)<1e-6]
   if not gi: continue
-  X=np.array([f2.feats2(q,v,e,ns) for v,e in cs],dtype=np.float32)
+  X=np.array([f2.feats2(q,v,e,ns) for v,e in cs],dtype=np.float64)
   out.append((X,gi[0]))
  return out
 
 def train(groups,iters=300,lr=0.05,reg=1e-4,seed=1):
  d=groups[0][0].shape[1]
- w=np.zeros(d,dtype=np.float32)
- m=np.zeros(d,dtype=np.float32); v=np.zeros(d,dtype=np.float32)
+ w=np.zeros(d,dtype=np.float64)
+ m=np.zeros(d,dtype=np.float64); v=np.zeros(d,dtype=np.float64)
  b1,b2,eps=0.9,0.999,1e-8
  rng=np.random.RandomState(seed)
  idx=np.arange(len(groups))
@@ -57,7 +57,7 @@ def predict(w,rows,max_n=4):
   if not allv: continue
   n+=1; orc+=any(abs(v-g)<1e-6 for v in allv)
   cs=[(v,e) for v,e in allv.items() if abs(v)<1e9]
-  X=np.array([f2.feats2(q,v,e,ns) for v,e in cs],dtype=np.float32)
+  X=np.array([f2.feats2(q,v,e,ns) for v,e in cs],dtype=np.float64)
   v=cs[int(np.argmax(X@w))][0]; ok+=abs(v-g)<1e-6
  return n,ok,orc
 
