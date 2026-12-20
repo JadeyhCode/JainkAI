@@ -86,6 +86,20 @@ class ProgramModel:
    if cnt>=self.k: break
   self._cache[q]=out
   return out
+ def candidates_ordered(self,q):
+  """按相似度顺序返回 [(val, sim)]，供 top-1 基线。"""
+  qn=nums(q)
+  v=self.vec.transform([q]); sims=(self.M@v.T).toarray().ravel()
+  idx=sims.argsort()[::-1]
+  out=[]; cnt=0
+  for i in idx:
+   p=self.progs[i]
+   if len(p['ns'])!=len(qn): continue
+   val=execute(p,q)
+   if val is not None and abs(val)<1e9: out.append((round(val,6),float(sims[i])))
+   cnt+=1
+   if cnt>=self.k: break
+  return out
 
 if __name__=='__main__':
  pm=ProgramModel()
