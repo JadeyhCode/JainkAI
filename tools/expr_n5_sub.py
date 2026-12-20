@@ -27,7 +27,7 @@ def build(rows,max_n,neg_cap,seed=1):
   if len(neg)>neg_cap: neg=list(rng.choice(neg,size=neg_cap,replace=False))
   for i in pos+neg:
    X.append(f2.feats2(q,cs[i][0],cs[i][1],ns)); Y.append(1 if i in pos else 0)
- return np.array(X,dtype=np.float32),np.array(Y)
+ return np.array(X,dtype=np.float64),np.array(Y)
 
 def evaluate(clfs,rows,max_n):
  ok=0;n=0;orc=0
@@ -36,7 +36,7 @@ def evaluate(clfs,rows,max_n):
   if not allv: continue
   n+=1; orc+=any(abs(v-g)<1e-6 for v in allv)
   cs=[(v,e) for v,e in allv.items() if abs(v)<1e9]
-  F=np.array([f2.feats2(q,v,e,ns) for v,e in cs],dtype=np.float32)
+  F=np.array([f2.feats2(q,v,e,ns) for v,e in cs],dtype=np.float64)
   p=np.mean([c.predict_proba(F)[:,1] for c in clfs],axis=0)
   v=cs[int(np.argmax(p))][0]; ok+=abs(v-g)<1e-6
  return n,ok,orc

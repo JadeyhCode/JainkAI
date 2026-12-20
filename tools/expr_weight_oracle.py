@@ -33,7 +33,7 @@ def main():
   w=a.w if has else 1.0
   for v,e in cs:
    X.append(f2.feats2(q,v,e,ns)); Y.append(1 if abs(v-g)<1e-6 else 0); W.append(w)
- X=np.array(X,dtype=np.float32); Y=np.array(Y); W=np.array(W,dtype=np.float32)
+ X=np.array(X,dtype=np.float64); Y=np.array(Y); W=np.array(W,dtype=np.float64)
  print('rows',len(X),'pos',Y.sum(),'w-hit',int((W>1).sum()),file=sys.stderr)
  clfs=[]
  for s in seeds:
@@ -45,7 +45,7 @@ def main():
   if not allv: continue
   n+=1; orc+=any(abs(v-g)<1e-6 for v in allv)
   cs=[(v,e) for v,e in allv.items() if abs(v)<1e9]
-  F=np.array([f2.feats2(q,v,e,ns) for v,e in cs],dtype=np.float32)
+  F=np.array([f2.feats2(q,v,e,ns) for v,e in cs],dtype=np.float64)
   p=np.mean([c.predict_proba(F)[:,1] for c in clfs],axis=0)
   v=cs[int(np.argmax(p))][0]; ok+=abs(v-g)<1e-6
  print(json.dumps({'n':n,'single':ok,'oracle':orc,'w':a.w}))
