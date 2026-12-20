@@ -25,7 +25,7 @@ def pools():
  def aug4(q):
   ns=dp.numbers(q); ex=aug.implicit_consts(q); a=dp.enum(ns+ex,min(4,len(ns)+len(ex))) if ns+ex else {}
   return ns,a
- return {'dp4':dp4,'dp5':dp5,'perm4':perm4,'aug4':aug4}
+ return {'dp4':dp4,'perm4':perm4,'aug4':aug4}
 
 def main():
  ap=argparse.ArgumentParser()
