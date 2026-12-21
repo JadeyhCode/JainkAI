@@ -566,6 +566,7 @@ v17sem|sh tools/v17sem_check.sh
 v17patchgraph|sh tools/v17patch_graph_check.sh
 v17ingest|sh tools/v17ingest_check.sh
 v17patchreplay|sh tools/v17patch_replay_check.sh
+v17rw|sh tools/v17rw_check.sh
 v18store|sh tests/v18/store_check.sh
 v18tasks|sh tests/v18/tasks_check.sh
 v18learn|sh tests/v18/learn_check.sh
