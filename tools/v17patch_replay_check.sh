@@ -3,9 +3,10 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/v17patch_replay_test
+LOG=${TMPDIR:-/tmp}/v17patch_replay_test.log
 gcc -std=c11 -O2 -Wall -Wextra -Werror -o "$BIN" tools/v17patch_replay.c -lm
-"$BIN" > ctest_v17patch.log 2>&1
+"$BIN" > "$LOG" 2>&1
 rc=$?
-tail -3 ctest_v17patch.log
+tail -3 "$LOG"
 [ "$rc" -eq 0 ]
 echo 'PASS v17patch_replay（C 图引擎补丁上图 8/8）'
