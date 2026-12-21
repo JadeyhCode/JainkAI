@@ -2,10 +2,16 @@
 # v0.17g'' 补丁上图端到端：生成的三元组能被 C 图引擎 ::ingest 吃进去（边数增加）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
-[ -x ./build_aip ] || { echo "SKIP: build_aip 不存在（先 gcc 编译）"; exit 0; }
 
 TMP=$(mktemp -d /tmp/v17ingest.XXXXXX)
 trap 'rm -rf "$TMP"' EXIT INT TERM
+
+# 冻结 worktree 里没有 build_aip：按需编译（C 代码未改，构建应过）
+AIP=./build_aip
+if [ ! -x "$AIP" ]; then
+  AIP="$TMP/build_aip"
+  gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -o "$AIP" main.c -lm >/dev/null 2>&1
+fi
 cp model.bin "$TMP/model.bin"
 
 python3 tools/v17semdebug.py --src tests/v17/bug_sum_broken.c --input '5
@@ -15,7 +21,7 @@ python3 tools/v17patch_graph.py --patch "$TMP/patch.json" --out "$TMP/patch.trip
 [ "$(wc -l < "$TMP/patch.triples" | tr -d ' ')" -eq 5 ]
 
 printf '::ingest %s\n::quit\n' "$TMP/patch.triples" \
-  | ./build_aip --model "$TMP/model.bin" > "$TMP/out.log" 2>&1
+  | "$AIP" --model "$TMP/model.bin" > "$TMP/out.log" 2>&1
 
 # 只取 [统计] 行的边数（避免误匹配「已删边=0」）
 before=$(grep '^\[统计\]' "$TMP/out.log" | head -1 | sed -n 's/.*边=\([0-9]*\).*/\1/p')
