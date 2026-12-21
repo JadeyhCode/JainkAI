@@ -51,6 +51,33 @@ static inline void ug_clause_label(const RsClause *c, char *out, size_t cap) {
 
 static inline void ug_cmd(const char *arg) {
     if (!arg) { printf("[ugraph] 用法：add node|edge ... | show | audit | stats | save|load <file>\n"); return; }
+    /* v0.17n：答案→来源图证明链。从结论节点沿 derived_from 反向遍历，
+     * 输出所有 input=1 事实（支撑结论的最小来源集合）。不改命令表：::gunify provenance <id>。 */
+    if (strncmp(arg, "provenance ", 11) == 0) {
+        const char *cid = arg + 11; while (*cid == ' ') cid++;
+        UGNode *concl = ug_node(cid);
+        if (!concl) { printf("[ugraph] provenance=%s status=missing\n", cid); return; }
+        int seen[128]; for (int i = 0; i < 128; ++i) seen[i] = 0;
+        int facts = 0, visited = 0;
+        /* 迭代式后向遍历，避免递归；用固定栈 */
+        char stack[128][32]; int sn = 0;
+        snprintf(stack[sn++], sizeof stack[0], "%.31s", concl->id);
+        while (sn > 0 && visited < 128) {
+            char cur[32]; snprintf(cur, sizeof cur, "%.31s", stack[--sn]);
+            UGNode *n = ug_node(cur);
+            if (!n) continue;
+            int idx = (int)(n - g_ug);
+            if (seen[idx]) continue;
+            seen[idx] = 1; visited++;
+            if (strstr(n->attr, "input=1")) { facts++; continue; }
+            for (int i = 0; i < g_ugen; ++i)
+                if (strcmp(g_uge[i].from, cur) == 0 && strcmp(g_uge[i].kind, "derived_from") == 0 && sn < 128)
+                    snprintf(stack[sn++], sizeof stack[0], "%.31s", g_uge[i].to);
+        }
+        printf("[ugraph] provenance=%s visited=%d facts=%d status=%s\n",
+               cid, visited, facts, facts ? "ok" : "no_facts");
+        return;
+    }
     if (strncmp(arg, "rule ", 5) == 0) {
         const char *text = arg + 5; while (*text == ' ') text++;
         if (!*text) { printf("[ugraph] rule=bad\n"); return; }
