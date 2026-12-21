@@ -562,6 +562,7 @@ v17lab|sh tests/v17/check.sh
 v17gen|sh tests/v17/gen_check.sh
 v17debug|sh tests/v17/debug_check.sh
 v17mutate|sh tests/v17/mutate_check.sh
+v17sem|sh tools/v17sem_check.sh
 v18store|sh tests/v18/store_check.sh
 v18tasks|sh tests/v18/tasks_check.sh
 v18learn|sh tests/v18/learn_check.sh
