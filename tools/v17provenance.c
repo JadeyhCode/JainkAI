@@ -1,4 +1,4 @@
-/* tools/v17provenance.c — v0.17m：答案→来源图证明链（C 级）
+/* tools/v17provenance.c — v0.16c（原 v0.17m：答案）→来源图证明链（C 级）
  *
  * 局限总表写"端到端来源图没有接到最终回答"。本工具补上这一环：
  * 对 ::gunify proof 生成的证明图，从空子句（结论/矛盾）出发，沿 derived_from
@@ -34,7 +34,7 @@ static void trace(const char *id, int depth) {
 }
 
 int main(void) {
-    printf("== v0.17m 答案→来源图证明链（C 级）==\n");
+    printf("== v0.16c（原 v0.17m） 答案→来源图证明链（C 级）==\n");
     ug_cmd("clear");
     ug_cmd("proof prove Q(a) | P(a) ; ~P(?x) v Q(?x)");
 

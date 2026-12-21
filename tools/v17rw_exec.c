@@ -1,6 +1,6 @@
-/* tools/v17rw_exec.c — v0.17i：图上补丁 rewrite 的**执行**（C 级自测）
+/* tools/v17rw_exec.c — v0.16c（原 v0.17i：图上）补丁 rewrite 的**执行**（C 级自测）
  *
- * v0.17h 把补丁建成图节点（可审计）；v0.17i 让它真正执行：
+ * v0.16c（原 v0.17h） 把补丁建成图节点（可审计）；v0.16c（原 v0.17i） 让它真正执行：
  *   补丁假设(H1/H2) → 从 rw.h 重写规则取 lhs/rhs → rw_apply 作用在故障句子上
  *   → 输出变换结果 + cost，验证改写后句子 == 预期。
  *
@@ -24,7 +24,7 @@ static void ok(int c, const char *what) {
 typedef struct { const char *lhs, *rhs, *cost_s, *broken, *fixed; } Case;
 
 int main(void) {
-    printf("== v0.17i 图上补丁 rewrite 执行（C 级）==\n");
+    printf("== v0.16c（原 v0.17i） 图上补丁 rewrite 执行（C 级）==\n");
 
     /* H1 循环边界：?< ? => ?x <= ?y；故障句 i < n → i <= n */
     Case h1 = {"?x < ?y", "?x <= ?y", "cost=1", "i < n", "i <= n"};

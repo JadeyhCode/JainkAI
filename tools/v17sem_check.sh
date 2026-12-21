@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17g 语义补丁搜索自测：fixed（带假设标签）/ already_ok / 跨输入探针拒绝过拟合
+# v0.16c（原 v0.17g） 语义补丁搜索自测：fixed（带假设标签）/ already_ok / 跨输入探针拒绝过拟合
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 

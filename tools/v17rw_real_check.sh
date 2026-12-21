@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17j 真实补丁→rw 执行闭环自测（semdebug 输出 → rw 规格 → C 引擎执行）
+# v0.16c（原 v0.17j） 真实补丁→rw 执行闭环自测（semdebug 输出 → rw 规格 → C 引擎执行）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/v17rw_real_test

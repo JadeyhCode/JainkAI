@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17h 补丁上图 C 级自测：编译 + 运行（补丁在 C 图引擎里建成 typed graph/replay）
+# v0.16c（原 v0.17h） 补丁上图 C 级自测：编译 + 运行（补丁在 C 图引擎里建成 typed graph/replay）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/v17patch_replay_test

@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17n 引擎内 provenance 子命令自测（C 级）：::gunify provenance <id>
+# v0.16c（原 v0.17n） 引擎内 provenance 子命令自测（C 级）：::gunify provenance <id>
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/v17prov_int_test

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""v0.17j：把 semdebug 找到的**真实补丁**翻译成 rw.h 可执行规格。
+"""v0.16c（原 v0.17j）：把 semdebug 找到的**真实补丁**翻译成 rw.h 可执行规格。
 输入：v17semdebug 的 JSON（含 hypothesis + patch{pos,from,to}）+ 源文件。
 输出：TAB 规格行 `lhs \t rhs \t sentence \t expected \t cost`：
   - lhs/rhs 由假设生成（与 v17patch_graph.py 的 rewrite_for 对齐）；

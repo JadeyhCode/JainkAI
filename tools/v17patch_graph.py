@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""v0.17g' 补丁上图（目标：让调试闭环可审计，而不是 Python 字符串替换）：
+"""v0.16c（原 v0.17g'） 补丁上图（目标：让调试闭环可审计，而不是 Python 字符串替换）：
 把 v17semdebug 的语义补丁假设编码成图事实 + rw.h 风格重写（lhs => rhs cost），
 输出 TAB 分隔三元组（`:ingest` 可吃）与重写规则文本，供 C 图引擎审查/回放。
 

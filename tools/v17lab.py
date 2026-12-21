@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v0.17a 受限 C 执行器：复制到临时目录，gcc 编译，rlimit+timeout 运行。
+"""v0.16c（原 v0.17a） 受限 C 执行器：复制到临时目录，gcc 编译，rlimit+timeout 运行。
 不联网（有 unshare 则用 -n，否则报告 no_net_unavailable）；不读任务外文件。"""
 import argparse, json, os, resource, shutil, subprocess, sys, tempfile
 

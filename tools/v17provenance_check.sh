@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17m 答案→来源图证明链自测（C 级）
+# v0.16c（原 v0.17m） 答案→来源图证明链自测（C 级）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/v17prov_test

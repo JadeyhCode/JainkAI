@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17i 图上补丁 rewrite 执行自测（C 级）
+# v0.16c（原 v0.17i） 图上补丁 rewrite 执行自测（C 级）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/v17rw_exec_test

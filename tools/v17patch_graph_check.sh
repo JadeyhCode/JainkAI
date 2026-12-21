@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17g' 补丁上图自测：图事实 + rw.h 风格重写 + RW_UNBOUND 形状检查
+# v0.16c（原 v0.17g'） 补丁上图自测：图事实 + rw.h 风格重写 + RW_UNBOUND 形状检查
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 

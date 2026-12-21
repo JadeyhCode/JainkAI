@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17k 自修复闭环自测：变异→检测→语义补丁→跨输入验证，诚实报告修复/拒绝
+# v0.16c（原 v0.17k） 自修复闭环自测：变异→检测→语义补丁→跨输入验证，诚实报告修复/拒绝
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 REPORT=${TMPDIR:-/tmp}/v17selfrepair_report.json

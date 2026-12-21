@@ -1,6 +1,6 @@
-/* tools/v17improve.c — v0.17l：自动发现的补丁 → C 引擎自改进闸门（C 级自测）
+/* tools/v17improve.c — v0.16c（原 v0.17l：自动）发现的补丁 → C 引擎自改进闸门（C 级自测）
  *
- * 把 v0.17j 的 rw 规格接到 ::gimprove 的 propose→test→accept→rollback：
+ * 把 v0.16c（原 v0.17j） 的 rw 规格接到 ::gimprove 的 propose→test→accept→rollback：
  *   - semdebug 发现的真实补丁（H1/H2）作为提案 lhs => rhs
  *   - 真实改写样例作为自测（passed≥1 且 failed=0 才准 accept）
  *   - accept 写入 compose 宏表；rollback 使其 alive=0
@@ -20,7 +20,7 @@ static void ok(int c, const char *what) {
 }
 
 int main(void) {
-    printf("== v0.17l 自动补丁 → gimprove 闸门（C 级）==\n");
+    printf("== v0.16c（原 v0.17l） 自动补丁 → gimprove 闸门（C 级）==\n");
 
     /* ① H1 边界补丁：两个真实样例 → 过闸门 accept */
     selfimprove_cmd("propose H1fix ?x < ?y => ?x <= ?y");

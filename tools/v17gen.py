@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v0.17b 模板生成基线：只生成小 C 程序，隐藏测试由 v17lab 执行。"""
+"""v0.16c（原 v0.17b） 模板生成基线：只生成小 C 程序，隐藏测试由 v17lab 执行。"""
 import argparse, os, sys
 
 T = {

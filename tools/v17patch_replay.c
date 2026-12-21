@@ -1,4 +1,4 @@
-/* tools/v17patch_replay.c — v0.17h：补丁在 C 图引擎里的上图与 replay（C 级自测）
+/* tools/v17patch_replay.c — v0.16c（原 v0.17h：补丁）在 C 图引擎里的上图与 replay（C 级自测）
  *
  * 目标：把 v17g 的补丁假设（H1 循环边界 / H2 算子 / H3 起点）在 **C 侧** 建成
  * typed graph 节点与边，然后 replay 验证：每条补丁事实都有 类型/假设/位置/改写/来源
@@ -20,7 +20,7 @@ static void ok(int c, const char *what) {
 }
 
 int main(void) {
-    printf("== v0.17h 补丁上图 replay（C 级）==\n");
+    printf("== v0.16c（原 v0.17h） 补丁上图 replay（C 级）==\n");
 
     /* 用 ug_graph 原语建 H1 补丁节点 + 五个属性节点 + 五条边 */
     ug_cmd("clear");

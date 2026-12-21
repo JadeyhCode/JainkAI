@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17o 真实引擎二进制集成测试：::gunify provenance 经 build_aip 端到端可用
+# v0.16c（原 v0.17o） 真实引擎二进制集成测试：::gunify provenance 经 build_aip 端到端可用
 # 防止"头文件改了但 build_aip 是旧的"这种假通过。
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"

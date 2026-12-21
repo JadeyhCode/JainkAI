@@ -1,4 +1,4 @@
-/* tools/v17rw_real.c — v0.17j：对 semdebug 找到的**真实补丁**执行 rw.h 重写
+/* tools/v17rw_real.c — v0.16c（原 v0.17j：对） semdebug 找到的**真实补丁**执行 rw.h 重写
  *
  * 输入：v17patch_to_rw.py 生成的规格文件，每行 TAB 分隔：
  *   lhs \t rhs \t sentence \t expected \t cost

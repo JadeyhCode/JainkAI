@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v0.17c 调试基线：单字符补丁搜索 + 编译/运行/隐藏输入验证。不做语义理解。"""
+"""v0.16c（原 v0.17c） 调试基线：单字符补丁搜索 + 编译/运行/隐藏输入验证。不做语义理解。"""
 import argparse, json, os, resource, shutil, subprocess, sys, tempfile
 
 CAND = "0123456789+-*/%<>=!"
