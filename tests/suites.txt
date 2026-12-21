@@ -569,6 +569,7 @@ v17patchreplay|sh tools/v17patch_replay_check.sh
 v17rw|sh tools/v17rw_check.sh
 v17rwreal|sh tools/v17rw_real_check.sh
 v17selfrepair|sh tools/v17selfrepair_check.sh
+v17improve|sh tools/v17improve_check.sh
 v18store|sh tests/v18/store_check.sh
 v18tasks|sh tests/v18/tasks_check.sh
 v18learn|sh tests/v18/learn_check.sh
