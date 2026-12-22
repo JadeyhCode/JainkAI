@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/check" "$tmp/out" "$tmp/state" "$tmp/bad" "$tmp/next"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/check" "$tmp/out" "$tmp/state" "$tmp/bad" "$tmp/next" "$tmp/history" "$tmp/revised"; rmdir "$tmp"' EXIT
 gcc -std=c11 -Wall -Wextra -Werror -Wpedantic -O2 tools/active_learn_test.c -o "$tmp/check"
 "$tmp/check" > "$tmp/out"
 for result in 'one predict=+ live=1' 'two predict=unknown live=2' 'one predict=conflict live=0' \
@@ -61,4 +61,19 @@ session "::glearn active load rule $tmp/next" '::glearn active new stream 3' \
 grep -Fq 'auto=rule mode=adapt policy=cautious' "$tmp/out"
 grep -Fq 'active=stream predict=unknown' "$tmp/out"
 [ "$(grep -Fc 'mode=adapt policy=independent' "$tmp/out")" -eq 2 ]
+# Reuse the temporary paths. Old IL1 contains only labels (x0).
+printf 'IL1 src 2 0\n-+-+\nEND\n' > "$tmp/bad"
+session "::glearn active load src $tmp/bad" \
+    '::glearn active new t 2' '::glearn active adapt t' '::glearn active teach t 0 -' '::glearn active teach t 1 +' '::glearn active drop t' \
+    '::glearn active new t 2' '::glearn active adapt t' '::glearn active teach t 0 -' '::glearn active teach t 1 +' '::glearn active drop t' \
+    '::glearn active new t 2' '::glearn active adapt t' '::glearn active teach t 0 -' '::glearn active teach t 1 +' '::glearn active drop t' \
+    "::glearn active save src $tmp/history"
+grep -Fxq 'TRUST ?????HHH' "$tmp/history"
+printf 'IL2 src 2 0\n-+-+\nTRUST ?????HHX\nEND\n' > "$tmp/bad"
+session "::glearn active load src $tmp/bad" "::glearn active load src $tmp/history" \
+    '::glearn active new t 2' '::glearn active adapt t' '::glearn active teach t 0 -' \
+    '::glearn active teach t 1 -' "::glearn active save src $tmp/revised"
+grep -Fq 'active status=load_error' "$tmp/out"
+grep -Fq 'auto=src mode=adapt policy=guided' "$tmp/out"
+grep -Fxq 'TRUST ????HHHM' "$tmp/revised"
 echo 'PASS active_learn'
