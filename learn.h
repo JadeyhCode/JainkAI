@@ -405,14 +405,18 @@ static inline int il_auto_query(IlSession *dst, const IlSession *tasks, size_t n
     return il_query(dst);
 }
 
-/* Explicit, create-only checkpoints. Only observations are durable; the
- * hypothesis space is regenerated, never accepted from an external file. */
+/* Store outcomes oldest first, never transient task IDs or pending bets. */
 static inline int il_save_session(const IlSession *s, const char *path) {
     FILE *f = fopen(path, "wbx");
     if (!f) return 0;
-    int ok = fprintf(f, "IL1 %s %d %d\n", s->name, s->nf, s->compose) > 0;
+    int ok = fprintf(f, "IL2 %s %d %d\n", s->name, s->nf, s->compose) > 0;
     for (unsigned x = 0; ok && x < (1u << s->nf); ++x)
         ok = fputc("-?+"[s->label[x] + 1], f) != EOF;
+    if (ok) ok = fputs("\nTRUST ", f) >= 0;
+    for (unsigned i = 0; ok && i < IL_HISTORY; ++i) {
+        const IlTrial *t = &s->history[(s->cursor + i) % IL_HISTORY];
+        ok = fputc(!t->observed ? '?' : t->observed == t->expected ? 'H' : 'M', f) != EOF;
+    }
     if (ok) ok = fputs("\nEND\n", f) >= 0;
     return fclose(f) == 0 && ok;
 }
@@ -422,6 +426,7 @@ static inline int il_load_session(IlSession *slot, const char *name, const char 
     if (!f) return 0;
     char header[64], canonical[64], saved[IL_LEN];
     signed char labels[1u << IL_MAX_F];
+    IlTrial history[IL_HISTORY] = {0};
     int nf, compose;
     size_t len = 0;
     for (int c; (c = fgetc(f)) != '\n'; ) {
@@ -429,14 +434,26 @@ static inline int il_load_session(IlSession *slot, const char *name, const char 
         header[len++] = (char)c;
     }
     header[len] = 0;
-    if (sscanf(header, "IL1 %23s %2d %1d", saved, &nf, &compose) != 3 ||
+    int version;
+    if (sscanf(header, "IL%1d %23s %2d %1d", &version, saved, &nf, &compose) != 4 ||
+        (version != 1 && version != 2) ||
         strcmp(name, saved) || nf < 1 || nf > IL_MAX_F || (compose != 0 && compose != 1)) goto invalid;
-    snprintf(canonical, sizeof canonical, "IL1 %s %d %d", saved, nf, compose);
+    snprintf(canonical, sizeof canonical, "IL%d %s %d %d", version, saved, nf, compose);
     if (strcmp(header, canonical)) goto invalid;
     for (unsigned x = 0; x < (1u << nf); ++x) {
         int c = fgetc(f);
         if (c != '-' && c != '?' && c != '+') goto invalid;
         labels[x] = c == '?' ? 0 : c == '+' ? 1 : -1;
+    }
+    if (version == 2) {
+        for (const char *p = "\nTRUST "; *p; ++p) if (fgetc(f) != *p) goto invalid;
+        for (int i = 0; i < IL_HISTORY; ++i) {
+            int c = fgetc(f);
+            if (c != '?' && c != 'H' && c != 'M') goto invalid;
+            /* Detached outcomes use reserved episode zero and a normalized sign. */
+            history[i].expected = 1;
+            history[i].observed = c == '?' ? 0 : c == 'H' ? 1 : -1;
+        }
     }
     for (const char *p = "\nEND\n"; *p; ++p) if (fgetc(f) != *p) goto invalid;
     if (fgetc(f) != EOF || ferror(f)) goto invalid;
@@ -446,6 +463,7 @@ static inline int il_load_session(IlSession *slot, const char *name, const char 
     slot->nf = nf;
     slot->compose = compose;
     memcpy(slot->label, labels, 1u << nf);
+    memcpy(slot->history, history, sizeof history);
     il_rebuild(slot);
     return 1;
 invalid:
