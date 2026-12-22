@@ -53,6 +53,19 @@ def loop_bound_mutations(src):
     return out
 
 
+def init_mutations(src):
+    """超出 H1/H2/H3 假设空间的变异：累加器初值 s=0 → s=1。
+    正确补丁是改常数 1→0，不属于任何现有假设 → 应被诚实拒绝。"""
+    out = []
+    for m in re.finditer(r"(\bs\s*=\s*)([0-9])", src):
+        old = m.group(2)
+        new = "1" if old == "0" else "0"
+        pos = m.start(2)
+        out.append({"pos": pos, "from": old, "to": new,
+                    "src": src[:pos] + new + src[pos + 1:]})
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--good", default=GOOD)
@@ -62,7 +75,8 @@ def main():
     tmp = tempfile.mkdtemp(prefix="v17self-")
     details = []
     repaired = refused = 0
-    for i, mut in enumerate(loop_bound_mutations(src)):
+    mutations = loop_bound_mutations(src) + init_mutations(src)
+    for i, mut in enumerate(mutations):
         path = os.path.join(tmp, f"m{i}.c")
         open(path, "w").write(mut["src"])
         r = run([PY, "tools/v17semdebug.py", "--src", path,

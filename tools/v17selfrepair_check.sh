@@ -7,11 +7,14 @@ python3 tools/v17selfrepair.py --out "$REPORT" >/dev/null
 python3 - "$REPORT" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1],encoding='utf-8'))
-assert d['mutations']==3, d
-assert d['repaired']==1, d
-assert d['refused']==2, d
+assert d['mutations']==4, d
+assert d['repaired']==3, d
+assert d['refused']==1, d
 h1=[x for x in d['details'] if x['status']=='repaired']
-assert h1 and h1[0]['hypothesis']=='H1_loop_bound' and h1[0]['tried']==1, d
-print('self-repair: 1 repaired (H1, 1 try), 2 refused (honest)')
+assert len(h1)==3 and all(x['hypothesis']=='H1_loop_bound' for x in h1), d
+assert h1[0]['tried']==1, d
+ref=[x for x in d['details'] if x['status']=='refused']
+assert ref and ref[0]['from']=='0' and ref[0]['to']=='1', d
+print('self-repair: 3 repaired (H1), 1 refused (honest, s=0->1 out of hypothesis space)')
 PY
-echo 'PASS v17selfrepair（变异3，修复1/拒绝2；不硬修不可达变异）'
+echo 'PASS v17selfrepair（变异4，修复3/拒绝1；不硬修不可达变异）'

@@ -90,17 +90,19 @@ def number_context(base, want, inp):
 def hypotheses(src, base, want, inp, max_cands):
     """生成并排序语义候选补丁：[(hypothesis, patch_desc, new_src)]。"""
     out = []
-    try:
-        n = float(inp.strip().split()[0])
-        small = abs(float(want) - float(base)) <= abs(n) + 1
-    except Exception:
-        small = False
-    if small:
-        for i in rel_positions(src):
-            for old, new in (("<", "<="), ("<=", "<"), (">", ">="), (">=", ">")):
-                if src.startswith(old, i):
-                    out.append(("H1_loop_bound", {"pos": i, "from": old, "to": new},
-                                src[:i] + new + src[i + len(old):]))
+    # H1 循环边界：任意关系算子 <-> {<, <=, >, >=} 的其余三种（不再只看 ±1 相邻，
+    # 也不再用 "差值接近输入" 的启发式门控——<= → > 会让循环整段不执行，基线=0，
+    # 差值很大但正确补丁仍是 H1）。候选只有 3×关系站点数，始终先试，代价可忽略。
+    for i in rel_positions(src):
+        for old in ("<=", ">=", "<", ">"):
+            if not src.startswith(old, i):
+                continue
+            for new in ("<", "<=", ">", ">="):
+                if new == old:
+                    continue
+                out.append(("H1_loop_bound", {"pos": i, "from": old, "to": new},
+                            src[:i] + new + src[i + len(old):]))
+            break
     prefs = number_context(base, want, inp) if base is not None else ["*", "+", "-", "/", "%"]
     sites = expr_positions(src)
     for op in prefs:
