@@ -67,14 +67,36 @@ static void record_cost(CostHistory *h, int arm, int steps) {
     h->cost[pos] = steps;
 }
 
-static void cost_streams(void) {
+/* Replay uses only the target's learned function, not the environment.
+ * In this experiment the target is guaranteed to be in the atomic class.
+ * Never use this estimate on ambiguous or provisionally identified DNF. */
+static int replay_steps(const IlSession *learned, const IlSession *source, int mode) {
+    assert(!learned->compose && learned->count == 1);
+    IlSession sim = {.nf = learned->nf, .automatic = mode};
+    il_rebuild(&sim);
+    int steps = 0;
+    while (sim.count > 1) {
+        const char *chosen;
+        int x = mode ? il_auto_query(&sim, source, 1, &chosen) : il_query(&sim);
+        assert(x >= 0 && !sim.label[x]);
+        sim.label[x] = il_votes(learned, (unsigned)x) ? 1 : -1;
+        il_rebuild(&sim);
+        ++steps;
+    }
+    assert(sim.count == 1);
+    return steps;
+}
+
+static void cost_streams(int paired) {
     const char *names[] = {"repeat", "unrelated", "switch", "uniform"};
     for (unsigned stream = 0; stream < 4; ++stream) {
         int totals[COST_MODE+1] = {0}, phases[PHASES] = {0}, guided[PHASES] = {0};
         int wins = 0, losses = 0;
+        int simulated = 0;
         for (unsigned seed = 1; seed <= SEEDS; ++seed) {
             int costs[COST_MODE+1] = {0};
             for (unsigned i = 0; i < RULES; ++i) {
+                int reference[2][PHASES * BLOCK]; /* checks only, not selection */
                 unsigned env = 0xa3b1245du ^ (seed * 257u + i);
                 unsigned targets[PHASES * BLOCK];
                 for (unsigned t = 0; t < PHASES * BLOCK; ++t) {
@@ -85,6 +107,7 @@ static void cost_streams(void) {
                 }
                 for (int mode = 0; mode <= COST_MODE; ++mode) {
                     CostHistory h = {.rng = 0x6b37c9efu ^ (seed * 101u + i)};
+                    int delta[WINDOW] = {0}, savings = 0;
                     IlSession *src = tasks;
                     memset(src, 0, sizeof *src);
                     src->nf = 4; src->episode = 1;
@@ -92,10 +115,19 @@ static void cost_streams(void) {
                     for (unsigned x = 0; x < 16; ++x) src->label[x] = (signed char)answer(i, x);
                     il_rebuild(src);
                     for (unsigned t = 0; t < PHASES * BLOCK; ++t) {
-                        int arm = mode == COST_MODE ? choose_cost(&h) : mode;
+                        int arm = mode;
+                        if (mode == COST_MODE) arm = paired ? (savings > 0 ? IL_AUTO : 0) : choose_cost(&h);
                         int steps = episode(arm, t + 2, targets[t]);
+                        if (mode == 0 || mode == IL_AUTO) reference[mode][t] = steps;
                         if (mode == COST_MODE) {
-                            record_cost(&h, arm, steps);
+                            if (paired) {
+                                int other = replay_steps(tasks + 1, src, !arm);
+                                assert(other == reference[!arm][t] && steps == reference[arm][t]);
+                                simulated += other;
+                                int gain = arm == IL_AUTO ? other - steps : steps - other;
+                                savings += gain - delta[t % WINDOW];
+                                delta[t % WINDOW] = gain;
+                            } else record_cost(&h, arm, steps);
                             phases[t/BLOCK] += steps;
                             guided[t/BLOCK] += arm == IL_AUTO;
                         }
@@ -109,6 +141,7 @@ static void cost_streams(void) {
             wins += costs[COST_MODE] < costs[0];
             losses += costs[COST_MODE] > costs[0];
         }
+        if (paired) printf("paired simulated_queries=%d ", simulated);
         printf("%s n=%d independent=%d auto=%d cautious=%d adapt=%d cost=%d wins=%d losses=%d "
                "steps=%d/%d/%d guided=%d/%d/%d\n", names[stream], SEEDS*RULES*BLOCK*PHASES,
                totals[0], totals[1], totals[2], totals[3], totals[4], wins, losses,
@@ -126,7 +159,8 @@ int main(int argc, char **argv) {
             truth[n++] = a & (bits[j/2] ^ (j%2 ? 0xffff : 0));
     }
     assert(n == RULES);
-    if (argc == 2 && !strcmp(argv[1], "--cost")) { cost_streams(); return 0; }
+    if (argc == 2 && !strcmp(argv[1], "--cost")) { cost_streams(0); return 0; }
+    if (argc == 2 && !strcmp(argv[1], "--paired")) { cost_streams(1); return 0; }
     if (argc != 1) return 2;
     int cold[RULES][PHASES][BLOCK];
     for (int mode = 0; mode <= IL_ADAPT; ++mode) {
