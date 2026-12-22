@@ -261,16 +261,82 @@ static inline int il_query(const IlSession *s) {
     return best;
 }
 
+/* Explicit, create-only checkpoints. Only observations are durable; the
+ * hypothesis space is regenerated, never accepted from an external file. */
+static inline int il_save_session(const IlSession *s, const char *path) {
+    FILE *f = fopen(path, "wbx");
+    if (!f) return 0;
+    int ok = fprintf(f, "IL1 %s %d %d\n", s->name, s->nf, s->compose) > 0;
+    for (unsigned x = 0; ok && x < (1u << s->nf); ++x)
+        ok = fputc("-?+"[s->label[x] + 1], f) != EOF;
+    if (ok) ok = fputs("\nEND\n", f) >= 0;
+    return fclose(f) == 0 && ok;
+}
+
+static inline int il_load_session(IlSession *slot, const char *name, const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    char header[64], canonical[64], saved[IL_LEN];
+    signed char labels[1u << IL_MAX_F];
+    int nf, compose;
+    size_t len = 0;
+    for (int c; (c = fgetc(f)) != '\n'; ) {
+        if (c == EOF || !c || len + 1 >= sizeof header) goto invalid;
+        header[len++] = (char)c;
+    }
+    header[len] = 0;
+    if (sscanf(header, "IL1 %23s %2d %1d", saved, &nf, &compose) != 3 ||
+        strcmp(name, saved) || nf < 1 || nf > IL_MAX_F || (compose != 0 && compose != 1)) goto invalid;
+    snprintf(canonical, sizeof canonical, "IL1 %s %d %d", saved, nf, compose);
+    if (strcmp(header, canonical)) goto invalid;
+    for (unsigned x = 0; x < (1u << nf); ++x) {
+        int c = fgetc(f);
+        if (c != '-' && c != '?' && c != '+') goto invalid;
+        labels[x] = c == '?' ? 0 : c == '+' ? 1 : -1;
+    }
+    for (const char *p = "\nEND\n"; *p; ++p) if (fgetc(f) != *p) goto invalid;
+    if (fgetc(f) != EOF || ferror(f)) goto invalid;
+    if (fclose(f)) return 0;
+    memset(slot, 0, sizeof *slot);
+    strcpy(slot->name, saved);
+    slot->nf = nf;
+    slot->compose = compose;
+    memcpy(slot->label, labels, 1u << nf);
+    il_rebuild(slot);
+    return 1;
+invalid:
+    fclose(f);
+    return 0;
+}
+
 static inline void il_active(const char *arg) {
     static IlSession tasks[8];
     char op[12], name[IL_LEN], number[16], sign[2], extra;
-    int fields = sscanf(arg, "%11s %23s %15s %1s %c", op, name, number, sign, &extra);
-    if (fields < 2) goto bad;
+    int end = 0;
+    if (sscanf(arg, "%11s %23s%n", op, name, &end) != 2 ||
+        (arg[end] && arg[end] != ' ' && arg[end] != '\t')) goto bad;
+    const char *rest = arg + end;
+    rest += strspn(rest, " \t");
     IlSession *s = NULL, *free_slot = NULL;
     for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i) {
         if (!tasks[i].nf) free_slot = &tasks[i];
         else if (!strcmp(tasks[i].name, name)) s = &tasks[i];
     }
+    if (!strcmp(op, "save")) {
+        if (!*rest) goto bad;
+        printf("[glearn] active=%s status=%s\n", name,
+               !s ? "missing" : il_save_session(s, rest) ? "saved" : "save_error");
+        return;
+    }
+    if (!strcmp(op, "load")) {
+        if (!*rest) goto bad;
+        if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
+        if (!il_load_session(free_slot, name, rest)) { puts("[glearn] active status=load_error"); return; }
+        s = free_slot;
+        strcpy(op, "ask"); /* report restored state without reinitializing it */
+        rest = "";
+    }
+    int fields = *rest ? 2 + sscanf(rest, "%15s %1s %c", number, sign, &extra) : 2;
     unsigned long x = 0;
     if (fields >= 3) {
         if (strspn(number, "0123456789") != strlen(number) || strlen(number) > 4) goto bad;
@@ -304,7 +370,7 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | drop NAME");
+    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {
