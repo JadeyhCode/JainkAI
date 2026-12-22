@@ -44,4 +44,19 @@ printf '%s\n' "$out" | grep -q '"status": "fixed"'
 printf '%s\n' "$out" | grep -q '"hypothesis": "H1_loop_bound"'
 rm -f "$GEN"
 
-echo "PASS v17semdebug（H1 边界 / H1 全比较站点 / H2 算子 / already_ok / 跨输入探针）"
+# H2 不得把 printf 的格式符 % 当算术算子（v0.16c 修的 bug）
+FMT=${TMPDIR:-/tmp}/v17sem_fmt.c
+if [ -f tests/v17/gen/double_n.c ]; then
+  sed 's/n\*2/n+2/' tests/v17/gen/double_n.c > "$FMT"
+else
+  printf '#include <stdio.h>\nint main(void){long n;if(scanf("%%ld",&n)!=1)return 2;printf("%%ld\\n",n+2);return 0;}\n' > "$FMT"
+fi
+out=$(python3 tools/v17semdebug.py --src "$FMT" --input '21
+' --want 42 --probe '7
+:14')
+printf '%s\n' "$out" | grep -q '"status": "fixed"'
+printf '%s\n' "$out" | grep -q '"from": "+"'
+printf '%s\n' "$out" | grep -q '"to": "\*"'
+rm -f "$FMT"
+
+echo "PASS v17semdebug（H1 边界 / H1 全比较站点 / H2 算子（不碰格式符）/ already_ok / 跨输入探针）"

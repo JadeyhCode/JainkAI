@@ -39,16 +39,40 @@ def run(src, inp, tmp):
         return None, "timeout"
 
 
+def _skip_strings(src):
+    """返回每个下标是否在字符串字面量内（含转义）。printf("%ld\n", ...) 里的 %
+    不是算术算子——v0.16c 发现这个 bug 会让 H2 去改格式符。"""
+    in_str = [False] * (len(src) + 1)
+    i = 0
+    quote = None
+    while i < len(src):
+        c = src[i]
+        if quote is None:
+            if c in ('"', "'"):
+                quote = c
+                in_str[i] = True
+        else:
+            in_str[i] = True
+            if c == '\\' and i + 1 < len(src):
+                in_str[i + 1] = True
+                i += 1
+            elif c == quote:
+                quote = None
+        i += 1
+    return in_str
+
+
 def expr_positions(src):
-    """表达式位置：printf 实参、赋值右值里的算术算子下标。"""
+    """表达式位置：printf 实参、赋值右值里的算术算子下标（跳过字符串字面量）。"""
+    in_str = _skip_strings(src)
     sites = []
     for m in re.finditer(r"printf\s*\([^;]*", src):
         for i in range(m.start(), m.end()):
-            if src[i] in ARITH:
+            if src[i] in ARITH and not in_str[i]:
                 sites.append((i, "arith_output"))
     for m in re.finditer(r"=\s*([^;=]+);", src):
         for i in range(m.start(1), m.end(1)):
-            if src[i] in ARITH:
+            if src[i] in ARITH and not in_str[i]:
                 sites.append((i, "arith_assign"))
     return sites
 
