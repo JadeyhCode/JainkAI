@@ -9,7 +9,7 @@ for result in 'one predict=+ live=1' 'two predict=unknown live=2' 'one predict=c
               'one predict=- live=1' 'one live=2 status=query mask=0 yes=1' 'status=missing'; do
     grep -Fq "$result" "$tmp/out"
 done
-grep -E '^(tasks=|composition:|transfer cold|auto match)' "$tmp/out"
+grep -E '^(tasks=|composition:|transfer cold|auto match|drift mode)' "$tmp/out"
 bin=${AIP_ACTIVE_BIN:-./build_aip}
 session() {
     printf '%s\n' "$@" '::quit' | "$bin" --model model.bin > "$tmp/out"
@@ -55,4 +55,10 @@ grep -q 'prior=consistent auto=a$' "$tmp/out"
 grep -q 'prior=consistent auto=b$' "$tmp/out"
 grep -Fq 'active=c predict=unknown' "$tmp/out"
 [ "$(grep -Fc 'auto=none' "$tmp/out")" -eq 2 ]
+session "::glearn active load rule $tmp/next" '::glearn active new stream 3' \
+    '::glearn active adapt stream' '::glearn active teach stream 0 -' \
+    '::glearn active predict stream 6' '::glearn active teach stream 6 +'
+grep -Fq 'auto=rule mode=adapt policy=cautious' "$tmp/out"
+grep -Fq 'active=stream predict=unknown' "$tmp/out"
+[ "$(grep -Fc 'mode=adapt policy=independent' "$tmp/out")" -eq 2 ]
 echo 'PASS active_learn'

@@ -138,6 +138,12 @@ typedef struct { unsigned mask, value; } IlHyp;
 #define IL_ATOMS (2 * IL_MAX_F * IL_MAX_F)
 #define IL_PAIRS (IL_ATOMS * (IL_ATOMS - 1) / 2)
 typedef struct { unsigned short a, b; } IlPair;
+#define IL_HISTORY 8
+typedef struct {
+    unsigned long long episode;
+    unsigned mask;
+    int expected, observed;
+} IlTrial;
 typedef struct {
     char name[IL_LEN];
     int nf;
@@ -147,6 +153,11 @@ typedef struct {
     int compose, paired;
     int prior_terms, automatic;
     IlHyp prior[2]; /* copied rule, never evidence */
+    unsigned long long episode, pending_source;
+    unsigned pending_mask;
+    int pending_expected, guided;
+    IlTrial history[IL_HISTORY];
+    unsigned cursor;
     int count;
 } IlSession;
 
@@ -272,14 +283,60 @@ static inline int il_prior_valid(const IlSession *s) {
     return 1;
 }
 
-enum { IL_AUTO = 1, IL_CAUTIOUS = 2 };
+enum { IL_AUTO = 1, IL_CAUTIOUS = 2, IL_ADAPT = 3 };
+
+/* Reliability belongs to the source, not the target. Only score a prediction
+ * made before the answer arrived, at most once per source/target episode. */
+static inline int il_trusted(const IlSession *src) {
+    int n = 0, hits = 0;
+    for (int i = 0; i < IL_HISTORY; ++i) {
+        const IlTrial *t = &src->history[i];
+        if (!t->observed) continue;
+        ++n;
+        hits += t->expected == t->observed;
+    }
+    return n >= 3 && 4 * hits >= 3 * n;
+}
+
+static inline void il_feedback(IlSession *dst, IlSession *tasks, size_t n,
+                               unsigned x, int label) {
+    for (size_t i = 0; i < n; ++i) {
+        IlSession *src = &tasks[i];
+        if (!src->episode || src == dst) continue;
+        int recorded = 0;
+        for (int k = 0; k < IL_HISTORY; ++k) {
+            IlTrial *t = &src->history[k];
+            if (t->episode != dst->episode) continue;
+            recorded = 1;
+            if (t->mask == x) t->observed = label;
+        }
+        if (!recorded && label && !dst->label[x] && dst->pending_source == src->episode &&
+            dst->pending_mask == x) {
+            src->history[src->cursor] = (IlTrial){dst->episode, x, dst->pending_expected, label};
+            src->cursor = (src->cursor + 1) % IL_HISTORY;
+        }
+    }
+    dst->pending_source = 0;
+    /* If this task is itself used as a source, a counterexample or
+     * retraction invalidates its previous reputation and outstanding bets. */
+    if (dst->count == 1 && ((!label && dst->label[x]) ||
+        (label && il_votes(dst, x) != (label > 0)))) {
+        memset(dst->history, 0, sizeof dst->history);
+        dst->cursor = 0;
+        for (size_t i = 0; i < n; ++i)
+            if (tasks[i].pending_source == dst->episode) tasks[i].pending_source = 0;
+    }
+    dst->label[x] = (signed char)label;
+    il_rebuild(dst);
+}
 
 static inline int il_query(const IlSession *s) {
     int best = -1, gain = 0, tie = 0;
     /* Ask which experiment eliminates most rivals if the source transfers.
      * A contradiction immediately restores the minimax strategy. */
     int guided = il_prior_valid(s);
-    int cautious = guided && s->automatic == IL_CAUTIOUS;
+    int cautious = guided && (s->automatic == IL_CAUTIOUS ||
+                               (s->automatic == IL_ADAPT && !s->guided));
     for (unsigned x = 0; x < (1u << s->nf) && s->count > 1; ++x) {
         if (s->label[x]) continue;
         int yes = il_votes(s, x), no = s->count - yes;
@@ -303,6 +360,8 @@ static inline int il_auto_query(IlSession *dst, const IlSession *tasks, size_t n
                                 const char **selected) {
     *selected = "none";
     dst->prior_terms = 0;
+    dst->pending_source = 0;
+    dst->guided = 0;
     if (dst->count <= 1) return -1;
     int observed = 0;
     for (unsigned x = 0; x < (1u << dst->nf); ++x) observed += dst->label[x] != 0;
@@ -332,6 +391,16 @@ static inline int il_auto_query(IlSession *dst, const IlSession *tasks, size_t n
     if (choice && il_transfer(dst, choice)) {
         dst->automatic = mode;
         *selected = choice->name;
+        if (mode == IL_ADAPT) {
+            dst->guided = il_trusted(choice);
+            int x = il_query(dst);
+            if (x >= 0) {
+                dst->pending_source = choice->episode;
+                dst->pending_mask = (unsigned)x;
+                dst->pending_expected = il_prior_yes(dst, (unsigned)x) ? 1 : -1;
+            }
+            return x;
+        }
     }
     return il_query(dst);
 }
@@ -386,6 +455,7 @@ invalid:
 
 static inline void il_active(const char *arg) {
     static IlSession tasks[8];
+    static unsigned long long episode;
     char op[12], name[IL_LEN], number[16], sign[2], extra;
     int end = 0;
     if (sscanf(arg, "%11s %23s%n", op, name, &end) != 2 ||
@@ -406,6 +476,7 @@ static inline void il_active(const char *arg) {
                 if (tasks[i].nf && !strcmp(tasks[i].name, rest)) src = &tasks[i];
             if (!src || !il_transfer(s, src)) { puts("[glearn] active status=incompatible"); return; }
         }
+        s->pending_source = 0;
         strcpy(op, "ask");
         rest = "";
     }
@@ -420,6 +491,7 @@ static inline void il_active(const char *arg) {
         if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
         if (!il_load_session(free_slot, name, rest)) { puts("[glearn] active status=load_error"); return; }
         s = free_slot;
+        s->episode = ++episode;
         strcpy(op, "ask"); /* report restored state without reinitializing it */
         rest = "";
     }
@@ -433,18 +505,19 @@ static inline void il_active(const char *arg) {
         if (fields != 3 || !x || x > IL_MAX_F) goto bad;
         if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
         s = free_slot;
+        s->episode = ++episode;
         strcpy(s->name, name);
         s->nf = (int)x;
         s->compose = !strcmp(op, "compose");
         il_rebuild(s);
     } else if (!s) { puts("[glearn] active status=missing"); return; }
-    else if ((!strcmp(op, "auto") || !strcmp(op, "cautious")) && fields == 2) {
-        s->automatic = !strcmp(op, "cautious") ? IL_CAUTIOUS : IL_AUTO;
+    else if ((!strcmp(op, "auto") || !strcmp(op, "cautious") || !strcmp(op, "adapt")) && fields == 2) {
+        s->automatic = !strcmp(op, "adapt") ? IL_ADAPT : !strcmp(op, "cautious") ? IL_CAUTIOUS : IL_AUTO;
     } else if (!strcmp(op, "drop") && fields == 2) {
         memset(s, 0, sizeof *s); puts("[glearn] active status=dropped"); return;
     } else if (!strcmp(op, "teach") && fields == 4 && x < (1u << s->nf) && strchr("+-?", sign[0])) {
-        s->label[x] = sign[0] == '?' ? 0 : sign[0] == '+' ? 1 : -1;
-        il_rebuild(s);
+        il_feedback(s, tasks, sizeof tasks / sizeof tasks[0], (unsigned)x,
+                    sign[0] == '?' ? 0 : sign[0] == '+' ? 1 : -1);
     } else if (!strcmp(op, "predict") && fields == 3 && x < (1u << s->nf)) {
         int yes = il_votes(s, (unsigned)x);
         printf("[glearn] active=%s predict=%s live=%d\n", name,
@@ -461,10 +534,12 @@ static inline void il_active(const char *arg) {
     if (s->prior_terms) printf(" prior=%s", il_prior_valid(s) ? "consistent" : "rejected");
     if (selected) printf(" auto=%s", selected);
     if (s->automatic == IL_CAUTIOUS) printf(" mode=cautious");
+    if (s->automatic == IL_ADAPT) printf(" mode=adapt policy=%s",
+        !s->prior_terms ? "independent" : s->guided ? "guided" : "cautious");
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | auto|cautious NAME | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | auto|cautious|adapt NAME | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {

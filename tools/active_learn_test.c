@@ -129,7 +129,53 @@ static void auto_matrix(const unsigned truth[32], int mode) {
                i,pairs[i],base[i],steps[i],worse[i],mode);
 }
 
+static void drift_stream(void) {
+    /* One source, recurring targets, unrelated targets, then recurrence.
+     * Use identical targets for all policies. No target labels at query time. */
+    static IlSession tasks[2];
+    IlSession *src = &tasks[0], *dst = &tasks[1];
+    const unsigned truth[] = {0x8888, 0x4444, 0x2222, 0xaaaa, 0xcccc};
+    for (int mode = 0; mode <= IL_ADAPT; ++mode) {
+        *src = (IlSession){.nf=4, .episode=1};
+        for (int x = 0; x < 16; ++x) src->label[x] = truth[0] & (1u << x) ? 1 : -1;
+        il_rebuild(src);
+        for (int phase = 0; phase < 3; ++phase) {
+            int steps = 0, first_switch = -1;
+            for (int t = 0; t < 16; ++t) {
+                unsigned target = truth[phase == 1 ? t % 4 + 1 : 0];
+                *dst = (IlSession){.nf=4, .automatic=mode, .episode=2u + (unsigned)(16*phase+t)};
+                il_rebuild(dst);
+                while (dst->count > 1) {
+                    const char *chosen;
+                    int x = mode ? il_auto_query(dst, tasks, 2, &chosen) : il_query(dst);
+                    assert(x >= 0 && !dst->label[x]);
+                    il_feedback(dst, tasks, 2, (unsigned)x, target & (1u << x) ? 1 : -1);
+                    ++steps;
+                }
+                for (unsigned x = 0; x < 16; ++x) {
+                    assert(il_votes(dst, x) == (int)((target >> x) & 1));
+                    assert(il_votes(src, x) == (int)((truth[0] >> x) & 1));
+                }
+                if (mode == IL_ADAPT && first_switch < 0 && il_trusted(src) == (phase != 1))
+                    first_switch = t + 1;
+            }
+            printf("drift mode=%d phase=%d steps=%d switch=%d\n", mode, phase, steps, first_switch);
+        }
+    }
+    assert(il_trusted(src));
+    IlTrial *last = &src->history[(src->cursor + IL_HISTORY - 1) % IL_HISTORY];
+    assert(last->episode == dst->episode);
+    unsigned cursor = src->cursor;
+    il_feedback(dst, tasks, 2, last->mask, -last->expected);
+    assert(last->observed == -last->expected && src->cursor == cursor);
+    il_feedback(dst, tasks, 2, last->mask, 0);
+    assert(!last->observed && src->cursor == cursor);
+    il_feedback(src, tasks, 2, 0, 1);
+    assert(!il_trusted(src));
+}
+
 int main(void) {
+    drift_stream();
     test_composition();
     unsigned truths[32];
     unsigned bits[] = {0xaaaa, 0xcccc, 0xf0f0, 0xff00};
