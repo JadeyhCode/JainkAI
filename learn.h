@@ -272,18 +272,27 @@ static inline int il_prior_valid(const IlSession *s) {
     return 1;
 }
 
+enum { IL_AUTO = 1, IL_CAUTIOUS = 2 };
+
 static inline int il_query(const IlSession *s) {
-    int best = -1, gain = 0;
+    int best = -1, gain = 0, tie = 0;
     /* Ask which experiment eliminates most rivals if the source transfers.
      * A contradiction immediately restores the minimax strategy. */
     int guided = il_prior_valid(s);
+    int cautious = guided && s->automatic == IL_CAUTIOUS;
     for (unsigned x = 0; x < (1u << s->nf) && s->count > 1; ++x) {
         if (s->label[x]) continue;
         int yes = il_votes(s, x), no = s->count - yes;
         if (!yes || !no) continue;
-        int score = guided ? (il_prior_yes(s, x) ? no : yes) : (yes < no ? yes : no);
-        if (score > gain) { gain = score; best = (int)x; }
-        if (gain == (guided ? s->count - 1 : s->count / 2)) break;
+        int guaranteed = yes < no ? yes : no;
+        int predicted = guided ? (il_prior_yes(s, x) ? no : yes) : 0;
+        int score = guided && !cautious ? predicted : guaranteed;
+        if (score > gain || (cautious && score == gain && predicted > tie)) {
+            gain = score; tie = predicted; best = (int)x;
+        }
+        if (cautious) {
+            if (gain == s->count / 2 && tie == s->count - gain) break;
+        } else if (gain == (guided ? s->count - 1 : s->count / 2)) break;
     }
     return best;
 }
@@ -319,8 +328,9 @@ static inline int il_auto_query(IlSession *dst, const IlSession *tasks, size_t n
         }
         choice = src;
     }
+    int mode = dst->automatic;
     if (choice && il_transfer(dst, choice)) {
-        dst->automatic = 1;
+        dst->automatic = mode;
         *selected = choice->name;
     }
     return il_query(dst);
@@ -428,8 +438,8 @@ static inline void il_active(const char *arg) {
         s->compose = !strcmp(op, "compose");
         il_rebuild(s);
     } else if (!s) { puts("[glearn] active status=missing"); return; }
-    else if (!strcmp(op, "auto") && fields == 2) {
-        s->automatic = 1;
+    else if ((!strcmp(op, "auto") || !strcmp(op, "cautious")) && fields == 2) {
+        s->automatic = !strcmp(op, "cautious") ? IL_CAUTIOUS : IL_AUTO;
     } else if (!strcmp(op, "drop") && fields == 2) {
         memset(s, 0, sizeof *s); puts("[glearn] active status=dropped"); return;
     } else if (!strcmp(op, "teach") && fields == 4 && x < (1u << s->nf) && strchr("+-?", sign[0])) {
@@ -450,10 +460,11 @@ static inline void il_active(const char *arg) {
     if (s->paired) printf(" form=or");
     if (s->prior_terms) printf(" prior=%s", il_prior_valid(s) ? "consistent" : "rejected");
     if (selected) printf(" auto=%s", selected);
+    if (s->automatic == IL_CAUTIOUS) printf(" mode=cautious");
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | auto NAME | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | auto|cautious NAME | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {

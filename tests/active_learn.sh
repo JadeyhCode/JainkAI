@@ -46,7 +46,10 @@ session '::glearn active new a 2' '::glearn active teach a 0 -' \
     '::glearn active new c 2' '::glearn active auto c' \
     '::glearn active teach c 0 -' '::glearn active teach c 1 +' \
     '::glearn active predict c 3' '::glearn active teach c 1 -' \
-    '::glearn active drop b' '::glearn active ask c'
+    '::glearn active cautious c' '::glearn active drop b' '::glearn active ask c' \
+    '::glearn active transfer c -' '::glearn active ask c'
+grep -Fq 'prior=consistent auto=b mode=cautious' "$tmp/out"
+[ "$(grep -Fc 'mode=cautious' "$tmp/out")" -eq 2 ]
 grep -Fq 'auto=ambiguous' "$tmp/out"
 grep -q 'prior=consistent auto=a$' "$tmp/out"
 grep -q 'prior=consistent auto=b$' "$tmp/out"

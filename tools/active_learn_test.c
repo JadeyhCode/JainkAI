@@ -83,7 +83,7 @@ static void transfer_matrix(const unsigned truths[32]) {
            baseline[0], warm[0], baseline[1], warm[1], faster, slower, max_extra);
 }
 
-static void auto_matrix(const unsigned truth[32]) {
+static void auto_matrix(const unsigned truth[32], int mode) {
     static IlSession pool[32];
     int cold[32], pairs[2] = {0}, base[2] = {0}, steps[2] = {0}, worse[2] = {0};
     for (int i = 0; i < 32; ++i) {
@@ -96,13 +96,20 @@ static void auto_matrix(const unsigned truth[32]) {
     for (int a = 0; a < 32; ++a) for (int b = a + 1; b < 32; ++b) {
         IlSession sources[2] = {pool[a], pool[b]};
         for (int t = 0; t < 32; ++t) {
-            IlSession dst = {.nf = 4, .automatic = 1};
+            IlSession dst = {.nf = 4, .automatic = mode};
             il_rebuild(&dst);
             int match = t == a || t == b, queries = 0;
             while (dst.count > 1) {
                 const char *source;
                 int x = il_auto_query(&dst, sources, 2, &source);
                 assert(x >= 0 && !dst.label[x] && queries < 16);
+                assert(dst.automatic == mode);
+                if (mode == IL_CAUTIOUS) {
+                    /* Independent of which label the environment returns. */
+                    int gap = abs(2 * il_votes(&dst, (unsigned)x) - dst.count);
+                    for (unsigned y = 0; y < 16; ++y)
+                        if (!dst.label[y]) assert(gap <= abs(2 * il_votes(&dst, y) - dst.count));
+                }
                 if (!queries) assert(!strcmp(source, "none"));
                 if (match && dst.prior_terms) assert(!strcmp(source, pool[t].name));
                 dst.label[x] = truth[t] & (1u << x) ? 1 : -1;
@@ -118,7 +125,8 @@ static void auto_matrix(const unsigned truth[32]) {
         assert(!memcmp(sources + 1, &pool[b], sizeof pool[b]));
     }
     for (int i = 0; i < 2; ++i)
-        printf("auto match=%d cases=%d cold=%d guided=%d slower=%d\n", i,pairs[i],base[i],steps[i],worse[i]);
+        printf("auto match=%d cases=%d cold=%d guided=%d slower=%d mode=%d\n",
+               i,pairs[i],base[i],steps[i],worse[i],mode);
 }
 
 int main(void) {
@@ -141,7 +149,8 @@ int main(void) {
     }
     assert(tasks == 32 && total[1] < total[0]);
     transfer_matrix(truths);
-    auto_matrix(truths);
+    auto_matrix(truths, IL_AUTO);
+    auto_matrix(truths, IL_CAUTIOUS);
     IlSession wide = {.nf = IL_MAX_F};
     il_rebuild(&wide);
     assert(wide.count == 288 && il_query(&wide) >= 0);
