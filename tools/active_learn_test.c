@@ -229,6 +229,60 @@ static void plan_matrix(const unsigned truth[32]) {
     printf("plan tasks=32 steps=%d worst=%d better_splits=%d\n", total, worst, improved);
 }
 
+static int replay_remaining(const IlSession *initial, const IlSession *source, unsigned truth) {
+    IlSession s = *initial;
+    if (source) assert(il_transfer(&s, source));
+    int n = 0;
+    while (s.count > 1) {
+        int x = il_query(&s);
+        assert(x >= 0 && !s.label[x]);
+        s.label[x] = truth & (1u << x) ? 1 : -1;
+        il_rebuild(&s);
+        ++n;
+    }
+    assert(s.count == 1);
+    return n;
+}
+
+static void compare_matrix(const unsigned truth[32]) {
+    int states = 0, paths = 0, risky = 0;
+    for (int i = 0; i < 32; ++i) {
+        IlSession src = {.nf=4}, s = {.nf=4};
+        for (unsigned x = 0; x < 16; ++x) src.label[x] = truth[i] & (1u << x) ? 1 : -1;
+        il_rebuild(&src);
+        il_rebuild(&s);
+        IlGain g;
+        assert(!strcmp(il_compare(&s, &src, 1, &g), "budget"));
+        while (s.count > 1) {
+            IlSession before = s;
+            assert(!strcmp(il_compare(&s, &src, 2000000u, &g), "ok"));
+            assert(!memcmp(&before, &s, sizeof s));
+            IlGain ref = {.low=17, .high=-17};
+            int live = 0;
+            for (int j = 0; j < 32; ++j) {
+                int consistent = 1;
+                for (unsigned x = 0; x < 16; ++x)
+                    if (s.label[x] && (s.label[x] > 0) != (int)((truth[j] >> x) & 1)) consistent = 0;
+                if (!consistent) continue;
+                int a = replay_remaining(&s, NULL, truth[j]);
+                int b = replay_remaining(&s, &src, truth[j]);
+                if (a-b < ref.low) ref.low = a-b;
+                if (a-b > ref.high) ref.high = a-b;
+                ref.wins += a>b; ref.losses += a<b; ref.cold += a; ref.guided += b;
+                ++live;
+            }
+            assert(live == s.count && ref.low == g.low && ref.high == g.high);
+            assert(ref.wins == g.wins && ref.losses == g.losses && ref.cold == g.cold && ref.guided == g.guided);
+            ++states; paths += live; risky += g.low < 0 && g.high > 0;
+            int x = il_query(&s);
+            s.label[x] = src.label[x];
+            il_rebuild(&s);
+        }
+        assert(!strcmp(il_compare(&s, &src, 1, &g), "ok") && !g.low && !g.high);
+    }
+    printf("compare states=%d paths=%d mixed=%d\n", states, paths, risky);
+}
+
 int main(void) {
     drift_stream();
     test_composition();
@@ -250,6 +304,7 @@ int main(void) {
     }
     assert(tasks == 32 && total[1] < total[0]);
     plan_matrix(truths);
+    compare_matrix(truths);
     transfer_matrix(truths);
     auto_matrix(truths, IL_AUTO);
     auto_matrix(truths, IL_CAUTIOUS);

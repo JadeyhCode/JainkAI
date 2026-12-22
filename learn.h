@@ -514,6 +514,62 @@ invalid:
     return 0;
 }
 
+/* Evaluate two complete question trees on exactly the same live rules.
+ * Work lists contain hypothesis indices only: no simulated observations
+ * are written to either task. A branch that contradicts the source uses
+ * independent minimax selection from then on. */
+#define IL_COMPARE_MAX 128
+typedef struct { int low, high, wins, losses, cold, guided; } IlGain;
+static inline int il_cost_tree(const IlSession *s, const IlSession *src, int *ids,
+                               int n, int depth, int *cost, unsigned *budget) {
+    if (n == 1) { cost[ids[0]] = depth; return 1; }
+    int best = -1, score = 0;
+    for (unsigned x = 0; x < (1u << s->nf); ++x) {
+        if (s->label[x]) continue;
+        if (*budget < (unsigned)n) return 0;
+        *budget -= (unsigned)n;
+        int yes = 0;
+        for (int i = 0; i < n; ++i) yes += il_vote_at(s, ids[i], x);
+        int no = n - yes;
+        if (!yes || !no) continue;
+        int gain = src ? (il_votes(src, x) ? no : yes) : (yes < no ? yes : no);
+        if (gain > score) { score = gain; best = (int)x; }
+        if (score == (src ? n - 1 : n / 2)) break;
+    }
+    if (best < 0) return 0;
+    int split = 0;
+    for (int i = 0; i < n; ++i) if (!il_vote_at(s, ids[i], (unsigned)best)) {
+        int tmp = ids[split]; ids[split++] = ids[i]; ids[i] = tmp;
+    }
+    int positive = src && il_votes(src, (unsigned)best);
+    return il_cost_tree(s, positive ? NULL : src, ids, split, depth+1, cost, budget) &&
+           il_cost_tree(s, positive ? src : NULL, ids+split, n-split, depth+1, cost, budget);
+}
+
+static inline const char *il_compare(const IlSession *s, const IlSession *src,
+                                     unsigned budget, IlGain *out) {
+    *out = (IlGain){0};
+    if (!src || s == src || src->count != 1 || src->nf != s->nf ||
+        (src->paired && !s->compose)) return "incompatible";
+    if (!s->count) return "conflict";
+    if (s->count > IL_COMPARE_MAX) return "budget";
+    for (unsigned x = 0; x < (1u << s->nf); ++x)
+        if (s->label[x] && il_votes(src, x) != (s->label[x] > 0)) return "rejected";
+    int ids[IL_COMPARE_MAX], cold[IL_COMPARE_MAX], guided[IL_COMPARE_MAX];
+    for (int i = 0; i < s->count; ++i) ids[i] = i;
+    if (!il_cost_tree(s, NULL, ids, s->count, 0, cold, &budget) ||
+        !il_cost_tree(s, src, ids, s->count, 0, guided, &budget)) return "budget";
+    for (int i = 0; i < s->count; ++i) {
+        int delta = cold[i] - guided[i];
+        if (!i || delta < out->low) out->low = delta;
+        if (!i || delta > out->high) out->high = delta;
+        out->wins += delta > 0;
+        out->losses += delta < 0;
+        out->cold += cold[i]; out->guided += guided[i];
+    }
+    return "ok";
+}
+
 static inline void il_active(const char *arg) {
     static IlSession tasks[8];
     static unsigned long long episode;
@@ -527,6 +583,20 @@ static inline void il_active(const char *arg) {
     for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i) {
         if (!tasks[i].nf) free_slot = &tasks[i];
         else if (!strcmp(tasks[i].name, name)) s = &tasks[i];
+    }
+    if (!strcmp(op, "compare")) {
+        if (!s) { puts("[glearn] active status=missing"); return; }
+        const IlSession *src = NULL;
+        for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i)
+            if (tasks[i].nf && !strcmp(tasks[i].name, rest)) src = &tasks[i];
+        IlGain g;
+        const char *status = il_compare(s, src, 2000000u, &g);
+        printf("[glearn] active=%s compare=%s", name, status);
+        if (!strcmp(status, "ok"))
+            printf(" live=%d savings=%d..%d faster=%d slower=%d cold=%d guided=%d",
+                   s->count, g.low, g.high, g.wins, g.losses, g.cold, g.guided);
+        putchar('\n');
+        return;
     }
     if (!strcmp(op, "transfer")) {
         if (!s) { puts("[glearn] active status=missing"); return; }
@@ -606,7 +676,7 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask|plan NAME | predict NAME MASK | auto|cautious|adapt NAME | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask|plan NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {
