@@ -9,7 +9,7 @@ for result in 'one predict=+ live=1' 'two predict=unknown live=2' 'one predict=c
               'one predict=- live=1' 'one live=2 status=query mask=0 yes=1' 'status=missing'; do
     grep -Fq "$result" "$tmp/out"
 done
-grep -E '^(tasks=|composition:|transfer cold|auto match|drift mode|plan tasks|compare states)' "$tmp/out"
+grep -E '^(tasks=|composition:|transfer cold|auto match|drift mode|plan tasks|compare states|concept cases)' "$tmp/out"
 bin=${AIP_ACTIVE_BIN:-./build_aip}
 session() {
     printf '%s\n' "$@" '::quit' | "$bin" --model model.bin > "$tmp/out"

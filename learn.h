@@ -148,6 +148,8 @@ typedef struct {
     char name[IL_LEN];
     int nf;
     signed char label[1u << IL_MAX_F]; /* zero unknown, +/-1 observed */
+    int derived;
+    unsigned long long concept_bits; /* snapshot, indexed by raw input, nf <= 6 */
     IlHyp live[IL_ATOMS];
     IlPair pairs[IL_PAIRS];
     int compose, paired;
@@ -220,17 +222,43 @@ static inline void il_compose(IlSession *s, int atoms) {
     s->paired = s->count > 0;
 }
 
+static inline unsigned il_features(const IlSession *s, unsigned x) {
+    if (!s->derived) return x;
+    return x | ((unsigned)((s->concept_bits >> x) & 1u) << s->nf);
+}
+
+/* Dependent features create aliases. Keep a single vote per behavior on
+ * realizable raw inputs; never ask the user for an invented feature bit. */
+static inline void il_unique_atoms(IlSession *s) {
+    unsigned long long tables[IL_ATOMS];
+    int keep = 0;
+    for (int i = 0; i < s->count; ++i) {
+        unsigned long long table = 0;
+        for (unsigned x = 0; x < (1u << s->nf); ++x)
+            if (il_match(s->live[i], il_features(s, x))) table |= 1ull << x;
+        int j = 0;
+        while (j < keep && tables[j] != table) ++j;
+        if (j == keep) {
+            tables[keep] = table;
+            s->live[keep++] = s->live[i];
+        }
+    }
+    s->count = keep;
+}
+
 static inline void il_rebuild(IlSession *s) {
     s->paired = 0;
     s->count = 0;
-    for (int i = 0; i < s->nf; ++i) {
+    int width = s->nf + s->derived;
+    for (int i = 0; i < width; ++i) {
         unsigned a = 1u << i;
-        for (int j = i; j < s->nf; ++j) {
+        for (int j = i; j < width; ++j) {
             unsigned b = 1u << j;
             for (int k = 0; k < (i == j ? 2 : 4); ++k)
                 s->live[s->count++] = (IlHyp){a | b, (k & 1 ? a : 0) | (k & 2 ? b : 0)};
         }
     }
+    if (s->derived) il_unique_atoms(s);
     int atoms = s->count;
     IlHyp original[IL_ATOMS];
     if (s->compose) memcpy(original, s->live, (size_t)atoms * sizeof *original);
@@ -239,7 +267,7 @@ static inline void il_rebuild(IlSession *s) {
         int keep = 0;
         for (int i = 0; i < s->count; ++i) {
             IlHyp h = s->live[i];
-            if (((x & h.mask) == h.value) == (s->label[x] > 0))
+            if (il_match(h, il_features(s, x)) == (s->label[x] > 0))
                 s->live[keep++] = h;
         }
         s->count = keep;
@@ -251,7 +279,7 @@ static inline void il_rebuild(IlSession *s) {
 }
 
 static inline int il_vote_at(const IlSession *s, int i, unsigned x) {
-    if (!s->paired) return il_match(s->live[i], x);
+    if (!s->paired) return il_match(s->live[i], il_features(s, x));
     IlPair p = s->pairs[i];
     return il_match(s->live[p.a], x) || il_match(s->live[p.b], x);
 }
@@ -262,9 +290,22 @@ static inline int il_votes(const IlSession *s, unsigned x) {
     return yes;
 }
 
+static inline int il_derive(IlSession *dst, const IlSession *src) {
+    if (dst->nf || !src || src->count != 1 || src->nf < 1 || src->nf > 6) return 0;
+    unsigned long long bits = 0;
+    for (unsigned x = 0; x < (1u << src->nf); ++x)
+        if (il_votes(src, x)) bits |= 1ull << x;
+    memset(dst, 0, sizeof *dst);
+    dst->nf = src->nf;
+    dst->derived = 1;
+    dst->concept_bits = bits;
+    il_rebuild(dst);
+    return 1;
+}
+
 static inline int il_transfer(IlSession *dst, const IlSession *src) {
     if (src == dst || src->nf != dst->nf || src->count != 1 ||
-        (src->paired && !dst->compose)) return 0;
+        src->derived || (src->paired && !dst->compose)) return 0;
     dst->automatic = 0;
     dst->prior_terms = src->paired ? 2 : 1;
     dst->prior[0] = src->live[src->paired ? src->pairs[0].a : 0];
@@ -412,7 +453,7 @@ static inline int il_auto_query(IlSession *dst, const IlSession *tasks, size_t n
     const IlSession *choice = NULL;
     for (size_t i = 0; i < n; ++i) {
         const IlSession *src = &tasks[i];
-        if (src == dst || src->nf != dst->nf || src->count != 1 ||
+        if (src == dst || src->nf != dst->nf || src->count != 1 || src->derived ||
             (src->paired && !dst->compose)) continue;
         int consistent = 1;
         for (unsigned x = 0; x < (1u << dst->nf); ++x)
@@ -450,6 +491,7 @@ static inline int il_auto_query(IlSession *dst, const IlSession *tasks, size_t n
 
 /* Store outcomes oldest first, never transient task IDs or pending bets. */
 static inline int il_save_session(const IlSession *s, const char *path) {
+    if (s->derived) return 0; /* IL2 cannot represent a concept snapshot */
     FILE *f = fopen(path, "wbx");
     if (!f) return 0;
     int ok = fprintf(f, "IL2 %s %d %d\n", s->name, s->nf, s->compose) > 0;
@@ -549,7 +591,7 @@ static inline int il_cost_tree(const IlSession *s, const IlSession *src, int *id
 static inline const char *il_compare(const IlSession *s, const IlSession *src,
                                      unsigned budget, IlGain *out) {
     *out = (IlGain){0};
-    if (!src || s == src || src->count != 1 || src->nf != s->nf ||
+    if (!src || s == src || src->count != 1 || src->nf != s->nf || src->derived ||
         (src->paired && !s->compose)) return "incompatible";
     if (!s->count) return "conflict";
     if (s->count > IL_COMPARE_MAX) return "budget";
@@ -583,6 +625,18 @@ static inline void il_active(const char *arg) {
     for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i) {
         if (!tasks[i].nf) free_slot = &tasks[i];
         else if (!strcmp(tasks[i].name, name)) s = &tasks[i];
+    }
+    if (!strcmp(op, "derive")) {
+        if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
+        const IlSession *src = NULL;
+        for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i)
+            if (tasks[i].nf && !strcmp(tasks[i].name, rest)) src = &tasks[i];
+        if (!il_derive(free_slot, src)) { puts("[glearn] active status=incompatible"); return; }
+        s = free_slot;
+        strcpy(s->name, name);
+        s->episode = ++episode;
+        strcpy(op, "ask");
+        rest = "";
     }
     if (!strcmp(op, "compare")) {
         if (!s) { puts("[glearn] active status=missing"); return; }
@@ -668,6 +722,7 @@ static inline void il_active(const char *arg) {
            !s->count ? "conflict" : s->count == 1 ? "identified" : "query");
     if (next >= 0) printf(" mask=%d yes=%d", next, il_votes(s, (unsigned)next));
     if (s->paired) printf(" form=or");
+    if (s->derived) printf(" feature=concept");
     if (s->prior_terms) printf(" prior=%s", il_prior_valid(s) ? "consistent" : "rejected");
     if (selected) printf(" auto=%s", selected);
     if (s->automatic == IL_CAUTIOUS) printf(" mode=cautious");
@@ -676,7 +731,7 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask|plan NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | derive NAME SOURCE | teach NAME MASK +|-|? | ask|plan NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {

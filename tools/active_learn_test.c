@@ -283,7 +283,58 @@ static void compare_matrix(const unsigned truth[32]) {
     printf("compare states=%d paths=%d mixed=%d\n", states, paths, risky);
 }
 
+static int concept_answer(unsigned x, unsigned mask, unsigned gates) {
+    unsigned v = x & mask;
+    return v && (v & (v-1)) == 0 && (x & gates) == gates ? 1 : -1;
+}
+
+static void concept_matrix(void) {
+    int cases = 0, total = 0, held = 0;
+    for (unsigned i = 0; i < 4; ++i) for (unsigned j = i+1; j < 4; ++j) {
+        unsigned mask = (1u << i) | (1u << j);
+        IlSession src = {.nf=4, .compose=1};
+        for (unsigned x = 0; x < 16; ++x) src.label[x] = (signed char)concept_answer(x,mask,0);
+        il_rebuild(&src);
+        assert(src.paired && src.count == 1);
+        for (unsigned k = 0; k < 4; ++k) {
+            unsigned gate = 1u << k;
+            if (mask & gate) continue;
+            IlSession flat = {.nf=4, .compose=1}, first = {0}, second = {0};
+            for (unsigned x = 0; x < 16; ++x) flat.label[x] = (signed char)concept_answer(x,mask,gate);
+            il_rebuild(&flat);
+            assert(flat.count == 0); /* no two-literal implicant */
+            assert(il_derive(&first, &src));
+            assert(!il_derive(&second, &first));
+            for (int level = 0; level < 2; ++level) {
+                IlSession *s = level ? &second : &first;
+                unsigned gates = level ? (15u ^ mask) : gate;
+                if (level) {
+                    assert(il_derive(s, &first));
+                    memset(&first, 0, sizeof first); /* no live dependency */
+                }
+                while (s->count > 1) {
+                    int x = il_query(s);
+                    assert(x >= 0 && x < 16 && !s->label[x]);
+                    s->label[x] = (signed char)concept_answer((unsigned)x, mask, gates);
+                    il_rebuild(s);
+                    ++total;
+                }
+                assert(s->count == 1);
+                for (unsigned x = 0; x < 16; ++x) {
+                    assert(il_votes(s,x) == (concept_answer(x,mask,gates) > 0));
+                    held += !s->label[x];
+                }
+                ++cases;
+            }
+        }
+    }
+    IlSession wide = {.nf=7, .count=1}, dst = {0};
+    assert(!il_derive(&dst, &wide) && !dst.nf);
+    printf("concept cases=%d feedback=%d held=%d\n", cases, total, held);
+}
+
 int main(void) {
+    concept_matrix();
     drift_stream();
     test_composition();
     unsigned truths[32];
