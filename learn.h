@@ -145,6 +145,8 @@ typedef struct {
     IlHyp live[IL_ATOMS];
     IlPair pairs[IL_PAIRS];
     int compose, paired;
+    int prior_terms;
+    IlHyp prior[2]; /* copied rule, never evidence */
     int count;
 } IlSession;
 
@@ -249,14 +251,38 @@ static inline int il_votes(const IlSession *s, unsigned x) {
     return yes;
 }
 
+static inline int il_transfer(IlSession *dst, const IlSession *src) {
+    if (src == dst || src->nf != dst->nf || src->count != 1 ||
+        (src->paired && !dst->compose)) return 0;
+    dst->prior_terms = src->paired ? 2 : 1;
+    dst->prior[0] = src->live[src->paired ? src->pairs[0].a : 0];
+    if (src->paired) dst->prior[1] = src->live[src->pairs[0].b];
+    return 1;
+}
+
+static inline int il_prior_yes(const IlSession *s, unsigned x) {
+    return il_match(s->prior[0], x) || (s->prior_terms == 2 && il_match(s->prior[1], x));
+}
+
+static inline int il_prior_valid(const IlSession *s) {
+    if (!s->prior_terms) return 0;
+    for (unsigned x = 0; x < (1u << s->nf); ++x)
+        if (s->label[x] && il_prior_yes(s, x) != (s->label[x] > 0)) return 0;
+    return 1;
+}
+
 static inline int il_query(const IlSession *s) {
     int best = -1, gain = 0;
+    /* Ask which experiment eliminates most rivals if the source transfers.
+     * A contradiction immediately restores the minimax strategy. */
+    int guided = il_prior_valid(s);
     for (unsigned x = 0; x < (1u << s->nf) && s->count > 1; ++x) {
         if (s->label[x]) continue;
         int yes = il_votes(s, x), no = s->count - yes;
-        int worst = yes < no ? yes : no;
-        if (worst > gain) { gain = worst; best = (int)x; }
-        if (gain == s->count / 2) break;
+        if (!yes || !no) continue;
+        int score = guided ? (il_prior_yes(s, x) ? no : yes) : (yes < no ? yes : no);
+        if (score > gain) { gain = score; best = (int)x; }
+        if (gain == (guided ? s->count - 1 : s->count / 2)) break;
     }
     return best;
 }
@@ -322,6 +348,18 @@ static inline void il_active(const char *arg) {
         if (!tasks[i].nf) free_slot = &tasks[i];
         else if (!strcmp(tasks[i].name, name)) s = &tasks[i];
     }
+    if (!strcmp(op, "transfer")) {
+        if (!s) { puts("[glearn] active status=missing"); return; }
+        if (!strcmp(rest, "-")) s->prior_terms = 0;
+        else {
+            const IlSession *src = NULL;
+            for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i)
+                if (tasks[i].nf && !strcmp(tasks[i].name, rest)) src = &tasks[i];
+            if (!src || !il_transfer(s, src)) { puts("[glearn] active status=incompatible"); return; }
+        }
+        strcpy(op, "ask");
+        rest = "";
+    }
     if (!strcmp(op, "save")) {
         if (!*rest) goto bad;
         printf("[glearn] active=%s status=%s\n", name,
@@ -367,10 +405,11 @@ static inline void il_active(const char *arg) {
            !s->count ? "conflict" : s->count == 1 ? "identified" : "query");
     if (next >= 0) printf(" mask=%d yes=%d", next, il_votes(s, (unsigned)next));
     if (s->paired) printf(" form=or");
+    if (s->prior_terms) printf(" prior=%s", il_prior_valid(s) ? "consistent" : "rejected");
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {

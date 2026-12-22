@@ -9,7 +9,7 @@ for result in 'one predict=+ live=1' 'two predict=unknown live=2' 'one predict=c
               'one predict=- live=1' 'one live=2 status=query mask=0 yes=1' 'status=missing'; do
     grep -Fq "$result" "$tmp/out"
 done
-grep -E '^(tasks=|composition:)' "$tmp/out"
+grep -E '^(tasks=|composition:|transfer cold)' "$tmp/out"
 bin=${AIP_ACTIVE_BIN:-./build_aip}
 session() {
     printf '%s\n' "$@" '::quit' | "$bin" --model model.bin > "$tmp/out"
@@ -29,6 +29,14 @@ session "::glearn active load rule $tmp/bad" "::glearn active load other $tmp/st
 grep -Fq 'active=rule live=1 status=identified form=or' "$tmp/out"
 grep -Fq 'active=rule predict=+ live=1' "$tmp/out"
 grep -Fq 'active status=exists' "$tmp/out"
-session "::glearn active load rule $tmp/next" '::glearn active predict rule 6'
+session "::glearn active load rule $tmp/next" '::glearn active predict rule 6' \
+    '::glearn active new target 3' '::glearn active transfer target rule' \
+    '::glearn active predict target 6' '::glearn active drop rule' \
+    '::glearn active teach target 6 +' '::glearn active teach target 6 ?' \
+    '::glearn active transfer target -' '::glearn active transfer target target'
 grep -Fq 'active=rule predict=- live=1' "$tmp/out"
+grep -Fq 'active=target predict=unknown live=18' "$tmp/out"
+[ "$(grep -Fc 'prior=consistent' "$tmp/out")" -eq 2 ]
+grep -Fq 'prior=rejected' "$tmp/out"
+grep -Fq 'status=incompatible' "$tmp/out"
 echo 'PASS active_learn'

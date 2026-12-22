@@ -46,8 +46,46 @@ static void test_composition(void) {
     puts("composition: unseen=4/4 revision=ok parity=conflict");
 }
 
+static void transfer_matrix(const unsigned truths[32]) {
+    int cold[32], warm[2] = {0}, baseline[2] = {0}, slower = 0, faster = 0, max_extra = 0;
+    for (int i = 0; i < 32; ++i) cold[i] = cost(truths[i], 1);
+    for (int i = 0; i < 32; ++i) {
+        IlSession src = {.nf = 4};
+        for (int x = 0; x < 16; ++x) src.label[x] = truths[i] & (1u << x) ? 1 : -1;
+        il_rebuild(&src);
+        for (int j = 0; j < 32; ++j) {
+            IlSession dst = {.nf = 4};
+            il_rebuild(&dst);
+            assert(il_transfer(&dst, &src) && dst.count == 32);
+            int n = 0;
+            while (dst.count > 1) {
+                int x = il_query(&dst);
+                assert(x >= 0 && x < 16 && !dst.label[x]);
+                dst.label[x] = truths[j] & (1u << x) ? 1 : -1;
+                il_rebuild(&dst);
+                assert(dst.count && ++n <= 16);
+            }
+            assert(il_prior_valid(&dst) == (i == j));
+            for (int x = 0; x < 16; ++x) {
+                assert(il_votes(&dst, x) == (int)((truths[j] >> x) & 1));
+                assert(il_votes(&src, x) == (int)((truths[i] >> x) & 1));
+            }
+            warm[i != j] += n;
+            baseline[i != j] += cold[j];
+            if (i != j) {
+                faster += n < cold[j]; slower += n > cold[j];
+                if (n - cold[j] > max_extra) max_extra = n - cold[j];
+            }
+        }
+    }
+    assert(warm[0] < baseline[0]);
+    printf("transfer cold/warm: same=%d/%d different=%d/%d faster=%d slower=%d max_extra=%d\n",
+           baseline[0], warm[0], baseline[1], warm[1], faster, slower, max_extra);
+}
+
 int main(void) {
     test_composition();
+    unsigned truths[32];
     unsigned bits[] = {0xaaaa, 0xcccc, 0xf0f0, 0xff00};
     int total[2] = {0}, worst[2] = {0}, tasks = 0;
     for (int i = 0; i < 8; ++i) {
@@ -60,10 +98,11 @@ int main(void) {
                 total[mode] += steps;
                 if (steps > worst[mode]) worst[mode] = steps;
             }
-            ++tasks;
+            truths[tasks++] = truth;
         }
     }
     assert(tasks == 32 && total[1] < total[0]);
+    transfer_matrix(truths);
     IlSession wide = {.nf = IL_MAX_F};
     il_rebuild(&wide);
     assert(wide.count == 288 && il_query(&wide) >= 0);
