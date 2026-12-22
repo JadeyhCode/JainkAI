@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/check" "$tmp/out" "$tmp/state" "$tmp/bad" "$tmp/next" "$tmp/history" "$tmp/revised"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/check" "$tmp/out" "$tmp/state" "$tmp/bad" "$tmp/next" "$tmp/history" "$tmp/revised" "$tmp/concept"; rmdir "$tmp"' EXIT
 gcc -std=c11 -Wall -Wextra -Werror -Wpedantic -O2 tools/active_learn_test.c -o "$tmp/check"
 "$tmp/check" > "$tmp/out"
 for result in 'one predict=+ live=1' 'two predict=unknown live=2' 'one predict=conflict live=0' \
@@ -89,4 +89,18 @@ grep -Fq 'active=trial compare=ok live=18 savings=' "$tmp/out"
 grep -Fq 'active=trial predict=unknown live=18' "$tmp/out"
 grep -Fq 'active=trial compare=rejected' "$tmp/out"
 grep -Fq 'active=trial compare=incompatible' "$tmp/out"
+# Reuse the learned XOR, do not teach labels to its child until restart.
+session "::glearn active load rule $tmp/state" '::glearn active derive child rule' \
+    '::glearn active drop rule' "::glearn active save child $tmp/concept"
+grep -Fxq 'CONCEPT 01100110' "$tmp/concept"
+grep -Fxq '????????' "$tmp/concept"
+printf 'IL3 child 3 0\n????????\nTRUST ????????\nCONCEPT 0110011X\nEND\n' > "$tmp/bad"
+session "::glearn active load child $tmp/bad" "::glearn active load child $tmp/concept" \
+    '::glearn active teach child 5 +' '::glearn active teach child 6 +' \
+    '::glearn active teach child 1 -' '::glearn active teach child 4 -' \
+    '::glearn active predict child 7' '::glearn active derive next child'
+grep -Fq 'active status=load_error' "$tmp/out"
+grep -Fq 'active=child live=1 status=identified feature=concept' "$tmp/out"
+grep -Fq 'active=child predict=- live=1' "$tmp/out"
+grep -Fq 'active=next ' "$tmp/out"
 echo 'PASS active_learn'
