@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/check" "$tmp/out" "$tmp/state" "$tmp/bad" "$tmp/next" "$tmp/history" "$tmp/revised" "$tmp/concept"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/check" "$tmp/out" "$tmp/state" "$tmp/bad" "$tmp/next" "$tmp/history" "$tmp/revised" "$tmp/concept" "$tmp/feature"; rmdir "$tmp"' EXIT
 gcc -std=c11 -Wall -Wextra -Werror -Wpedantic -O2 tools/active_learn_test.c -o "$tmp/check"
 "$tmp/check" > "$tmp/out"
 for result in 'one predict=+ live=1' 'two predict=unknown live=2' 'one predict=conflict live=0' \
@@ -120,4 +120,29 @@ session '::glearn active new seed 2' '::glearn active invent seed' \
 grep -Fq 'invent=query behaviors=16' "$tmp/out"
 grep -Fq 'invent=synthesized behaviors=1' "$tmp/out"
 grep -Fq 'active=child ' "$tmp/out"
+# The parent is XOR(a,b) AND c. At input 1 the extracted feature must
+# disagree with the parent. Learn the opposite gate after a fresh start.
+session '::glearn active new parent 3' '::glearn active teach parent 0 -' \
+    '::glearn active teach parent 1 -' '::glearn active teach parent 2 -' \
+    '::glearn active teach parent 3 -' '::glearn active teach parent 4 -' \
+    '::glearn active teach parent 5 +' '::glearn active teach parent 6 +' \
+    '::glearn active teach parent 7 -' '::glearn active invent parent' \
+    '::glearn active predict parent 1' '::glearn active extract core parent' \
+    '::glearn active drop parent' "::glearn active save core $tmp/feature"
+grep -Fq 'active=parent predict=- live=1' "$tmp/out"
+grep -Fxq 'IL4 core 3 0' "$tmp/feature"
+grep -Fxq '????????' "$tmp/feature"
+grep -Fxq 'CONCEPT 01100110' "$tmp/feature"
+printf 'IL4 core 3 0\n+???????\nTRUST ????????\nCONCEPT 01100110\nEND\n' > "$tmp/bad"
+session "::glearn active load core $tmp/bad" "::glearn active load core $tmp/feature" \
+    '::glearn active teach core 1 -' '::glearn active predict core 1' \
+    '::glearn active new other 3' '::glearn active teach other 1 +' \
+    '::glearn active teach other 2 +' '::glearn active teach other 0 -' \
+    '::glearn active teach other 5 -' '::glearn active discover other' \
+    '::glearn active predict other 3' '::glearn active predict other 6'
+grep -Fq 'active status=load_error' "$tmp/out"
+grep -Fq 'active status=read_only' "$tmp/out"
+grep -Fq 'active=core predict=+ live=1' "$tmp/out"
+grep -Fq 'discover=identified behaviors=1 source=core' "$tmp/out"
+[ "$(grep -Fc 'active=other predict=- live=1' "$tmp/out")" -eq 2 ]
 echo 'PASS active_learn'

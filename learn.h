@@ -148,7 +148,7 @@ typedef struct {
     char name[IL_LEN];
     int nf;
     signed char label[1u << IL_MAX_F]; /* zero unknown, +/-1 observed */
-    int derived;
+    int derived, frozen_feature;
     unsigned long long concept_bits; /* snapshot, indexed by raw input, nf <= 6 */
     IlHyp live[IL_ATOMS];
     IlPair pairs[IL_PAIRS];
@@ -248,6 +248,12 @@ static inline void il_unique_atoms(IlSession *s) {
 
 static inline void il_rebuild(IlSession *s) {
     s->paired = 0;
+    if (s->frozen_feature) {
+        unsigned bit = 1u << s->nf;
+        s->live[0] = (IlHyp){bit, bit};
+        s->count = 1;
+        return;
+    }
     s->count = 0;
     int width = s->nf + s->derived;
     for (int i = 0; i < width; ++i) {
@@ -288,6 +294,17 @@ static inline int il_votes(const IlSession *s, unsigned x) {
     int yes = 0;
     for (int i = 0; i < s->count; ++i) yes += il_vote_at(s, i, x);
     return yes;
+}
+
+static inline int il_extract(IlSession *dst, const IlSession *src) {
+    if (dst->nf || !src || !src->derived || src->frozen_feature || src->count != 1 ||
+        src->nf < 1 || src->nf > 6) return 0;
+    memset(dst, 0, sizeof *dst);
+    dst->nf = src->nf;
+    dst->derived = dst->frozen_feature = 1;
+    dst->concept_bits = src->concept_bits;
+    il_rebuild(dst);
+    return 1;
 }
 
 static inline int il_derive(IlSession *dst, const IlSession *src) {
@@ -341,6 +358,7 @@ static inline int il_trusted(const IlSession *src) {
 
 static inline void il_feedback(IlSession *dst, IlSession *tasks, size_t n,
                                unsigned x, int label) {
+    if (dst->frozen_feature) return;
     for (size_t i = 0; i < n; ++i) {
         IlSession *src = &tasks[i];
         if (!src->episode || src == dst) continue;
@@ -494,7 +512,8 @@ static inline int il_save_session(const IlSession *s, const char *path) {
     if (s->derived && (s->nf < 1 || s->nf > 6 || s->compose)) return 0;
     FILE *f = fopen(path, "wbx");
     if (!f) return 0;
-    int ok = fprintf(f, "IL%d %s %d %d\n", s->derived ? 3 : 2, s->name, s->nf, s->compose) > 0;
+    int version = s->frozen_feature ? 4 : s->derived ? 3 : 2;
+    int ok = fprintf(f, "IL%d %s %d %d\n", version, s->name, s->nf, s->compose) > 0;
     for (unsigned x = 0; ok && x < (1u << s->nf); ++x)
         ok = fputc("-?+"[s->label[x] + 1], f) != EOF;
     if (ok) ok = fputs("\nTRUST ", f) >= 0;
@@ -527,13 +546,14 @@ static inline int il_load_session(IlSession *slot, const char *name, const char 
     header[len] = 0;
     int version;
     if (sscanf(header, "IL%1d %23s %2d %1d", &version, saved, &nf, &compose) != 4 ||
-        version < 1 || version > 3 || (version == 3 && (nf > 6 || compose)) ||
+        version < 1 || version > 4 || (version >= 3 && (nf > 6 || compose)) ||
         strcmp(name, saved) || nf < 1 || nf > IL_MAX_F || (compose != 0 && compose != 1)) goto invalid;
     snprintf(canonical, sizeof canonical, "IL%d %s %d %d", version, saved, nf, compose);
     if (strcmp(header, canonical)) goto invalid;
     for (unsigned x = 0; x < (1u << nf); ++x) {
         int c = fgetc(f);
         if (c != '-' && c != '?' && c != '+') goto invalid;
+        if (version == 4 && c != '?') goto invalid;
         labels[x] = c == '?' ? 0 : c == '+' ? 1 : -1;
     }
     if (version >= 2) {
@@ -541,12 +561,13 @@ static inline int il_load_session(IlSession *slot, const char *name, const char 
         for (int i = 0; i < IL_HISTORY; ++i) {
             int c = fgetc(f);
             if (c != '?' && c != 'H' && c != 'M') goto invalid;
+            if (version == 4 && c != '?') goto invalid;
             /* Detached outcomes use reserved episode zero and a normalized sign. */
             history[i].expected = 1;
             history[i].observed = c == '?' ? 0 : c == 'H' ? 1 : -1;
         }
     }
-    if (version == 3) {
+    if (version >= 3) {
         for (const char *p = "\nCONCEPT "; *p; ++p) if (fgetc(f) != *p) goto invalid;
         for (unsigned x = 0; x < (1u << nf); ++x) {
             int c = fgetc(f);
@@ -561,7 +582,8 @@ static inline int il_load_session(IlSession *slot, const char *name, const char 
     strcpy(slot->name, saved);
     slot->nf = nf;
     slot->compose = compose;
-    slot->derived = version == 3;
+    slot->derived = version >= 3;
+    slot->frozen_feature = version == 4;
     slot->concept_bits = concept_bits;
     memcpy(slot->label, labels, 1u << nf);
     memcpy(slot->history, history, sizeof history);
@@ -776,12 +798,13 @@ static inline void il_active(const char *arg) {
         putchar('\n');
         return;
     }
-    if (!strcmp(op, "derive")) {
+    if (!strcmp(op, "derive") || !strcmp(op, "extract")) {
         if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
         const IlSession *src = NULL;
         for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i)
             if (tasks[i].nf && !strcmp(tasks[i].name, rest)) src = &tasks[i];
-        if (!il_derive(free_slot, src)) { puts("[glearn] active status=incompatible"); return; }
+        int created = !strcmp(op, "extract") ? il_extract(free_slot, src) : il_derive(free_slot, src);
+        if (!created) { puts("[glearn] active status=incompatible"); return; }
         s = free_slot;
         strcpy(s->name, name);
         s->episode = ++episode;
@@ -851,6 +874,7 @@ static inline void il_active(const char *arg) {
     } else if (!strcmp(op, "drop") && fields == 2) {
         memset(s, 0, sizeof *s); puts("[glearn] active status=dropped"); return;
     } else if (!strcmp(op, "teach") && fields == 4 && x < (1u << s->nf) && strchr("+-?", sign[0])) {
+        if (s->frozen_feature) { puts("[glearn] active status=read_only"); return; }
         il_feedback(s, tasks, sizeof tasks / sizeof tasks[0], (unsigned)x,
                     sign[0] == '?' ? 0 : sign[0] == '+' ? 1 : -1);
     } else if (!strcmp(op, "predict") && fields == 3 && x < (1u << s->nf)) {
@@ -872,7 +896,8 @@ static inline void il_active(const char *arg) {
            !s->count ? "conflict" : s->count == 1 ? "identified" : "query");
     if (next >= 0) printf(" mask=%d yes=%d", next, il_votes(s, (unsigned)next));
     if (s->paired) printf(" form=or");
-    if (s->derived) printf(" feature=concept");
+    if (s->frozen_feature) printf(" feature=snapshot");
+    else if (s->derived) printf(" feature=concept");
     if (s->prior_terms) printf(" prior=%s", il_prior_valid(s) ? "consistent" : "rejected");
     if (selected) printf(" auto=%s", selected);
     if (s->automatic == IL_CAUTIOUS) printf(" mode=cautious");
@@ -881,7 +906,7 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | derive NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | derive|extract NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {
