@@ -30,4 +30,18 @@ if python3 tools/v17semdebug.py --src tests/v17/bug_sum_broken.c --input '5
   echo "FAIL: single-input overfit accepted" >&2; exit 1
 fi
 
-echo "PASS v17semdebug（H1 边界 / H2 算子 / already_ok / 跨输入探针）"
+# H1 泛化：比较站点不限于循环内（三元表达式 a<b 也可修），且含同向翻转
+GEN=${TMPDIR:-/tmp}/v17sem_gen.c
+if [ -f tests/v17/gen/max3.c ]; then
+  sed 's/a>b/a<b/' tests/v17/gen/max3.c > "$GEN"
+else
+  printf '#include <stdio.h>\nint main(void){long a,b,c;if(scanf("%%ld %%ld %%ld",&a,&b,&c)!=3)return 2;long m=a<b?a:b;if(c>m)m=c;printf("%%ld\\n",m);return 0;}\n' > "$GEN"
+fi
+out=$(python3 tools/v17semdebug.py --src "$GEN" --input '3 9 4
+' --want 9 --probe '9 3 4
+:9')
+printf '%s\n' "$out" | grep -q '"status": "fixed"'
+printf '%s\n' "$out" | grep -q '"hypothesis": "H1_loop_bound"'
+rm -f "$GEN"
+
+echo "PASS v17semdebug（H1 边界 / H1 全比较站点 / H2 算子 / already_ok / 跨输入探针）"
