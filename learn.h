@@ -250,15 +250,15 @@ static inline void il_rebuild(IlSession *s) {
     }
 }
 
+static inline int il_vote_at(const IlSession *s, int i, unsigned x) {
+    if (!s->paired) return il_match(s->live[i], x);
+    IlPair p = s->pairs[i];
+    return il_match(s->live[p.a], x) || il_match(s->live[p.b], x);
+}
+
 static inline int il_votes(const IlSession *s, unsigned x) {
     int yes = 0;
-    for (int i = 0; i < s->count; ++i) {
-        if (!s->paired) yes += il_match(s->live[i], x);
-        else {
-            IlPair p = s->pairs[i];
-            yes += il_match(s->live[p.a], x) || il_match(s->live[p.b], x);
-        }
-    }
+    for (int i = 0; i < s->count; ++i) yes += il_vote_at(s, i, x);
     return yes;
 }
 
@@ -350,6 +350,49 @@ static inline int il_query(const IlSession *s) {
         if (cautious) {
             if (gain == s->count / 2 && tie == s->count - gain) break;
         } else if (gain == (guided ? s->count - 1 : s->count / 2)) break;
+    }
+    return best;
+}
+
+/* A read-only two-question decision tree. Plan only over the current
+ * version space: a later expansion to disjunctions invalidates this plan. */
+typedef struct { int first, next[2], worst; } IlPlan;
+
+static inline IlPlan il_plan(const IlSession *s, unsigned budget) {
+    IlPlan best = {-1, {-1, -1}, -1};
+    if (s->count < 2) return best;
+    unsigned limit = 1u << s->nf, free_count = 0;
+    for (unsigned x = 0; x < limit; ++x) free_count += !s->label[x];
+    /* Bound work before starting. Avoid overflow for 12-bit paired tasks. */
+    if (!free_count || budget / free_count / (free_count + 1) < (unsigned)s->count) {
+        best.first = il_query(s);
+        return best;
+    }
+    int best_first = s->count + 1;
+    for (unsigned x = 0; x < limit; ++x) {
+        if (s->label[x]) continue;
+        int yes = il_votes(s, x);
+        if (!yes || yes == s->count) continue;
+        int size[2] = {s->count - yes, yes};
+        int remaining[2] = {size[0], size[1]};
+        int next[2] = {-1, -1};
+        for (unsigned y = 0; y < limit; ++y) {
+            if (x == y || s->label[y]) continue;
+            int positive[2] = {0, 0};
+            for (int i = 0; i < s->count; ++i)
+                positive[il_vote_at(s, i, x)] += il_vote_at(s, i, y);
+            for (int b = 0; b < 2; ++b) {
+                int other = size[b] - positive[b];
+                int worst = positive[b] > other ? positive[b] : other;
+                if (worst < remaining[b]) { remaining[b] = worst; next[b] = (int)y; }
+            }
+        }
+        int worst = remaining[0] > remaining[1] ? remaining[0] : remaining[1];
+        int first = size[0] > size[1] ? size[0] : size[1];
+        if (best.first < 0 || worst < best.worst || (worst == best.worst && first < best_first)) {
+            best = (IlPlan){(int)x, {next[0], next[1]}, worst};
+            best_first = first;
+        }
     }
     return best;
 }
@@ -541,6 +584,12 @@ static inline void il_active(const char *arg) {
         printf("[glearn] active=%s predict=%s live=%d\n", name,
                !s->count ? "conflict" : !yes ? "-" : yes == s->count ? "+" : "unknown", s->count);
         return;
+    } else if (!strcmp(op, "plan") && fields == 2) {
+        IlPlan p = il_plan(s, 2000000u);
+        printf("[glearn] active=%s plan=%s first=%d if_negative=%d if_positive=%d worst=%d\n",
+               name, p.first < 0 ? "none" : p.worst < 0 ? "fallback" : "two",
+               p.first, p.next[0], p.next[1], p.worst);
+        return;
     } else if (strcmp(op, "ask") || fields != 2) goto bad;
     const char *selected = NULL;
     int next = s->automatic ? il_auto_query(s, tasks, sizeof tasks / sizeof tasks[0], &selected)
@@ -557,7 +606,7 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | auto|cautious|adapt NAME | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask|plan NAME | predict NAME MASK | auto|cautious|adapt NAME | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {

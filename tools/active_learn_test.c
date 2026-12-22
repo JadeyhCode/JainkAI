@@ -174,6 +174,61 @@ static void drift_stream(void) {
     assert(!il_trusted(src));
 }
 
+/* Verify the two possible continuations independently by filtering the
+ * external truth tables, not by trusting the learner's vote counts. */
+static void plan_matrix(const unsigned truth[32]) {
+    int total = 0, worst = 0, improved = 0;
+    for (int t = 0; t < 32; ++t) {
+        IlSession s = {.nf = 4};
+        il_rebuild(&s);
+        int steps = 0;
+        while (s.count > 1) {
+            IlPlan p = il_plan(&s, 2000000u);
+            assert(p.first >= 0 && p.first < 16 && !s.label[p.first]);
+            int optimum = 33, greedy = 33;
+            for (int x = 0; x < 16; ++x) {
+                int after = 0;
+                for (int b = 0; b < 2; ++b) {
+                    int n = 0, votes[16] = {0};
+                    for (int h = 0; h < 32; ++h) {
+                        if ((int)((truth[h] >> x) & 1) != b) continue;
+                        int valid = 1;
+                        for (int z = 0; z < 16; ++z)
+                            if (s.label[z] && (s.label[z] > 0) != (int)((truth[h] >> z) & 1)) valid = 0;
+                        if (!valid) continue;
+                        ++n;
+                        for (int y = 0; y < 16; ++y) votes[y] += (truth[h] >> y) & 1;
+                    }
+                    int left = n;
+                    for (int y = 0; y < 16; ++y) {
+                        int high = votes[y] > n - votes[y] ? votes[y] : n - votes[y];
+                        if (high < left) left = high;
+                    }
+                    if (x == p.first) {
+                        int y = p.next[b];
+                        assert(n > 0);
+                        if (n == 1) assert(y == -1);
+                        else assert(y >= 0 && y < 16 && votes[y] <= left && n - votes[y] <= left);
+                    }
+                    if (left > after) after = left;
+                }
+                if (after < optimum) optimum = after;
+                if (x == il_query(&s)) greedy = after;
+            }
+            assert(p.worst == optimum && optimum <= greedy);
+            improved += optimum < greedy;
+            s.label[p.first] = (truth[t] >> p.first) & 1 ? 1 : -1;
+            il_rebuild(&s);
+            ++steps;
+        }
+        assert(s.count == 1 && il_plan(&s, 2000000u).first == -1);
+        for (unsigned x = 0; x < 16; ++x) assert(il_votes(&s, x) == (int)((truth[t] >> x) & 1));
+        total += steps;
+        if (steps > worst) worst = steps;
+    }
+    printf("plan tasks=32 steps=%d worst=%d better_splits=%d\n", total, worst, improved);
+}
+
 int main(void) {
     drift_stream();
     test_composition();
@@ -194,12 +249,15 @@ int main(void) {
         }
     }
     assert(tasks == 32 && total[1] < total[0]);
+    plan_matrix(truths);
     transfer_matrix(truths);
     auto_matrix(truths, IL_AUTO);
     auto_matrix(truths, IL_CAUTIOUS);
     IlSession wide = {.nf = IL_MAX_F};
     il_rebuild(&wide);
     assert(wide.count == 288 && il_query(&wide) >= 0);
+    IlPlan fallback = il_plan(&wide, 2000000u);
+    assert(fallback.worst == -1 && fallback.first == il_query(&wide));
     printf("tasks=%d fixed=%d active=%d worst=%d/%d\n", tasks, total[0], total[1], worst[0], worst[1]);
     learn_cmd("active new one 1");
     learn_cmd("active new two 1");
