@@ -54,21 +54,18 @@ def expr_positions(src):
 
 
 def rel_positions(src):
+    """关系算子站点：for/while 条件内 + 所有比较表达式（排除 #include 行）。
+    v0.16c 泛化时发现 max3 的 `a<b` 在三元表达式里，不在循环内——循环限定会漏掉它。"""
     sites = []
-    for m in re.finditer(r"\b(for|while)\s*\(", src):
-        depth = 0
-        i = m.end() - 1
-        while i < len(src):
-            c = src[i]
-            if c == '(':
-                depth += 1
-            elif c == ')':
-                depth -= 1
-                if depth == 0:
-                    break
-            if c in '<>':
-                sites.append(i)
-            i += 1
+    for i, line_start in [(m.start(), m.start()) for m in re.finditer(r"<|>", src)]:
+        line_no = src.count("\n", 0, i)
+        line_end = src.find("\n", i)
+        if line_end < 0: line_end = len(src)
+        line = src[src.rfind("\n", 0, i) + 1:line_end]
+        if "#include" in line:
+            continue
+        sites.append(i)
+    return sites
     return sites
 
 
@@ -94,15 +91,15 @@ def hypotheses(src, base, want, inp, max_cands):
     # 也不再用 "差值接近输入" 的启发式门控——<= → > 会让循环整段不执行，基线=0，
     # 差值很大但正确补丁仍是 H1）。候选只有 3×关系站点数，始终先试，代价可忽略。
     for i in rel_positions(src):
-        for old in ("<=", ">=", "<", ">"):
-            if not src.startswith(old, i):
+        old = "<=" if src.startswith("<=", i) else (">=" if src.startswith(">=", i)
+             else ("<" if src.startswith("<", i) else (">" if src.startswith(">", i) else None)))
+        if old is None:
+            continue
+        for new in ("<", "<=", ">", ">="):
+            if new == old:
                 continue
-            for new in ("<", "<=", ">", ">="):
-                if new == old:
-                    continue
-                out.append(("H1_loop_bound", {"pos": i, "from": old, "to": new},
-                            src[:i] + new + src[i + len(old):]))
-            break
+            out.append(("H1_loop_bound", {"pos": i, "from": old, "to": new},
+                        src[:i] + new + src[i + len(old):]))
     prefs = number_context(base, want, inp) if base is not None else ["*", "+", "-", "/", "%"]
     sites = expr_positions(src)
     for op in prefs:
