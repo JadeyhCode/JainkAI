@@ -135,15 +135,80 @@ static inline int il_rule_ok(const IlData *d, const IlEx *e, const int fi[2], co
  * Bit i denotes feature i. Keep observations rather than destructively
  * pruning rules: a corrected label can revive an earlier hypothesis. */
 typedef struct { unsigned mask, value; } IlHyp;
+#define IL_ATOMS (2 * IL_MAX_F * IL_MAX_F)
+#define IL_PAIRS (IL_ATOMS * (IL_ATOMS - 1) / 2)
+typedef struct { unsigned short a, b; } IlPair;
 typedef struct {
     char name[IL_LEN];
     int nf;
     signed char label[1u << IL_MAX_F]; /* zero unknown, +/-1 observed */
-    IlHyp live[2 * IL_MAX_F * IL_MAX_F];
+    IlHyp live[IL_ATOMS];
+    IlPair pairs[IL_PAIRS];
+    int compose, paired;
     int count;
 } IlSession;
 
+static inline int il_match(IlHyp h, unsigned x) {
+    return (x & h.mask) == h.value;
+}
+
+/* An OR of two signed conjunctions depends on at most four bits. Canonicalize
+ * by truth table on those bits so equivalent programs get just one vote.
+ * An inessential bit can only yield a tautology or a single conjunction:
+ * fixing it to falsify one term leaves at most the other term. */
+static inline unsigned il_pair_key(IlHyp a, IlHyp b) {
+    unsigned mask = a.mask | b.mask, table = 0, row = 0, x = 0;
+    do {
+        if (il_match(a, x) || il_match(b, x)) table |= 1u << row;
+        ++row;
+        x = (x - mask) & mask;
+    } while (x);
+    if (table == (1u << row) - 1u) return 1u; /* constant true, no support bits */
+    for (unsigned bit = 1; bit < row; bit <<= 1) {
+        unsigned k = 0;
+        for (; k < row; ++k)
+            if (((table >> k) ^ (table >> (k ^ bit))) & 1u) break;
+        if (k == row) return 0;
+    }
+    return (mask << 16) | table;
+}
+
+static inline void il_compose(IlSession *s, int atoms) {
+    unsigned short eligible[IL_ATOMS];
+    unsigned positives[1u << IL_MAX_F];
+    int ne = 0, np = 0;
+    for (unsigned x = 0; x < (1u << s->nf); ++x)
+        if (s->label[x] > 0) positives[np++] = x;
+    if (!np) return;
+    /* Both terms must reject every negative; together they cover all positives. */
+    for (int i = 0; i < atoms; ++i) {
+        unsigned x = 0;
+        for (; x < (1u << s->nf); ++x)
+            if (s->label[x] < 0 && il_match(s->live[i], x)) break;
+        if (x == (1u << s->nf)) eligible[ne++] = (unsigned short)i;
+    }
+    /* At most 41328 pairs. Scratch is reused by the single-threaded CLI. */
+    static unsigned keys[65536];
+    memset(keys, 0, sizeof keys);
+    for (int i = 0; i < ne; ++i) for (int j = i + 1; j < ne; ++j) {
+        IlHyp a = s->live[eligible[i]], b = s->live[eligible[j]];
+        int k = 0;
+        for (; k < np; ++k)
+            if (!il_match(a, positives[k]) && !il_match(b, positives[k])) break;
+        if (k != np) continue;
+        unsigned key = il_pair_key(a, b);
+        if (!key) continue;
+        unsigned slot = ((key * 2654435761u) >> 16) & 65535u;
+        while (keys[slot] && keys[slot] != key) slot = (slot + 1) & 65535u;
+        if (keys[slot]) continue;
+        keys[slot] = key;
+        s->pairs[s->count++] = (IlPair){eligible[i], eligible[j]};
+    }
+    s->paired = s->count > 0;
+}
+
 static inline void il_rebuild(IlSession *s) {
+    s->paired = 0;
     s->count = 0;
     for (int i = 0; i < s->nf; ++i) {
         unsigned a = 1u << i;
@@ -153,6 +218,9 @@ static inline void il_rebuild(IlSession *s) {
                 s->live[s->count++] = (IlHyp){a | b, (k & 1 ? a : 0) | (k & 2 ? b : 0)};
         }
     }
+    int atoms = s->count;
+    IlHyp original[IL_ATOMS];
+    if (s->compose) memcpy(original, s->live, (size_t)atoms * sizeof *original);
     for (unsigned x = 0; x < (1u << s->nf) && s->count; ++x) {
         if (!s->label[x]) continue;
         int keep = 0;
@@ -163,12 +231,21 @@ static inline void il_rebuild(IlSession *s) {
         }
         s->count = keep;
     }
+    if (!s->count && s->compose) {
+        memcpy(s->live, original, (size_t)atoms * sizeof *original);
+        il_compose(s, atoms);
+    }
 }
 
 static inline int il_votes(const IlSession *s, unsigned x) {
     int yes = 0;
-    for (int i = 0; i < s->count; ++i)
-        yes += (x & s->live[i].mask) == s->live[i].value;
+    for (int i = 0; i < s->count; ++i) {
+        if (!s->paired) yes += il_match(s->live[i], x);
+        else {
+            IlPair p = s->pairs[i];
+            yes += il_match(s->live[p.a], x) || il_match(s->live[p.b], x);
+        }
+    }
     return yes;
 }
 
@@ -199,12 +276,13 @@ static inline void il_active(const char *arg) {
         if (strspn(number, "0123456789") != strlen(number) || strlen(number) > 4) goto bad;
         x = strtoul(number, NULL, 10);
     }
-    if (!strcmp(op, "new")) {
+    if (!strcmp(op, "new") || !strcmp(op, "compose")) {
         if (fields != 3 || !x || x > IL_MAX_F) goto bad;
         if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
         s = free_slot;
         strcpy(s->name, name);
         s->nf = (int)x;
+        s->compose = !strcmp(op, "compose");
         il_rebuild(s);
     } else if (!s) { puts("[glearn] active status=missing"); return; }
     else if (!strcmp(op, "drop") && fields == 2) {
@@ -222,10 +300,11 @@ static inline void il_active(const char *arg) {
     printf("[glearn] active=%s live=%d status=%s", name, s->count,
            !s->count ? "conflict" : s->count == 1 ? "identified" : "query");
     if (next >= 0) printf(" mask=%d yes=%d", next, il_votes(s, (unsigned)next));
+    if (s->paired) printf(" form=or");
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | drop NAME");
+    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {

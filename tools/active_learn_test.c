@@ -21,7 +21,33 @@ static int cost(unsigned truth, int active) {
     return n;
 }
 
+static void test_composition(void) {
+    /* A third bit is irrelevant. No single signed conjunction fits XOR. */
+    IlSession s = {.nf = 3, .compose = 1};
+    s.label[0] = -1; s.label[1] = s.label[2] = 1; s.label[3] = -1;
+    il_rebuild(&s);
+    assert(s.paired && s.count == 1 && il_query(&s) == -1);
+    for (unsigned x = 4; x < 8; ++x)
+        assert(il_votes(&s, x) == (int)((x & 1) ^ ((x >> 1) & 1)));
+    s.label[2] = -1;
+    il_rebuild(&s);
+    assert(!s.paired && s.count == 1 && il_votes(&s, 6) == 0);
+    s.label[2] = 1;
+    il_rebuild(&s);
+    assert(s.paired && il_votes(&s, 6) == 1);
+
+    /* Same disjunction expressed with and without a guard. */
+    assert(il_pair_key((IlHyp){1,1}, (IlHyp){2,2}) ==
+           il_pair_key((IlHyp){1,1}, (IlHyp){3,2}));
+    /* Every input of three-bit parity is isolated: two terms cannot fit. */
+    for (unsigned x = 0; x < 8; ++x) s.label[x] = (0x96u >> x) & 1 ? 1 : -1;
+    il_rebuild(&s);
+    assert(!s.count && il_query(&s) == -1);
+    puts("composition: unseen=4/4 revision=ok parity=conflict");
+}
+
 int main(void) {
+    test_composition();
     unsigned bits[] = {0xaaaa, 0xcccc, 0xf0f0, 0xff00};
     int total[2] = {0}, worst[2] = {0}, tasks = 0;
     for (int i = 0; i < 8; ++i) {
