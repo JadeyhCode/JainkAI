@@ -83,6 +83,44 @@ static void transfer_matrix(const unsigned truths[32]) {
            baseline[0], warm[0], baseline[1], warm[1], faster, slower, max_extra);
 }
 
+static void auto_matrix(const unsigned truth[32]) {
+    static IlSession pool[32];
+    int cold[32], pairs[2] = {0}, base[2] = {0}, steps[2] = {0}, worse[2] = {0};
+    for (int i = 0; i < 32; ++i) {
+        pool[i].nf = 4;
+        snprintf(pool[i].name, IL_LEN, "src%d", i);
+        for (int x = 0; x < 16; ++x) pool[i].label[x] = truth[i] & (1u << x) ? 1 : -1;
+        il_rebuild(&pool[i]);
+        cold[i] = cost(truth[i], 1);
+    }
+    for (int a = 0; a < 32; ++a) for (int b = a + 1; b < 32; ++b) {
+        IlSession sources[2] = {pool[a], pool[b]};
+        for (int t = 0; t < 32; ++t) {
+            IlSession dst = {.nf = 4, .automatic = 1};
+            il_rebuild(&dst);
+            int match = t == a || t == b, queries = 0;
+            while (dst.count > 1) {
+                const char *source;
+                int x = il_auto_query(&dst, sources, 2, &source);
+                assert(x >= 0 && !dst.label[x] && queries < 16);
+                if (!queries) assert(!strcmp(source, "none"));
+                if (match && dst.prior_terms) assert(!strcmp(source, pool[t].name));
+                dst.label[x] = truth[t] & (1u << x) ? 1 : -1;
+                il_rebuild(&dst);
+                ++queries;
+            }
+            assert(dst.count == 1);
+            for (int x = 0; x < 16; ++x) assert(il_votes(&dst, x) == (int)((truth[t] >> x) & 1));
+            ++pairs[match]; base[match] += cold[t]; steps[match] += queries;
+            worse[match] += queries > cold[t];
+        }
+        assert(!memcmp(sources, &pool[a], sizeof pool[a]));
+        assert(!memcmp(sources + 1, &pool[b], sizeof pool[b]));
+    }
+    for (int i = 0; i < 2; ++i)
+        printf("auto match=%d cases=%d cold=%d guided=%d slower=%d\n", i,pairs[i],base[i],steps[i],worse[i]);
+}
+
 int main(void) {
     test_composition();
     unsigned truths[32];
@@ -103,6 +141,7 @@ int main(void) {
     }
     assert(tasks == 32 && total[1] < total[0]);
     transfer_matrix(truths);
+    auto_matrix(truths);
     IlSession wide = {.nf = IL_MAX_F};
     il_rebuild(&wide);
     assert(wide.count == 288 && il_query(&wide) >= 0);

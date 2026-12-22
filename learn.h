@@ -145,7 +145,7 @@ typedef struct {
     IlHyp live[IL_ATOMS];
     IlPair pairs[IL_PAIRS];
     int compose, paired;
-    int prior_terms;
+    int prior_terms, automatic;
     IlHyp prior[2]; /* copied rule, never evidence */
     int count;
 } IlSession;
@@ -254,6 +254,7 @@ static inline int il_votes(const IlSession *s, unsigned x) {
 static inline int il_transfer(IlSession *dst, const IlSession *src) {
     if (src == dst || src->nf != dst->nf || src->count != 1 ||
         (src->paired && !dst->compose)) return 0;
+    dst->automatic = 0;
     dst->prior_terms = src->paired ? 2 : 1;
     dst->prior[0] = src->live[src->paired ? src->pairs[0].a : 0];
     if (src->paired) dst->prior[1] = src->live[src->pairs[0].b];
@@ -285,6 +286,44 @@ static inline int il_query(const IlSession *s) {
         if (gain == (guided ? s->count - 1 : s->count / 2)) break;
     }
     return best;
+}
+
+/* Reconsider sources on each query. Never transfer labels. Distinct tasks
+ * with the same truth function are a single alternative, not extra votes. */
+static inline int il_auto_query(IlSession *dst, const IlSession *tasks, size_t n,
+                                const char **selected) {
+    *selected = "none";
+    dst->prior_terms = 0;
+    if (dst->count <= 1) return -1;
+    int observed = 0;
+    for (unsigned x = 0; x < (1u << dst->nf); ++x) observed += dst->label[x] != 0;
+    if (!observed) return il_query(dst);
+    const IlSession *choice = NULL;
+    for (size_t i = 0; i < n; ++i) {
+        const IlSession *src = &tasks[i];
+        if (src == dst || src->nf != dst->nf || src->count != 1 ||
+            (src->paired && !dst->compose)) continue;
+        int consistent = 1;
+        for (unsigned x = 0; x < (1u << dst->nf); ++x)
+            if (dst->label[x] && il_votes(src, x) != (dst->label[x] > 0)) {
+                consistent = 0; break;
+            }
+        if (!consistent) continue;
+        if (choice) {
+            for (unsigned x = 0; x < (1u << dst->nf); ++x)
+                if (il_votes(src, x) != il_votes(choice, x)) {
+                    *selected = "ambiguous";
+                    return il_query(dst);
+                }
+            if (strcmp(src->name, choice->name) >= 0) continue;
+        }
+        choice = src;
+    }
+    if (choice && il_transfer(dst, choice)) {
+        dst->automatic = 1;
+        *selected = choice->name;
+    }
+    return il_query(dst);
 }
 
 /* Explicit, create-only checkpoints. Only observations are durable; the
@@ -350,7 +389,7 @@ static inline void il_active(const char *arg) {
     }
     if (!strcmp(op, "transfer")) {
         if (!s) { puts("[glearn] active status=missing"); return; }
-        if (!strcmp(rest, "-")) s->prior_terms = 0;
+        if (!strcmp(rest, "-")) s->prior_terms = s->automatic = 0;
         else {
             const IlSession *src = NULL;
             for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i)
@@ -389,7 +428,9 @@ static inline void il_active(const char *arg) {
         s->compose = !strcmp(op, "compose");
         il_rebuild(s);
     } else if (!s) { puts("[glearn] active status=missing"); return; }
-    else if (!strcmp(op, "drop") && fields == 2) {
+    else if (!strcmp(op, "auto") && fields == 2) {
+        s->automatic = 1;
+    } else if (!strcmp(op, "drop") && fields == 2) {
         memset(s, 0, sizeof *s); puts("[glearn] active status=dropped"); return;
     } else if (!strcmp(op, "teach") && fields == 4 && x < (1u << s->nf) && strchr("+-?", sign[0])) {
         s->label[x] = sign[0] == '?' ? 0 : sign[0] == '+' ? 1 : -1;
@@ -400,16 +441,19 @@ static inline void il_active(const char *arg) {
                !s->count ? "conflict" : !yes ? "-" : yes == s->count ? "+" : "unknown", s->count);
         return;
     } else if (strcmp(op, "ask") || fields != 2) goto bad;
-    int next = il_query(s);
+    const char *selected = NULL;
+    int next = s->automatic ? il_auto_query(s, tasks, sizeof tasks / sizeof tasks[0], &selected)
+                            : il_query(s);
     printf("[glearn] active=%s live=%d status=%s", name, s->count,
            !s->count ? "conflict" : s->count == 1 ? "identified" : "query");
     if (next >= 0) printf(" mask=%d yes=%d", next, il_votes(s, (unsigned)next));
     if (s->paired) printf(" form=or");
     if (s->prior_terms) printf(" prior=%s", il_prior_valid(s) ? "consistent" : "rejected");
+    if (selected) printf(" auto=%s", selected);
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | auto NAME | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {
