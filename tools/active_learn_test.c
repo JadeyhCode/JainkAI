@@ -385,7 +385,51 @@ static void concept_matrix(void) {
     printf("concept cases=%d feedback=%d held=%d\n", cases, total, held);
 }
 
+static void invention_matrix(void) {
+    int cases = 0, synthesized = 0, steps = 0, held = 0, worst = 0;
+    unsigned char seen[65536] = {0};
+    for (int a = 0; a < 4; ++a) for (int b = a+1; b < 4; ++b)
+        for (unsigned f = 0; f < 16; ++f) for (int g = -1; g < 8; ++g) {
+            if (g >= 0 && (g/2 == a || g/2 == b)) continue;
+            unsigned truth = 0;
+            for (unsigned x = 0; x < 16; ++x) {
+                unsigned row = ((x >> a) & 1) + 2*((x >> b) & 1);
+                if (g >= 0 && (int)((x >> (g/2)) & 1) != g%2) continue;
+                if ((f >> row) & 1) truth |= 1u << x;
+            }
+            if (seen[truth]) continue;
+            seen[truth] = 1;
+            IlSession s = {.nf=4};
+            il_rebuild(&s);
+            int previous = 2161, asked = 0;
+            for (;;) {
+                IlDiscovery d = il_invent(&s);
+                assert(d.count > 0 && d.count < previous);
+                if (d.source) break;
+                assert(d.query >= 0 && d.query < 16 && !s.label[d.query]);
+                previous = d.count;
+                s.label[d.query] = (truth >> d.query) & 1 ? 1 : -1;
+                il_rebuild(&s);
+                ++asked;
+            }
+            assert(s.count == 1);
+            for (unsigned x = 0; x < 16; ++x) {
+                assert(il_votes(&s,x) == (int)((truth >> x) & 1));
+                held += !s.label[x];
+            }
+            ++cases; synthesized += s.derived; steps += asked;
+            if (asked > worst) worst = asked;
+        }
+    assert(cases - synthesized == 32);
+    IlSession bad = {.nf=3};
+    for (unsigned x = 0; x < 8; ++x) bad.label[x] = (0x96u >> x) & 1 ? 1 : -1;
+    il_rebuild(&bad);
+    assert(!il_invent(&bad).count && !bad.derived);
+    printf("invent cases=%d synthesized=%d steps=%d worst=%d held=%d\n", cases,synthesized,steps,worst,held);
+}
+
 int main(void) {
+    invention_matrix();
     discovery_matrix();
     concept_matrix();
     drift_stream();

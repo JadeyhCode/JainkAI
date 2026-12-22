@@ -680,6 +680,64 @@ static inline IlDiscovery il_discover(IlSession *dst, const IlSession *pool, siz
     return result;
 }
 
+/* Synthesize a two-input truth function, optionally gated by a third
+ * signed literal. Search from observations alone, not an existing pool.
+ * At six bits: 15 pairs * 16 tables * (1 + 2*4 gates) = 2160 programs.
+ * Include projections, constants, and both polarities so adopting a
+ * concept cannot introduce an untested raw or negated alternative. */
+static inline IlDiscovery il_invent(IlSession *s) {
+    IlDiscovery d = {0, -1, NULL};
+    if (s->nf < 2 || s->nf > 6 || s->compose || s->derived) return d;
+    unsigned long long rows[6] = {0}, known = 0, positive = 0, domain = 0;
+    unsigned long long outputs[2160], chosen = 0;
+    unsigned limit = 1u << s->nf;
+    for (unsigned x = 0; x < limit; ++x) {
+        unsigned long long bit = 1ull << x;
+        domain |= bit;
+        if (s->label[x]) known |= bit;
+        if (s->label[x] > 0) positive |= bit;
+        for (int i = 0; i < s->nf; ++i) if (x & (1u << i)) rows[i] |= bit;
+    }
+    for (int a = 0; a < s->nf; ++a) for (int b = a+1; b < s->nf; ++b) {
+        unsigned long long cell[4] = {domain & ~(rows[a] | rows[b]), rows[a] & ~rows[b],
+                                      rows[b] & ~rows[a], rows[a] & rows[b]};
+        for (unsigned f = 0; f < 16; ++f) {
+            unsigned long long feature = 0;
+            for (int j = 0; j < 4; ++j) if (f & (1u << j)) feature |= cell[j];
+            for (int g = -1; g < 2*s->nf; ++g) {
+                if (g >= 0 && (g/2 == a || g/2 == b)) continue;
+                unsigned long long out = feature;
+                if (g >= 0) out &= (g & 1) ? rows[g/2] : ~rows[g/2];
+                if ((out & known) != positive) continue;
+                int k = 0;
+                while (k < d.count && outputs[k] != out) ++k;
+                if (k != d.count) continue;
+                if (!d.count) chosen = feature;
+                outputs[d.count++] = out;
+            }
+        }
+    }
+    if (d.count == 1) {
+        if (s->count != 1) {
+            s->derived = 1;
+            s->concept_bits = chosen;
+            s->pending_source = 0;
+            il_rebuild(s);
+        }
+        d.source = s->derived ? "synthesized" : "raw";
+    } else if (d.count > 1) {
+        int best = 0;
+        for (unsigned x = 0; x < limit; ++x) {
+            if (s->label[x]) continue;
+            int yes = 0;
+            for (int k = 0; k < d.count; ++k) yes += (int)((outputs[k] >> x) & 1ull);
+            int no = d.count - yes, gain = yes < no ? yes : no;
+            if (gain > best) { best = gain; d.query = (int)x; }
+        }
+    }
+    return d;
+}
+
 static inline void il_active(const char *arg) {
     static IlSession tasks[8];
     static unsigned long long episode;
@@ -693,6 +751,18 @@ static inline void il_active(const char *arg) {
     for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i) {
         if (!tasks[i].nf) free_slot = &tasks[i];
         else if (!strcmp(tasks[i].name, name)) s = &tasks[i];
+    }
+    if (!strcmp(op, "invent") && !*rest) {
+        if (!s) { puts("[glearn] active status=missing"); return; }
+        if (s->nf < 2 || s->nf > 6 || s->compose || s->derived) {
+            puts("[glearn] active status=incompatible"); return;
+        }
+        IlDiscovery d = il_invent(s);
+        printf("[glearn] active=%s invent=%s behaviors=%d", name,
+               d.source ? d.source : d.count ? "query" : "none", d.count);
+        if (d.query >= 0) printf(" mask=%d", d.query);
+        putchar('\n');
+        return;
     }
     if (!strcmp(op, "discover") && !*rest) {
         if (!s) { puts("[glearn] active status=missing"); return; }
@@ -811,7 +881,7 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | derive NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | derive NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {
