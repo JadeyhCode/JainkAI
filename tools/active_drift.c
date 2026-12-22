@@ -32,7 +32,91 @@ static int episode(int mode, unsigned id, unsigned rule) {
     return steps;
 }
 
-int main(void) {
+/* Two-arm partial-feedback experiment. Independent and guided query costs
+ * are observed on different tasks, never by replaying a target's truth table. */
+enum { WINDOW = 16, SEEDS = 8, COST_MODE = IL_ADAPT + 1 };
+typedef struct {
+    unsigned rng, rounds;
+    int arm[WINDOW], cost[WINDOW];
+} CostHistory;
+
+static unsigned draw(unsigned *state) {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    return *state;
+}
+
+static int choose_cost(CostHistory *h) {
+    int sum[2] = {0}, count[2] = {0};
+    for (unsigned i = 0; i < WINDOW && i < h->rounds; ++i) {
+        int arm = h->arm[i];
+        sum[arm] += h->cost[i];
+        ++count[arm];
+    }
+    unsigned r = draw(&h->rng);
+    if (!h->rounds) return (int)(r >> 31);
+    if (!count[0] || !count[1]) return !count[1];
+    if ((r & 7u) == 0) return (int)(r >> 31);
+    return sum[1] * count[0] < sum[0] * count[1];
+}
+
+static void record_cost(CostHistory *h, int arm, int steps) {
+    unsigned pos = h->rounds++ % WINDOW;
+    h->arm[pos] = arm;
+    h->cost[pos] = steps;
+}
+
+static void cost_streams(void) {
+    const char *names[] = {"repeat", "unrelated", "switch", "uniform"};
+    for (unsigned stream = 0; stream < 4; ++stream) {
+        int totals[COST_MODE+1] = {0}, phases[PHASES] = {0}, guided[PHASES] = {0};
+        int wins = 0, losses = 0;
+        for (unsigned seed = 1; seed <= SEEDS; ++seed) {
+            int costs[COST_MODE+1] = {0};
+            for (unsigned i = 0; i < RULES; ++i) {
+                unsigned env = 0xa3b1245du ^ (seed * 257u + i);
+                unsigned targets[PHASES * BLOCK];
+                for (unsigned t = 0; t < PHASES * BLOCK; ++t) {
+                    unsigned r = draw(&env);
+                    unsigned other = (i + 1 + r % (RULES-1)) % RULES;
+                    targets[t] = stream == 0 ? i : stream == 1 ? other :
+                        stream == 2 ? (t / BLOCK == 1 ? other : i) : r % RULES;
+                }
+                for (int mode = 0; mode <= COST_MODE; ++mode) {
+                    CostHistory h = {.rng = 0x6b37c9efu ^ (seed * 101u + i)};
+                    IlSession *src = tasks;
+                    memset(src, 0, sizeof *src);
+                    src->nf = 4; src->episode = 1;
+                    strcpy(src->name, "source");
+                    for (unsigned x = 0; x < 16; ++x) src->label[x] = (signed char)answer(i, x);
+                    il_rebuild(src);
+                    for (unsigned t = 0; t < PHASES * BLOCK; ++t) {
+                        int arm = mode == COST_MODE ? choose_cost(&h) : mode;
+                        int steps = episode(arm, t + 2, targets[t]);
+                        if (mode == COST_MODE) {
+                            record_cost(&h, arm, steps);
+                            phases[t/BLOCK] += steps;
+                            guided[t/BLOCK] += arm == IL_AUTO;
+                        }
+                        costs[mode] += steps;
+                        for (unsigned x = 0; x < 16; ++x)
+                            assert(il_votes(src, x) == (answer(i, x) > 0));
+                    }
+                }
+            }
+            for (int m = 0; m <= COST_MODE; ++m) totals[m] += costs[m];
+            wins += costs[COST_MODE] < costs[0];
+            losses += costs[COST_MODE] > costs[0];
+        }
+        printf("%s n=%d independent=%d auto=%d cautious=%d adapt=%d cost=%d wins=%d losses=%d "
+               "steps=%d/%d/%d guided=%d/%d/%d\n", names[stream], SEEDS*RULES*BLOCK*PHASES,
+               totals[0], totals[1], totals[2], totals[3], totals[4], wins, losses,
+               phases[0], phases[1], phases[2], guided[0], guided[1], guided[2]);
+    }
+}
+
+int main(int argc, char **argv) {
     const unsigned bits[] = {0xaaaa, 0xcccc, 0xf0f0, 0xff00};
     unsigned n = 0;
     for (unsigned i = 0; i < 8; ++i) {
@@ -42,6 +126,8 @@ int main(void) {
             truth[n++] = a & (bits[j/2] ^ (j%2 ? 0xffff : 0));
     }
     assert(n == RULES);
+    if (argc == 2 && !strcmp(argv[1], "--cost")) { cost_streams(); return 0; }
+    if (argc != 1) return 2;
     int cold[RULES][PHASES][BLOCK];
     for (int mode = 0; mode <= IL_ADAPT; ++mode) {
         int cost[PHASES] = {0}, slower = 0, faster = 0;
