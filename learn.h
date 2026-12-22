@@ -131,8 +131,106 @@ static inline int il_rule_ok(const IlData *d, const IlEx *e, const int fi[2], co
     return 1;
 }
 
+/* v0.16c: active learning, same signed one/two-literal space as il_find.
+ * Bit i denotes feature i. Keep observations rather than destructively
+ * pruning rules: a corrected label can revive an earlier hypothesis. */
+typedef struct { unsigned mask, value; } IlHyp;
+typedef struct {
+    char name[IL_LEN];
+    int nf;
+    signed char label[1u << IL_MAX_F]; /* zero unknown, +/-1 observed */
+    IlHyp live[2 * IL_MAX_F * IL_MAX_F];
+    int count;
+} IlSession;
+
+static inline void il_rebuild(IlSession *s) {
+    s->count = 0;
+    for (int i = 0; i < s->nf; ++i) {
+        unsigned a = 1u << i;
+        for (int j = i; j < s->nf; ++j) {
+            unsigned b = 1u << j;
+            for (int k = 0; k < (i == j ? 2 : 4); ++k)
+                s->live[s->count++] = (IlHyp){a | b, (k & 1 ? a : 0) | (k & 2 ? b : 0)};
+        }
+    }
+    for (unsigned x = 0; x < (1u << s->nf) && s->count; ++x) {
+        if (!s->label[x]) continue;
+        int keep = 0;
+        for (int i = 0; i < s->count; ++i) {
+            IlHyp h = s->live[i];
+            if (((x & h.mask) == h.value) == (s->label[x] > 0))
+                s->live[keep++] = h;
+        }
+        s->count = keep;
+    }
+}
+
+static inline int il_votes(const IlSession *s, unsigned x) {
+    int yes = 0;
+    for (int i = 0; i < s->count; ++i)
+        yes += (x & s->live[i].mask) == s->live[i].value;
+    return yes;
+}
+
+static inline int il_query(const IlSession *s) {
+    int best = -1, gain = 0;
+    for (unsigned x = 0; x < (1u << s->nf) && s->count > 1; ++x) {
+        if (s->label[x]) continue;
+        int yes = il_votes(s, x), no = s->count - yes;
+        int worst = yes < no ? yes : no;
+        if (worst > gain) { gain = worst; best = (int)x; }
+        if (gain == s->count / 2) break;
+    }
+    return best;
+}
+
+static inline void il_active(const char *arg) {
+    static IlSession tasks[8];
+    char op[12], name[IL_LEN], number[16], sign[2], extra;
+    int fields = sscanf(arg, "%11s %23s %15s %1s %c", op, name, number, sign, &extra);
+    if (fields < 2) goto bad;
+    IlSession *s = NULL, *free_slot = NULL;
+    for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i) {
+        if (!tasks[i].nf) free_slot = &tasks[i];
+        else if (!strcmp(tasks[i].name, name)) s = &tasks[i];
+    }
+    unsigned long x = 0;
+    if (fields >= 3) {
+        if (strspn(number, "0123456789") != strlen(number) || strlen(number) > 4) goto bad;
+        x = strtoul(number, NULL, 10);
+    }
+    if (!strcmp(op, "new")) {
+        if (fields != 3 || !x || x > IL_MAX_F) goto bad;
+        if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
+        s = free_slot;
+        strcpy(s->name, name);
+        s->nf = (int)x;
+        il_rebuild(s);
+    } else if (!s) { puts("[glearn] active status=missing"); return; }
+    else if (!strcmp(op, "drop") && fields == 2) {
+        memset(s, 0, sizeof *s); puts("[glearn] active status=dropped"); return;
+    } else if (!strcmp(op, "teach") && fields == 4 && x < (1u << s->nf) && strchr("+-?", sign[0])) {
+        s->label[x] = sign[0] == '?' ? 0 : sign[0] == '+' ? 1 : -1;
+        il_rebuild(s);
+    } else if (!strcmp(op, "predict") && fields == 3 && x < (1u << s->nf)) {
+        int yes = il_votes(s, (unsigned)x);
+        printf("[glearn] active=%s predict=%s live=%d\n", name,
+               !s->count ? "conflict" : !yes ? "-" : yes == s->count ? "+" : "unknown", s->count);
+        return;
+    } else if (strcmp(op, "ask") || fields != 2) goto bad;
+    int next = il_query(s);
+    printf("[glearn] active=%s live=%d status=%s", name, s->count,
+           !s->count ? "conflict" : s->count == 1 ? "identified" : "query");
+    if (next >= 0) printf(" mask=%d yes=%d", next, il_votes(s, (unsigned)next));
+    putchar('\n');
+    return;
+bad:
+    puts("[glearn] active: new NAME N | teach NAME MASK +|-|? | ask NAME | predict NAME MASK | drop NAME");
+}
+
 static inline void learn_cmd(const char *arg) {
     if (!learn_enabled()) { printf("[glearn] 关（AIP_NOLEARN=1）\n"); return; }
+    if (arg && !strncmp(arg, "active", 6) && (!arg[6] || arg[6] == ' ')) { il_active(arg + 6); return; }
     int mode = 0;   /* 0 induce, 1 curve, 2 revise */
     if (arg && strncmp(arg, "induce ", 7) == 0) mode = 0;
     else if (arg && strncmp(arg, "curve ", 6) == 0) mode = 1;
