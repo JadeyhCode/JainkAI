@@ -288,6 +288,58 @@ static int concept_answer(unsigned x, unsigned mask, unsigned gates) {
     return v && (v & (v-1)) == 0 && (x & gates) == gates ? 1 : -1;
 }
 
+static void discovery_matrix(void) {
+    static IlSession pool[7];
+    unsigned masks[] = {3,5,6,9,10,12,3};
+    for (int i = 0; i < 7; ++i) {
+        pool[i].nf = 4; pool[i].compose = 1;
+        snprintf(pool[i].name, IL_LEN, "source%d", i);
+        for (unsigned x = 0; x < 16; ++x)
+            pool[i].label[x] = (signed char)concept_answer(x, masks[i], 0);
+        il_rebuild(&pool[i]);
+        assert(pool[i].count == 1);
+    }
+    int cases = 0, extra = 0, held = 0;
+    for (int i = 0; i < 6; ++i) for (unsigned gate = 1; gate < 16; gate *= 2) {
+        unsigned m = masks[i];
+        if (m & gate) continue;
+        IlSession s = {.nf=4};
+        s.label[gate] = -1;
+        for (unsigned b = 1; b < 16; b *= 2) if (m & b) s.label[gate | b] = 1;
+        il_rebuild(&s);
+        assert(s.count == 0);
+        int previous = 10000;
+        for (;;) {
+            IlSession before = s;
+            IlDiscovery a = il_discover(&s, pool, 7);
+            IlDiscovery b = il_discover(&before, pool, 6);
+            assert(a.count == b.count && a.query == b.query && a.count < previous);
+            if (a.source) {
+                assert(!strcmp(a.source, pool[i].name) && s.count == 1 && s.derived);
+                break;
+            }
+            assert(a.query >= 0 && a.query < 16 && !s.label[a.query] && !s.derived);
+            previous = a.count;
+            s.label[a.query] = (signed char)concept_answer((unsigned)a.query,m,gate);
+            il_rebuild(&s);
+            ++extra;
+        }
+        for (unsigned x = 0; x < 16; ++x) {
+            assert(il_votes(&s,x) == (concept_answer(x,m,gate) > 0));
+            held += !s.label[x];
+        }
+        il_feedback(&s, pool, 7, gate, 1);
+        il_feedback(&s, pool, 7, gate, -1);
+        assert(s.count == 1 && !il_votes(&s, gate));
+        ++cases;
+    }
+    IlSession absent = {.nf=4};
+    for (unsigned x = 0; x < 16; ++x) absent.label[x] = (signed char)concept_answer(x,3,4);
+    il_rebuild(&absent);
+    assert(!il_discover(&absent,pool+1,5).count && !absent.derived);
+    printf("discovery cases=%d extra=%d held=%d\n", cases, extra, held);
+}
+
 static void concept_matrix(void) {
     int cases = 0, total = 0, held = 0;
     for (unsigned i = 0; i < 4; ++i) for (unsigned j = i+1; j < 4; ++j) {
@@ -334,6 +386,7 @@ static void concept_matrix(void) {
 }
 
 int main(void) {
+    discovery_matrix();
     concept_matrix();
     drift_stream();
     test_composition();

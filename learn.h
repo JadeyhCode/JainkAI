@@ -628,6 +628,58 @@ static inline const char *il_compare(const IlSession *s, const IlSession *src,
     return "ok";
 }
 
+/* Compare all candidate concepts on realizable inputs. A pending query is
+ * advice only: leave the target intact until all surviving predictions agree. */
+typedef struct { int count, query; const char *source; } IlDiscovery;
+
+static inline IlDiscovery il_discover(IlSession *dst, const IlSession *pool, size_t n) {
+    IlDiscovery result = {0, -1, NULL};
+    if (dst->nf < 1 || dst->nf > 6 || dst->count || dst->compose || n > 8) return result;
+    unsigned long long outcomes[8 * IL_ATOMS];
+    const IlSession *choice = NULL;
+    unsigned limit = 1u << dst->nf;
+    for (size_t j = 0; j < n; ++j) {
+        const IlSession *src = pool + j;
+        if (src == dst || src->nf != dst->nf || src->count != 1) continue;
+        IlSession trial = {0};
+        if (!il_derive(&trial, src)) continue;
+        memcpy(trial.label, dst->label, limit);
+        il_rebuild(&trial);
+        if (!trial.count) continue;
+        if (!choice || strcmp(src->name, choice->name) < 0) choice = src;
+        for (int i = 0; i < trial.count; ++i) {
+            unsigned long long bits = 0;
+            for (unsigned x = 0; x < limit; ++x)
+                if (il_vote_at(&trial, i, x)) bits |= 1ull << x;
+            int k = 0;
+            while (k < result.count && outcomes[k] != bits) ++k;
+            if (k == result.count) outcomes[result.count++] = bits;
+        }
+    }
+    if (result.count == 1) {
+        /* Copy only the source concept, never its labels or the simulated
+         * target answers. Later feedback still rebuilds from observations. */
+        dst->concept_bits = 0;
+        for (unsigned x = 0; x < limit; ++x)
+            if (il_votes(choice, x)) dst->concept_bits |= 1ull << x;
+        dst->derived = 1;
+        dst->pending_source = 0;
+        il_rebuild(dst);
+        result.source = choice->name;
+    } else if (result.count > 1) {
+        int best = 0;
+        for (unsigned x = 0; x < limit; ++x) {
+            if (dst->label[x]) continue;
+            int yes = 0;
+            for (int k = 0; k < result.count; ++k) yes += (int)((outcomes[k] >> x) & 1ull);
+            int no = result.count - yes;
+            int gain = yes < no ? yes : no;
+            if (gain > best) { best = gain; result.query = (int)x; }
+        }
+    }
+    return result;
+}
+
 static inline void il_active(const char *arg) {
     static IlSession tasks[8];
     static unsigned long long episode;
@@ -641,6 +693,18 @@ static inline void il_active(const char *arg) {
     for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i) {
         if (!tasks[i].nf) free_slot = &tasks[i];
         else if (!strcmp(tasks[i].name, name)) s = &tasks[i];
+    }
+    if (!strcmp(op, "discover") && !*rest) {
+        if (!s) { puts("[glearn] active status=missing"); return; }
+        if (s->nf > 6 || s->compose) { puts("[glearn] active status=incompatible"); return; }
+        if (s->count) { puts("[glearn] active status=not_needed"); return; }
+        IlDiscovery d = il_discover(s, tasks, sizeof tasks / sizeof tasks[0]);
+        printf("[glearn] active=%s discover=%s behaviors=%d", name,
+               d.source ? "identified" : d.count ? "query" : "none", d.count);
+        if (d.source) printf(" source=%s", d.source);
+        if (d.query >= 0) printf(" mask=%d", d.query);
+        putchar('\n');
+        return;
     }
     if (!strcmp(op, "derive")) {
         if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
@@ -747,7 +811,7 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | derive NAME SOURCE | teach NAME MASK +|-|? | ask|plan NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | derive NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {

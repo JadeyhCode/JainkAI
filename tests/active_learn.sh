@@ -9,7 +9,7 @@ for result in 'one predict=+ live=1' 'two predict=unknown live=2' 'one predict=c
               'one predict=- live=1' 'one live=2 status=query mask=0 yes=1' 'status=missing'; do
     grep -Fq "$result" "$tmp/out"
 done
-grep -E '^(tasks=|composition:|transfer cold|auto match|drift mode|plan tasks|compare states|concept cases)' "$tmp/out"
+grep -E '^(tasks=|composition:|transfer cold|auto match|drift mode|plan tasks|compare states|concept cases|discovery cases)' "$tmp/out"
 bin=${AIP_ACTIVE_BIN:-./build_aip}
 session() {
     printf '%s\n' "$@" '::quit' | "$bin" --model model.bin > "$tmp/out"
@@ -103,4 +103,14 @@ grep -Fq 'active status=load_error' "$tmp/out"
 grep -Fq 'active=child live=1 status=identified feature=concept' "$tmp/out"
 grep -Fq 'active=child predict=- live=1' "$tmp/out"
 grep -Fq 'active=next ' "$tmp/out"
+session '::glearn active new find 3' '::glearn active discover find' \
+    '::glearn active teach find 4 -' '::glearn active teach find 5 +' '::glearn active teach find 6 +' \
+    '::glearn active discover find' "::glearn active load rule $tmp/state" \
+    '::glearn active discover find' '::glearn active teach find 1 -' \
+    '::glearn active discover find' '::glearn active predict find 7'
+grep -Fq 'active status=not_needed' "$tmp/out"
+grep -Fq 'discover=none behaviors=0' "$tmp/out"
+grep -Fq 'discover=query' "$tmp/out"
+grep -Fq 'discover=identified behaviors=1 source=rule' "$tmp/out"
+grep -Fq 'active=find predict=- live=1' "$tmp/out"
 echo 'PASS active_learn'
