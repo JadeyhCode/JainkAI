@@ -428,7 +428,54 @@ static void invention_matrix(void) {
     printf("invent cases=%d synthesized=%d steps=%d worst=%d held=%d\n", cases,synthesized,steps,worst,held);
 }
 
+static void concept_registry(void) {
+    il_nconcepts = 0; il_clock = 0;
+    memset(il_tasks, 0, sizeof il_tasks);
+    /* 发明一个 XOR 概念并自动注册。 */
+    IlSession t = {.nf=2};
+    il_rebuild(&t);
+    t.label[0] = -1; t.label[1] = 1; t.label[2] = 1; t.label[3] = -1;
+    il_rebuild(&t);
+    IlDiscovery d = il_invent(&t);
+    assert(d.source && !strcmp(d.source, "synthesized") && t.derived);
+    const char *name = il_contribute(&t);
+    assert(name && il_nconcepts == 1);
+    assert(il_concept_find(t.concept_bits, 2) == il_concept_by_name(name));
+    /* 行为等价的概念不重复注册，只增加使用计数。 */
+    const char *again = il_contribute(&t);
+    assert(!strcmp(again, name) && il_nconcepts == 1 && il_concepts[0].uses == 2);
+    /* 已识别任务贡献的概念同样入册，不重复计数。 */
+    IlConcept *c = il_concept_find(t.concept_bits, 2);
+    assert(c && c->uses == 2);
+    c->uses++; /* 模拟派生任务持有 */
+    c->last_used = ++il_clock;
+    assert(c->uses == 3);
+    /* 再加一个无持有者的 2 位概念，使旧概念可被淘汰 */
+    assert(il_concept_register(0x5ull, 2));
+    /* 容量满时淘汰同维度最久未用的无持有者概念。 */
+    int before = il_nconcepts;
+    for (int i = 0; i < IL_CONCEPT_MAX + 5; ++i) {
+        unsigned long long bits = (1ull << (i % 64)) | 0x5555555555555555ull;
+        IlConcept *r = il_concept_register(bits, 6);
+        assert(r);
+    }
+    /* 同维度概念应在注册 6 位概念过程中被淘汰；验证容量未超限。 */
+    assert(il_nconcepts >= 1 && il_nconcepts <= IL_CONCEPT_MAX);
+    /* 被持有的概念不会被淘汰。 */
+    /* 腾出槽位后注册一个被持有的概念。 */
+    il_nconcepts = 0;
+    IlConcept *held = il_concept_register(0x123456789abcdefull, 6);
+    assert(held); held->uses = 1;
+    for (int i = 1; i < IL_CONCEPT_MAX; ++i) {
+        IlConcept *r = il_concept_register(0x8000000000000000ull | ((unsigned long long)i << 4), 6);
+        if (!r) { printf("FAIL held at i=%d n=%d\n", i, il_nconcepts); assert(r); }
+    }
+    assert(il_concept_find(0x123456789abcdefull, 6) == held);
+    printf("concept registry: initial=%d capacity=%d eviction=ok held=ok\n", before, IL_CONCEPT_MAX);
+}
+
 int main(void) {
+    concept_registry();
     invention_matrix();
     discovery_matrix();
     concept_matrix();

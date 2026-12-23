@@ -9,7 +9,7 @@ for result in 'one predict=+ live=1' 'two predict=unknown live=2' 'one predict=c
               'one predict=- live=1' 'one live=2 status=query mask=0 yes=1' 'status=missing'; do
     grep -Fq "$result" "$tmp/out"
 done
-grep -E '^(tasks=|composition:|transfer cold|auto match|drift mode|plan tasks|compare states|concept cases|discovery cases|invent cases)' "$tmp/out"
+grep -E '^(tasks=|composition:|transfer cold|auto match|drift mode|plan tasks|compare states|concept cases|discovery cases|invent cases|concept registry)' "$tmp/out"
 bin=${AIP_ACTIVE_BIN:-./build_aip}
 session() {
     printf '%s\n' "$@" '::quit' | "$bin" --model model.bin > "$tmp/out"
@@ -145,4 +145,10 @@ grep -Fq 'active status=read_only' "$tmp/out"
 grep -Fq 'active=core predict=+ live=1' "$tmp/out"
 grep -Fq 'discover=identified behaviors=1 source=core' "$tmp/out"
 [ "$(grep -Fc 'active=other predict=- live=1' "$tmp/out")" -eq 2 ]
+session '::glearn active new x 2' '::glearn active teach x 0 -' \
+    '::glearn active teach x 1 +' '::glearn active teach x 2 +' '::glearn active teach x 3 -' \
+    '::glearn active invent x' '::glearn active concepts' '::glearn active concept c1 3'
+grep -Fq 'invent=synthesized behaviors=1 concept=c1' "$tmp/out"
+grep -Fq 'concepts=1 c1:2:1' "$tmp/out"
+grep -Fq 'concept=c1 nf=2 uses=1 last=' "$tmp/out"
 echo 'PASS active_learn'

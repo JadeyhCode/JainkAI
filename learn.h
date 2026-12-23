@@ -795,7 +795,100 @@ static inline IlDiscovery il_invent(IlSession *s) {
 static IlSession il_tasks[8];
 static unsigned long long il_episode;
 
+/* v0.16c：自主概念注册表。
+ * 概念 = 输入空间上的一个布尔位表，按行为（真值表）去重；
+ * 名称由注册表按序分配，稳定且可复用。持有者引用计数用于淘汰长期无用概念。
+ * 概念本身不携带答案标签，也不自动进入任何任务。 */
+#define IL_CONCEPT_MAX 32
+typedef struct {
+    char name[IL_LEN];
+    int nf;
+    unsigned long long bits;
+    int uses, hits;
+    unsigned long long created, last_used;
+} IlConcept;
+static IlConcept il_concepts[IL_CONCEPT_MAX];
+static int il_nconcepts = 0;
+static unsigned long long il_clock = 0;
+
+static inline unsigned long long il_concept_bits(const IlHyp *h, int nf) {
+    unsigned long long b = 0;
+    for (unsigned i = 0; i < (1u << nf); ++i)
+        if (il_match(*h, i)) b |= 1ull << i;
+    return b;
+}
+
+static inline IlConcept *il_concept_find(unsigned long long bits, int nf) {
+    for (int i = 0; i < il_nconcepts; ++i)
+        if (il_concepts[i].nf == nf && il_concepts[i].bits == bits) return &il_concepts[i];
+    return NULL;
+}
+
+static inline IlConcept *il_concept_by_name(const char *name) {
+    if (!name || !*name) return NULL;
+    for (int i = 0; i < il_nconcepts; ++i)
+        if (!strcmp(il_concepts[i].name, name)) return &il_concepts[i];
+    return NULL;
+}
+
+/* 容量满时淘汰最久未用且无持有者的概念；全被持有则拒绝新增。 */
+static inline IlConcept *il_concept_register(unsigned long long bits, int nf) {
+    if (nf < 1 || nf > 6) return NULL;
+    IlConcept *c = il_concept_find(bits, nf);
+    if (c) {
+        /* 持有者复用不刷新最后使用时间：否则持有者能永久冻结旧概念的淘汰顺序。 */
+        if (c->uses == 0) c->last_used = ++il_clock;
+        c->uses++;
+        return c;
+    }
+    int slot = -1;
+    if (il_nconcepts < IL_CONCEPT_MAX) slot = il_nconcepts++;
+    else {
+        unsigned long long oldest = ~0ull;
+        for (int i = 0; i < il_nconcepts; ++i) {
+            if (il_concepts[i].uses > 0 || il_concepts[i].bits == bits ||
+                il_concepts[i].nf != nf) continue;
+            /* 创建时间更早者优先淘汰，避免高频复用冻结旧概念。 */
+            if (il_concepts[i].created < oldest) { oldest = il_concepts[i].created; slot = i; }
+        }
+        /* 若被选槽位与请求同行为，尝试另找一个不同行为的可淘汰槽位。 */
+        if (slot >= 0 && il_concepts[slot].bits == bits) {
+            int alt = -1;
+            for (int i = 0; i < il_nconcepts; ++i)
+                if (il_concepts[i].uses == 0 && il_concepts[i].nf == nf &&
+                    il_concepts[i].bits != bits) { alt = i; break; }
+            slot = alt;
+        }
+        if (slot < 0) return NULL;
+    }
+    c = &il_concepts[slot];
+    memset(c, 0, sizeof *c);
+    snprintf(c->name, IL_LEN, "c%llu", ++il_clock);
+    c->nf = nf; c->bits = bits; c->uses = 1;
+    c->created = c->last_used = il_clock;
+    return c;
+}
+
+/* 会话贡献一个新概念：来自 invent 的二元特征，或已识别任务的完整预测。
+ * 返回注册名，NULL 表示未产生新概念。 */
+static inline const char *il_contribute(const IlSession *s) {
+    if (!s || !s->nf || s->nf > 6) return NULL;
+    unsigned long long bits = 0;
+    if (s->derived) bits = s->concept_bits;
+    else if (s->count == 1) bits = il_concept_bits(&s->live[0], s->nf);
+    else return NULL;
+    IlConcept *c = il_concept_register(bits, s->nf);
+    return c ? c->name : NULL;
+}
+
 static inline void il_active(const char *arg) {
+    if (arg && !strcmp(arg, "concepts")) {
+        printf("[glearn] concepts=%d", il_nconcepts);
+        for (int i = 0; i < il_nconcepts; ++i)
+            printf(" %s:%d:%d", il_concepts[i].name, il_concepts[i].nf, il_concepts[i].uses);
+        putchar('\n');
+        return;
+    }
     char op[12], name[IL_LEN], number[16], sign[2], extra;
     int end = 0;
     if (sscanf(arg, "%11s %23s%n", op, name, &end) != 2 ||
@@ -861,6 +954,13 @@ static inline void il_active(const char *arg) {
         printf("[glearn] active=%s invent=%s behaviors=%d", name,
                d.source ? d.source : d.count ? "query" : "none", d.count);
         if (d.query >= 0) printf(" mask=%d", d.query);
+        if (d.source) {
+            /* 只登记"新发明"的概念；原始合取不算新概念，不污染体系。 */
+            if (!strcmp(d.source, "synthesized")) {
+                const char *cn = il_contribute(s);
+                if (cn) printf(" concept=%s", cn);
+            }
+        }
         putchar('\n');
         return;
     }
@@ -883,6 +983,8 @@ static inline void il_active(const char *arg) {
             if (il_tasks[i].nf && !strcmp(il_tasks[i].name, rest)) src = &il_tasks[i];
         int created = !strcmp(op, "extract") ? il_extract(free_slot, src) : il_derive(free_slot, src);
         if (!created) { puts("[glearn] active status=incompatible"); return; }
+        IlConcept *c = il_concept_find(free_slot->concept_bits, free_slot->nf);
+        if (c) { c->uses++; c->last_used = ++il_clock; }
         s = free_slot;
         strcpy(s->name, name);
         s->episode = ++il_episode;
@@ -971,6 +1073,10 @@ static inline void il_active(const char *arg) {
     else if ((!strcmp(op, "auto") || !strcmp(op, "cautious") || !strcmp(op, "adapt")) && fields == 2) {
         s->automatic = !strcmp(op, "adapt") ? IL_ADAPT : !strcmp(op, "cautious") ? IL_CAUTIOUS : IL_AUTO;
     } else if (!strcmp(op, "drop") && fields == 2) {
+        if (s->derived) {
+            const IlConcept *c = il_concept_find(s->concept_bits, s->nf);
+            if (c && c->uses > 0) ((IlConcept *)c)->uses--;
+        }
         memset(s, 0, sizeof *s); puts("[glearn] active status=dropped"); return;
     } else if (!strcmp(op, "teach") && fields == 4 && x < (1u << s->nf) && strchr("+-?", sign[0])) {
         if (s->frozen_feature) { puts("[glearn] active status=read_only"); return; }
@@ -1005,12 +1111,38 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | name NAME BIT FEATURE | head NAME PREDICATE | derive|extract NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load|ingest NAME [PATH] | fromgraph NAME [REL] | drop NAME");
+    puts("[glearn] active: new|compose NAME N | name NAME BIT FEATURE | head NAME PREDICATE | derive|extract NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load|ingest NAME [PATH] | fromgraph NAME [REL] | concepts | concept NAME MASK | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {
     if (!learn_enabled()) { printf("[glearn] 关（AIP_NOLEARN=1）\n"); return; }
-    if (arg && !strncmp(arg, "active", 6) && (!arg[6] || arg[6] == ' ')) { il_active(arg + 6); return; }
+    if (arg && !strncmp(arg, "active", 6) && (!arg[6] || arg[6] == ' ')) {
+        const char *sub = arg + 6;
+        while (*sub == ' ') sub++;
+        if (!strcmp(sub, "concepts")) {
+            printf("[glearn] concepts=%d", il_nconcepts);
+            for (int i = 0; i < il_nconcepts; ++i)
+                printf(" %s:%d:%d", il_concepts[i].name, il_concepts[i].nf, il_concepts[i].uses);
+            putchar('\n');
+            return;
+        }
+        if (!strncmp(sub, "concept ", 8)) {
+            char cname[IL_LEN] = {0}, mask[16] = {0};
+            const char *p = sub + 8;
+            if (sscanf(p, "%23s %15s", cname, mask) != 2 ||
+                strspn(mask, "0123456789") != strlen(mask) || strlen(mask) > 4) {
+                puts("[glearn] concept 用法：concept NAME MASK"); return;
+            }
+            unsigned x = (unsigned)strtoul(mask, NULL, 10);
+            const IlConcept *c = il_concept_by_name(cname);
+            if (!c || x >= (1u << c->nf)) { puts("[glearn] concept status=missing"); return; }
+            printf("[glearn] concept=%s nf=%d uses=%d last=%llu value=%s\n",
+                   c->name, c->nf, c->uses, c->last_used,
+                   (c->bits >> x) & 1ull ? "1" : "0");
+            return;
+        }
+        il_active(arg + 6); return;
+    }
     int mode = 0;   /* 0 induce, 1 curve, 2 revise */
     if (arg && strncmp(arg, "induce ", 7) == 0) mode = 0;
     else if (arg && strncmp(arg, "curve ", 6) == 0) mode = 1;
