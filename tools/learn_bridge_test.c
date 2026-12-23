@@ -176,6 +176,42 @@ int main(void) {
     check(back && il_votes(back, 1) == 1 && il_votes(back, 3) == 0,
           "否定前提任务的预测一致");
 
+    /* 从图里已有的 relation 节点自动构造学习任务，再导出回图。 */
+    g_ugn = g_ugen = 0;
+    ug_add_node("rel_likes", "relation", "likes");
+    ug_add_node("sym_ann", "symbol", "ann");
+    ug_add_node("sym_bob", "symbol", "bob");
+    ug_add_node("sym_carol", "symbol", "carol");
+    ug_add_edge("rel_likes", "sym_ann", "from");
+    ug_add_edge("rel_likes", "sym_bob", "to");
+    ug_add_node("rel_eats", "relation", "eats");
+    ug_add_edge("rel_eats", "sym_bob", "from");
+    ug_add_edge("rel_eats", "sym_carol", "to");
+    memset(il_tasks, 0, sizeof il_tasks);
+    learn_cmd("active fromgraph g1 likes");
+    IlSession *g1 = task_by_name("g1");
+    check(g1 && g1->nf == 3 && g1->count > 0, "fromgraph 从关系图抽取 3 个符号");
+    check(g1 && !strcmp(g1->fname[0], "ann") && !strcmp(g1->hname, "likes"),
+          "fromgraph 恢复符号名与关系名");
+    /* 图里已有的两条正例：ann&bob(3) 与 bob&carol(6)。
+     * 主动提问其余输入，给出与"只有 bob 与其余人相连"一致的答案。 */
+    /* 使用与图里已有正例一致的封闭规则：ann&bob(3)、bob&carol(6) 为真，
+     * 再补上三者同时为真(7)。先撤销 fromgraph 的初始标签再完整标注。 */
+    for (unsigned x = 0; x < 8; ++x) {
+        char cmd[64];
+        snprintf(cmd, sizeof cmd, "active teach g1 %u ?", x);
+        learn_cmd(cmd);
+    }
+    for (unsigned x = 0; x < 8; ++x) {
+        char cmd[64];
+        int want = (x == 3 || x == 6 || x == 7) ? 1 : 0;
+        snprintf(cmd, sizeof cmd, "active teach g1 %u %c", x, want ? '+' : '-');
+        learn_cmd(cmd);
+        if (g1->count == 1) break;
+    }
+    learn_cmd("active export g1");
+    check(ug_node("lt_g1") && ug_node("lr_g1_0"), "从图学得的规则导出回图");
+
     printf("[learnbridge] %d 过 / %d 红\n", pass_count, fail_count);
     return fail_count ? 1 : 0;
 }

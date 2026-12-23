@@ -438,9 +438,60 @@ static inline void ilb_hook(const char *arg) {
     puts("[glearn] export 用法：export NAME | restore NAME");
 }
 
-static inline void ilb_install(void) {
-    il_export_install(ilb_hook);
-    il_ingest_install(ilb_ingest);
+/* 从图里已有的 relation 节点自动抽取样本。
+ * 每个关系节点通过 from/to 边连接两个 symbol；最多 6 个不同符号被映射为
+ * 布尔位，每个关系对应一个输入掩码，并带正标签。关系名写入 hname。
+ * 不猜测标签，不修改图结构；样本不足时返回 0。 */
+static inline int ilb_from_graph(const char *task, const char *rel_kind, void *opaque) {
+    IlSession *dst = (IlSession *)opaque;
+    if (!task || !*task || !dst) return 0;
+    char symbols[IL_MAX_F][IL_LEN];
+    int ns = 0;
+    for (int i = 0; i < g_ugn; ++i) {
+        if (strcmp(g_ug[i].kind, "relation")) continue;
+        for (int e = 0; e < g_ugen; ++e) {
+            if (strcmp(g_uge[e].kind, "from") && strcmp(g_uge[e].kind, "to")) continue;
+            if (strcmp(g_uge[e].from, g_ug[i].id)) continue;
+            UGNode *s = ug_node(g_uge[e].to);
+            if (!s || strcmp(s->kind, "symbol")) continue;
+            int found = 0;
+            for (int k = 0; k < ns; ++k) if (!strcmp(symbols[k], s->label)) found = 1;
+            if (!found && ns < IL_MAX_F) snprintf(symbols[ns++], IL_LEN, "%.23s", s->label);
+        }
+    }
+    if (ns < 2 || ns > IL_MAX_F) return 0;
+    memset(dst, 0, sizeof *dst);
+    dst->nf = ns;
+    for (int i = 0; i < ns; ++i)
+        snprintf(dst->fname[i], IL_LEN, "%.23s", symbols[i]);
+    snprintf(dst->hname, IL_LEN, "%.23s", rel_kind && *rel_kind ? rel_kind : task);
+    int found = 0;
+    for (int i = 0; i < g_ugn; ++i) {
+        if (strcmp(g_ug[i].kind, "relation")) continue;
+        if (rel_kind && *rel_kind && strcmp(g_ug[i].label, rel_kind)) continue;
+        unsigned mask = 0;
+        for (int e = 0; e < g_ugen; ++e) {
+            if (strcmp(g_uge[e].kind, "from") && strcmp(g_uge[e].kind, "to")) continue;
+            if (strcmp(g_uge[e].from, g_ug[i].id)) continue;
+            UGNode *s = ug_node(g_uge[e].to);
+            if (!s || strcmp(s->kind, "symbol")) continue;
+            for (int k = 0; k < ns; ++k)
+                if (!strcmp(symbols[k], s->label)) { mask |= 1u << k; break; }
+        }
+        if (mask && mask < (1u << ns) && !dst->label[mask]) {
+            dst->label[mask] = 1;
+            found++;
+        }
+    }
+    if (!found) return 0;
+    il_rebuild(dst);
+    return 1;
 }
 
 #endif
+
+static inline void ilb_install(void) {
+    il_export_install(ilb_hook);
+    il_ingest_install(ilb_ingest);
+    il_graph_install(ilb_from_graph);
+}

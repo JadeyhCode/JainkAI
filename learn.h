@@ -25,6 +25,8 @@ typedef void (*IlExportHook)(const char *text);
 static IlExportHook il_export_hook;
 typedef int (*IlIngestHook)(const char *task, void *dst);
 static IlIngestHook il_ingest_hook;
+typedef int (*IlGraphHook)(const char *task, const char *rel, void *dst);
+static IlGraphHook il_graph_hook;
 
 /* v0.16c: the bridge is optional. Registering it is the only way the
  * learner can touch the Horn store or the typed graph. */
@@ -33,6 +35,9 @@ static inline void il_export_install(IlExportHook hook) {
 }
 static inline void il_ingest_install(IlIngestHook hook) {
     il_ingest_hook = hook;
+}
+static inline void il_graph_install(IlGraphHook hook) {
+    il_graph_hook = hook;
 }
 
 #define IL_MAX_EX 32
@@ -802,6 +807,24 @@ static inline void il_active(const char *arg) {
         if (!il_tasks[i].nf) free_slot = &il_tasks[i];
         else if (!strcmp(il_tasks[i].name, name)) s = &il_tasks[i];
     }
+    if (!strcmp(op, "fromgraph")) {
+        if (!il_graph_hook) { puts("[glearn] fromgraph status=unavailable"); return; }
+        if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
+        memset(free_slot, 0, sizeof *free_slot);
+        if (!il_graph_hook(name, *rest ? rest : NULL, (void *)free_slot)) {
+            puts("[glearn] fromgraph status=missing"); return;
+        }
+        strcpy(free_slot->name, name);
+        free_slot->episode = ++il_episode;
+        printf("[glearn] active=%s live=%d status=%s", name, free_slot->count,
+               !free_slot->count ? "conflict" : free_slot->count == 1 ? "identified" : "query");
+        if (free_slot->count > 1) {
+            int q = il_query(free_slot);
+            if (q >= 0) printf(" mask=%d yes=%d", q, il_votes(free_slot, (unsigned)q));
+        }
+        putchar('\n');
+        return;
+    }
     if (!strcmp(op, "ingest")) {
         if (!il_ingest_hook) { puts("[glearn] ingest status=unavailable"); return; }
         if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
@@ -982,7 +1005,7 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | name NAME BIT FEATURE | head NAME PREDICATE | derive|extract NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load|ingest NAME [PATH] | drop NAME");
+    puts("[glearn] active: new|compose NAME N | name NAME BIT FEATURE | head NAME PREDICATE | derive|extract NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load|ingest NAME [PATH] | fromgraph NAME [REL] | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {
