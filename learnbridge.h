@@ -488,10 +488,10 @@ static inline int ilb_from_graph(const char *task, const char *rel_kind, void *o
     return 1;
 }
 
-#endif
-
 static inline void ilb_install(void) {
     il_export_install(ilb_hook);
     il_ingest_install(ilb_ingest);
     il_graph_install(ilb_from_graph);
 }
+
+#endif
