@@ -7042,6 +7042,7 @@ int main(int argc, char **argv) {
             case CMD_GLEARN: {
                 const char *arg = strchr(cmd, ' ');
                 if (arg) while (*arg == ' ') arg++;
+                ilb_install();
                 learn_cmd(arg ? arg : "");
                 continue;
             }

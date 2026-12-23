@@ -49,7 +49,14 @@ static inline int hn_atom(const char *text, HnAtom *a) {
     else if (buf[0] == '~') { a->neg = 1; memmove(buf, buf + 1, strlen(buf + 1) + 1); hn_trim(buf); }
     char *lp = strchr(buf, '(');
     if (!lp) { snprintf(a->pred, HN_LEN, "%s", buf); return a->pred[0] != 0; }
-    *lp = 0; snprintf(a->pred, HN_LEN, "%s", buf); hn_trim(a->pred);
+    *lp = 0;
+    /* 有界拷贝：buf 最长 255 字节，pred 只有 64；用 snprintf("%s") 会被
+     * -Werror=format-truncation 拦下（静态分析按最大长度算）。 */
+    {
+        size_t np = strlen(buf); if (np >= HN_LEN) np = HN_LEN - 1;
+        memcpy(a->pred, buf, np); a->pred[np] = 0;
+    }
+    hn_trim(a->pred);
     char *rp = strrchr(lp + 1, ')'); if (!rp) return 0; *rp = 0;
     char *s = lp + 1;
     while (*s && a->nargs < HN_ARGS) {

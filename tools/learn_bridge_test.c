@@ -1,0 +1,92 @@
+/* v0.16c: learned rule -> Horn forward chaining -> graph provenance.
+ * Independent check: facts come from observations, the conclusion must follow
+ * from the Horn rule, and the graph must link task, rule and bits.
+ * 编译：gcc -std=c11 -O2 -Wall -Wextra -Werror -o lb tools/learn_bridge_test.c -lm */
+#include "../agent.h"  /* 完整头链：ugraph.h 依赖 RsClause/GProof 等；必须最先 include（POSIX 特性宏） */
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+static int pass_count = 0, fail_count = 0;
+static void check(int ok, const char *what) {
+    if (ok) { printf("  [OK]   %s\n", what); pass_count++; }
+    else { printf("  [FAIL] %s\n", what); fail_count++; }
+}
+
+static IlSession *task_by_name(const char *name) {
+    for (size_t i = 0; i < sizeof il_tasks / sizeof il_tasks[0]; ++i)
+        if (il_tasks[i].nf && !strcmp(il_tasks[i].name, name)) return &il_tasks[i];
+    return NULL;
+}
+
+static int has_fact(const char *pred, const char *arg) {
+    for (int i = 0; i < g_hn.nf; ++i)
+        if (!strcmp(g_hn.facts[i].pred, pred) && g_hn.facts[i].nargs >= 1 &&
+            !strcmp(g_hn.facts[i].arg[0], arg)) return 1;
+    return 0;
+}
+
+int main(void) {
+    printf("== v0.16c 学习结果接回 Horn 与图引擎 ==\n");
+    ilb_install();
+    learn_cmd("active new rule1 3");
+    for (unsigned x = 0; x < 8; ++x) {
+        char cmd[64];
+        snprintf(cmd, sizeof cmd, "active teach rule1 %u %c", x, (x == 3 || x == 7) ? '+' : '-');
+        learn_cmd(cmd);
+    }
+    IlSession *s = task_by_name("rule1");
+    check(s && s->count == 1, "rule1 已唯一识别");
+    int predicts = 1;
+    for (unsigned x = 0; x < 8; ++x)
+        predicts &= il_votes(s, x) == (x == 3 || x == 7);
+    check(predicts, "rule1 对全部 8 个输入预测正确");
+
+    learn_cmd("active new rule2 2");
+    learn_cmd("active teach rule2 0 +");
+    learn_cmd("active teach rule2 1 -");
+    IlSession *t = task_by_name("rule2");
+    check(t && t->count > 1, "rule2 尚未唯一识别");
+    learn_cmd("active export rule2");
+
+    int facts_before = g_hn.nf, rules_before = g_hn.nr;
+    learn_cmd("active export rule1");
+    int positives = 0, bit_facts = 0;
+    for (unsigned x = 0; x < 8; ++x) positives += s->label[x] > 0;
+    for (int i = 0; i < g_hn.nf; ++i)
+        if (!strncmp(g_hn.facts[i].pred, "bit_", 4)) bit_facts++;
+    check(g_hn.nf > facts_before, "导出了 Horn 事实");
+    check(g_hn.nr > rules_before, "导出了 Horn 规则");
+    /* 观察到的正例各自成为一条 state 事实；位事实按取值去重。 */
+    int state_facts = 0;
+    for (int i = 0; i < g_hn.nf; ++i) if (!strcmp(g_hn.facts[i].pred, "state")) state_facts++;
+    check(state_facts == positives, "state 事实数 = 正例数");
+    check(bit_facts >= 2, "导出了位事实");
+    check(has_fact("holds", "rule1"), "前向链推出结论 holds(rule1)");
+
+    UGNode *tn = ug_node("lt_rule1");
+    check(tn && !strcmp(tn->kind, "learned_task"), "图中有 learned_task 节点");
+    int rule_nodes = 0, bit_nodes = 0, edges = 0, dangling = 0;
+    for (int i = 0; i < g_ugn; ++i) {
+        if (!strcmp(g_ug[i].kind, "learned_rule")) rule_nodes++;
+        if (!strcmp(g_ug[i].kind, "learned_bit")) bit_nodes++;
+    }
+    for (int i = 0; i < g_ugen; ++i) {
+        if (!strcmp(g_uge[i].kind, "has_rule") || !strcmp(g_uge[i].kind, "uses_bit") ||
+            !strcmp(g_uge[i].kind, "supported_by")) edges++;
+        if (!ug_node(g_uge[i].from) || !ug_node(g_uge[i].to)) dangling++;
+    }
+    check(rule_nodes == 1, "图中有 1 个 learned_rule 节点");
+    check(bit_nodes == 2, "图中有 2 个 learned_bit 节点");
+    check(edges >= 3, "图中有规则/位/事实三类边");
+    check(dangling == 0, "没有悬空边");
+
+    int facts = g_hn.nf, rules = g_hn.nr, nodes = g_ugn, ecount = g_ugen;
+    learn_cmd("active export rule1");
+    check(g_hn.nf == facts && g_hn.nr == rules && g_ugn == nodes && g_ugen == ecount,
+          "重复导出是幂等的");
+
+    ug_cmd("provenance lt_rule1");
+    printf("[learnbridge] %d 过 / %d 红\n", pass_count, fail_count);
+    return fail_count ? 1 : 0;
+}

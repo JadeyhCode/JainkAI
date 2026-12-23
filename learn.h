@@ -12,6 +12,24 @@
 #include <string.h>
 #include <stdlib.h>
 
+/* v0.16c: the learner may be used without the Horn engine or graph store.
+ * Only the declaration is visible here; the definition lives in the
+ * translation unit that includes horn.h and ugraph.h first. */
+struct IlSessionFwd;
+typedef struct IlSessionFwd IlSessionFwd;
+
+/* v0.16c: optional bridge to the Horn engine and the typed graph. The
+ * implementation lives in learnbridge.h, which is included after ugraph.h.
+ * learn.h alone must stay independent of both. */
+typedef void (*IlExportHook)(const char *text);
+static IlExportHook il_export_hook;
+
+/* v0.16c: the bridge is optional. Registering it is the only way the
+ * learner can touch the Horn store or the typed graph. */
+static inline void il_export_install(IlExportHook hook) {
+    il_export_hook = hook;
+}
+
 #define IL_MAX_EX 32
 #define IL_MAX_F 12
 #define IL_LEN 24
@@ -760,9 +778,10 @@ static inline IlDiscovery il_invent(IlSession *s) {
     return d;
 }
 
+static IlSession il_tasks[8];
+static unsigned long long il_episode;
+
 static inline void il_active(const char *arg) {
-    static IlSession tasks[8];
-    static unsigned long long episode;
     char op[12], name[IL_LEN], number[16], sign[2], extra;
     int end = 0;
     if (sscanf(arg, "%11s %23s%n", op, name, &end) != 2 ||
@@ -770,9 +789,14 @@ static inline void il_active(const char *arg) {
     const char *rest = arg + end;
     rest += strspn(rest, " \t");
     IlSession *s = NULL, *free_slot = NULL;
-    for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i) {
-        if (!tasks[i].nf) free_slot = &tasks[i];
-        else if (!strcmp(tasks[i].name, name)) s = &tasks[i];
+    for (size_t i = 0; i < sizeof il_tasks / sizeof il_tasks[0]; ++i) {
+        if (!il_tasks[i].nf) free_slot = &il_tasks[i];
+        else if (!strcmp(il_tasks[i].name, name)) s = &il_tasks[i];
+    }
+    if (!strcmp(op, "export") || !strcmp(op, "verify")) {
+        if (!il_export_hook) { puts("[glearn] export status=unavailable"); return; }
+        il_export_hook(arg);
+        return;
     }
     if (!strcmp(op, "invent") && !*rest) {
         if (!s) { puts("[glearn] active status=missing"); return; }
@@ -790,7 +814,7 @@ static inline void il_active(const char *arg) {
         if (!s) { puts("[glearn] active status=missing"); return; }
         if (s->nf > 6 || s->compose) { puts("[glearn] active status=incompatible"); return; }
         if (s->count) { puts("[glearn] active status=not_needed"); return; }
-        IlDiscovery d = il_discover(s, tasks, sizeof tasks / sizeof tasks[0]);
+        IlDiscovery d = il_discover(s, il_tasks, sizeof il_tasks / sizeof il_tasks[0]);
         printf("[glearn] active=%s discover=%s behaviors=%d", name,
                d.source ? "identified" : d.count ? "query" : "none", d.count);
         if (d.source) printf(" source=%s", d.source);
@@ -801,21 +825,21 @@ static inline void il_active(const char *arg) {
     if (!strcmp(op, "derive") || !strcmp(op, "extract")) {
         if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
         const IlSession *src = NULL;
-        for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i)
-            if (tasks[i].nf && !strcmp(tasks[i].name, rest)) src = &tasks[i];
+        for (size_t i = 0; i < sizeof il_tasks / sizeof il_tasks[0]; ++i)
+            if (il_tasks[i].nf && !strcmp(il_tasks[i].name, rest)) src = &il_tasks[i];
         int created = !strcmp(op, "extract") ? il_extract(free_slot, src) : il_derive(free_slot, src);
         if (!created) { puts("[glearn] active status=incompatible"); return; }
         s = free_slot;
         strcpy(s->name, name);
-        s->episode = ++episode;
+        s->episode = ++il_episode;
         strcpy(op, "ask");
         rest = "";
     }
     if (!strcmp(op, "compare")) {
         if (!s) { puts("[glearn] active status=missing"); return; }
         const IlSession *src = NULL;
-        for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i)
-            if (tasks[i].nf && !strcmp(tasks[i].name, rest)) src = &tasks[i];
+        for (size_t i = 0; i < sizeof il_tasks / sizeof il_tasks[0]; ++i)
+            if (il_tasks[i].nf && !strcmp(il_tasks[i].name, rest)) src = &il_tasks[i];
         IlGain g;
         const char *status = il_compare(s, src, 2000000u, &g);
         printf("[glearn] active=%s compare=%s", name, status);
@@ -830,8 +854,8 @@ static inline void il_active(const char *arg) {
         if (!strcmp(rest, "-")) s->prior_terms = s->automatic = 0;
         else {
             const IlSession *src = NULL;
-            for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i)
-                if (tasks[i].nf && !strcmp(tasks[i].name, rest)) src = &tasks[i];
+            for (size_t i = 0; i < sizeof il_tasks / sizeof il_tasks[0]; ++i)
+                if (il_tasks[i].nf && !strcmp(il_tasks[i].name, rest)) src = &il_tasks[i];
             if (!src || !il_transfer(s, src)) { puts("[glearn] active status=incompatible"); return; }
         }
         s->pending_source = 0;
@@ -849,7 +873,7 @@ static inline void il_active(const char *arg) {
         if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
         if (!il_load_session(free_slot, name, rest)) { puts("[glearn] active status=load_error"); return; }
         s = free_slot;
-        s->episode = ++episode;
+        s->episode = ++il_episode;
         strcpy(op, "ask"); /* report restored state without reinitializing it */
         rest = "";
     }
@@ -863,7 +887,7 @@ static inline void il_active(const char *arg) {
         if (fields != 3 || !x || x > IL_MAX_F) goto bad;
         if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
         s = free_slot;
-        s->episode = ++episode;
+        s->episode = ++il_episode;
         strcpy(s->name, name);
         s->nf = (int)x;
         s->compose = !strcmp(op, "compose");
@@ -875,7 +899,7 @@ static inline void il_active(const char *arg) {
         memset(s, 0, sizeof *s); puts("[glearn] active status=dropped"); return;
     } else if (!strcmp(op, "teach") && fields == 4 && x < (1u << s->nf) && strchr("+-?", sign[0])) {
         if (s->frozen_feature) { puts("[glearn] active status=read_only"); return; }
-        il_feedback(s, tasks, sizeof tasks / sizeof tasks[0], (unsigned)x,
+        il_feedback(s, il_tasks, sizeof il_tasks / sizeof il_tasks[0], (unsigned)x,
                     sign[0] == '?' ? 0 : sign[0] == '+' ? 1 : -1);
     } else if (!strcmp(op, "predict") && fields == 3 && x < (1u << s->nf)) {
         int yes = il_votes(s, (unsigned)x);
@@ -890,7 +914,7 @@ static inline void il_active(const char *arg) {
         return;
     } else if (strcmp(op, "ask") || fields != 2) goto bad;
     const char *selected = NULL;
-    int next = s->automatic ? il_auto_query(s, tasks, sizeof tasks / sizeof tasks[0], &selected)
+    int next = s->automatic ? il_auto_query(s, il_tasks, sizeof il_tasks / sizeof il_tasks[0], &selected)
                             : il_query(s);
     printf("[glearn] active=%s live=%d status=%s", name, s->count,
            !s->count ? "conflict" : s->count == 1 ? "identified" : "query");

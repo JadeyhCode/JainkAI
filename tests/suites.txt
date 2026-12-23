@@ -574,6 +574,7 @@ v17improve|sh tools/v17improve_check.sh
 v17provenance|sh tools/v17provenance_check.sh
 v17provenance_engine|sh tools/v17provenance_engine_check.sh
 v17prov_binary|sh tools/v17prov_binary_check.sh
+learnbridge|sh tools/learn_bridge_check.sh
 v18store|sh tests/v18/store_check.sh
 v18tasks|sh tests/v18/tasks_check.sh
 v18learn|sh tests/v18/learn_check.sh
