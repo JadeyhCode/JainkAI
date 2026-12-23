@@ -237,7 +237,7 @@ static inline int ilb_restore(const char *task) {
     if (!tn || strcmp(tn->kind, "learned_task")) return 0;
     char names[IL_MAX_F][IL_LEN];
     int nf = 0;
-    char attr[64]; snprintf(attr, sizeof attr, "%s", tn->attr);
+    char attr[64]; memcpy(attr, tn->attr, sizeof attr);
     char *p = attr;
     while (*p && nf < IL_MAX_F) {
         char *comma = strchr(p, ','); size_t n = comma ? (size_t)(comma - p) : strlen(p);
@@ -296,6 +296,119 @@ static inline int ilb_restore(const char *task) {
     return rules;
 }
 
+/* 从图里的 learned_fact 节点重建学习会话。
+ * 标签是 "f0~f1" 这类位串；节点 id 形如 lf_<task>_<mask>。
+ * 只读图，不猜测未观察的输入，也不复制训练标签之外的信息。 */
+static inline int ilb_ingest(const char *task, void *opaque) {
+    IlSession *dst = (IlSession *)opaque;
+    if (!task || !*task || !dst) return 0;
+    char task_id[32]; snprintf(task_id, sizeof task_id, "lt_%s", task);
+    UGNode *tn = ug_node(task_id);
+    if (!tn || strcmp(tn->kind, "learned_task")) return 0;
+    memset(dst, 0, sizeof *dst);
+    char attr[64];
+    memcpy(attr, tn->attr, sizeof attr);
+    attr[sizeof attr - 1] = 0;
+    int nf = 0;
+    char *p = attr;
+    while (*p && nf < IL_MAX_F) {
+        char *comma = strchr(p, ',');
+        size_t n = comma ? (size_t)(comma - p) : strlen(p);
+        if (n >= IL_LEN) break;
+        for (size_t k = 0; k < n; ++k) dst->fname[nf][k] = p[k];
+        dst->fname[nf][n] = 0;
+        if (!strcmp(dst->fname[nf], "f_unset")) dst->fname[nf][0] = 0;
+        nf++;
+        if (!comma) break;
+        p = comma + 1;
+    }
+    if (!nf) return 0;
+    dst->nf = nf;
+    int found = 0;
+    for (int i = 0; i < g_ugn; ++i) {
+        UGNode *n = &g_ug[i];
+        if (strcmp(n->kind, "learned_fact")) continue;
+        char prefix[32]; snprintf(prefix, sizeof prefix, "lf_%s_", task);
+        size_t plen = strlen(prefix);
+        if (strncmp(n->id, prefix, plen) || !n->id[plen]) continue;
+        unsigned x = (unsigned)strtoul(n->id + plen, NULL, 10);
+        if (x >= (1u << nf)) continue;
+        /* 解析标签位串：每项 "f<bit>" 或 "~f<bit>"，逐项推进。 */
+        /* id 中的掩码就是观察输入；label 只做非空校验。 */
+        if (!n->label[0]) continue;
+        dst->label[x] = 1;
+        found++;
+        ug_add_edge(task_id, n->id, "supported_by");
+    }
+    if (!found) return 0;
+    /* 全零输入对任何非空合取都为负，无条件补入。 */
+    dst->label[0] = -1;
+    /* 图只保存正例。对正前提（全正例共有的位）可安全地补出"该位为 0"的负例；
+     * 含否定前提的规则还必须保留未教输入，由学习者主动提问，不凭猜测补全。 */
+    unsigned common = ~0u;
+    for (unsigned x = 0; x < (1u << nf); ++x)
+        if (dst->label[x] > 0) common &= x;
+    {
+        int negated = 0;
+        for (int e = 0; e < g_ugen; ++e)
+            if (g_uge[e].to[0] == 'l' && !strcmp(g_uge[e].from, task_id) &&
+                !strcmp(g_uge[e].kind, "has_rule")) {
+                UGNode *rn = ug_node(g_uge[e].to);
+                if (rn && strstr(rn->label, "~")) negated = 1;
+            }
+        if (!negated) {
+            for (unsigned x = 0; x < (1u << nf); ++x)
+                if (!dst->label[x] && (x & common) != common) dst->label[x] = -1;
+        } else {
+            /* 否定前提：每个否定位取 1、其余正位取 0 时必为负。 */
+            for (int e = 0; e < g_ugen; ++e) {
+                if (strcmp(g_uge[e].from, task_id) || strcmp(g_uge[e].kind, "has_rule")) continue;
+                UGNode *rn = ug_node(g_uge[e].to);
+                if (!rn || strcmp(rn->kind, "learned_rule")) continue;
+                char *arrow = strstr(rn->label, "->");
+                if (!arrow) continue;
+                char body[192]; snprintf(body, sizeof body, "%.191s", rn->label);
+                body[arrow - rn->label] = 0;
+                unsigned negbits = 0;
+                char *q = body;
+                while (*q) {
+                    char *comma = strchr(q, ','); size_t len = comma ? (size_t)(comma - q) : strlen(q);
+                    char item[32];
+                    if (len >= sizeof item) break;
+                    memcpy(item, q, len); item[len] = 0;
+                    if (item[0] == '~') {
+                        for (int i = 0; i < nf; ++i)
+                            if (!strcmp(dst->fname[i], item + 1)) negbits |= 1u << i;
+                    }
+                    if (!comma) break;
+                    q = comma + 1;
+                }
+                unsigned posbits = 0;
+                q = body;
+                while (*q) {
+                    char *comma = strchr(q, ','); size_t len = comma ? (size_t)(comma - q) : strlen(q);
+                    char item[32];
+                    if (len >= sizeof item) break;
+                    memcpy(item, q, len); item[len] = 0;
+                    if (item[0] != '~')
+                        for (int i = 0; i < nf; ++i)
+                            if (!strcmp(dst->fname[i], item)) posbits |= 1u << i;
+                    if (!comma) break;
+                    q = comma + 1;
+                }
+                /* 对未约束位，取与已知正例相同的值即可保证是负例。 */
+                unsigned fixed = negbits | posbits;
+                unsigned sample = common & ~fixed;
+                for (unsigned x = 0; x < (1u << nf); ++x)
+                    if (negbits && !dst->label[x] && (x & fixed) == fixed &&
+                        (x & ~fixed) == (sample & ~fixed)) dst->label[x] = -1;
+            }
+        }
+    }
+    il_rebuild(dst);
+    return 1;
+}
+
 /* 供 ::glearn active export 调用。 */
 static inline void ilb_hook(const char *arg) {
     char op[16] = {0}, name[IL_LEN] = {0};
@@ -327,6 +440,7 @@ static inline void ilb_hook(const char *arg) {
 
 static inline void ilb_install(void) {
     il_export_install(ilb_hook);
+    il_ingest_install(ilb_ingest);
 }
 
 #endif

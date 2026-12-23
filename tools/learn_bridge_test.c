@@ -145,6 +145,37 @@ int main(void) {
     check(restored_proof, "重建的规则对新对象推出 flies");
     remove(path);
 
+    /* 从图里的 learned_fact 重建学习会话，检查未教输入预测与冲突提示。 */
+    learn_cmd("active ingest again bird");
+    IlSession *again = task_by_name("again");
+    check(again && again->nf == 2 && again->count == 1, "ingest 从图重建唯一规则");
+    check(again && !strcmp(again->fname[0], "has_wings") &&
+          !strcmp(again->fname[1], "can_fly"), "ingest 恢复特征名");
+    int held = 1;
+    for (unsigned x = 0; x < 4; ++x)
+        held &= il_votes(again, x) == (x == 3);
+    check(held, "ingest 后的规则对全部 4 个输入预测正确");
+    learn_cmd("active teach again 3 -");
+    learn_cmd("active ask again");
+    check(again && again->count == 0, "ingest 后的反馈纠错产生冲突");
+
+    /* 含否定前提的任务：公共位为 0，此时不得凭公共位推断负例。 */
+    learn_cmd("active drop again");
+    learn_cmd("active new notbird 2");
+    learn_cmd("active name notbird 0 has_wings");
+    learn_cmd("active name notbird 1 can_fly");
+    learn_cmd("active head notbird grounded");
+    learn_cmd("active teach notbird 1 +");
+    learn_cmd("active teach notbird 0 -");
+    learn_cmd("active teach notbird 2 -");
+    learn_cmd("active teach notbird 3 -");
+    learn_cmd("active export notbird");
+    learn_cmd("active ingest back notbird");
+    IlSession *back = task_by_name("back");
+    check(back && back->nf == 2 && back->count == 1, "否定前提任务可从图重建");
+    check(back && il_votes(back, 1) == 1 && il_votes(back, 3) == 0,
+          "否定前提任务的预测一致");
+
     printf("[learnbridge] %d 过 / %d 红\n", pass_count, fail_count);
     return fail_count ? 1 : 0;
 }

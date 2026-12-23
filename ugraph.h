@@ -478,9 +478,9 @@ static inline void ug_cmd(const char *arg) {
         FILE *f = fopen(p, "r"); if (!f) { printf("[ugraph] load=%s error=missing\n", p); return; }
         g_ugn = g_ugen = 0; char line[512];
         while (fgets(line, sizeof line, f)) {
-            char k, a[32], b[24], c[64];
+            char k, a[32], b[32], c[64];
             if (sscanf(line, "N %31s %23s %63[^\n]", a, b, c) == 3) ug_add_node(a, b, c);
-            else if (sscanf(line, "A %31s %39s", a, c) == 2) { UGNode *n = ug_node(a); if (n) snprintf(n->attr, sizeof n->attr, "%s", c); }
+            else if (sscanf(line, "A %31s %63[^\n]", a, c) == 2) { UGNode *n = ug_node(a); if (n) snprintf(n->attr, sizeof n->attr, "%.63s", c); }
             else if (sscanf(line, "E %31s %31s %23s", a, b, c) == 3) { if (ug_node(a) && ug_node(b)) ug_add_edge(a, b, c); }
             (void)k;
         }

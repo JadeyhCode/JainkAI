@@ -23,11 +23,16 @@ typedef struct IlSessionFwd IlSessionFwd;
  * learn.h alone must stay independent of both. */
 typedef void (*IlExportHook)(const char *text);
 static IlExportHook il_export_hook;
+typedef int (*IlIngestHook)(const char *task, void *dst);
+static IlIngestHook il_ingest_hook;
 
 /* v0.16c: the bridge is optional. Registering it is the only way the
  * learner can touch the Horn store or the typed graph. */
 static inline void il_export_install(IlExportHook hook) {
     il_export_hook = hook;
+}
+static inline void il_ingest_install(IlIngestHook hook) {
+    il_ingest_hook = hook;
 }
 
 #define IL_MAX_EX 32
@@ -797,6 +802,28 @@ static inline void il_active(const char *arg) {
         if (!il_tasks[i].nf) free_slot = &il_tasks[i];
         else if (!strcmp(il_tasks[i].name, name)) s = &il_tasks[i];
     }
+    if (!strcmp(op, "ingest")) {
+        if (!il_ingest_hook) { puts("[glearn] ingest status=unavailable"); return; }
+        if (s || !free_slot) { printf("[glearn] active status=%s\n", s ? "exists" : "full"); return; }
+        char source[IL_LEN];
+        snprintf(source, sizeof source, "%s", *rest ? rest : name);
+        if (!strcmp(source, name)) {
+            /* 同名：释放槽位让钩子直接写入，避免自命中 exists。 */
+            memset(free_slot, 0, sizeof *free_slot);
+        }
+        memset(free_slot, 0, sizeof *free_slot);
+        if (!il_ingest_hook(source, (void *)free_slot)) { puts("[glearn] ingest status=missing"); return; }
+        strcpy(free_slot->name, name);
+        free_slot->episode = ++il_episode;
+        printf("[glearn] active=%s live=%d status=%s", name, free_slot->count,
+               !free_slot->count ? "conflict" : free_slot->count == 1 ? "identified" : "query");
+        if (free_slot->count > 1) {
+            int q = il_query(free_slot);
+            if (q >= 0) printf(" mask=%d yes=%d", q, il_votes(free_slot, (unsigned)q));
+        }
+        putchar('\n');
+        return;
+    }
     if (!strcmp(op, "export") || !strcmp(op, "verify")) {
         if (!il_export_hook) { puts("[glearn] export status=unavailable"); return; }
         il_export_hook(arg);
@@ -955,7 +982,7 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | name NAME BIT FEATURE | head NAME PREDICATE | derive|extract NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | name NAME BIT FEATURE | head NAME PREDICATE | derive|extract NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load|ingest NAME [PATH] | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {
