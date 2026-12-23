@@ -27,6 +27,8 @@ typedef int (*IlIngestHook)(const char *task, void *dst);
 static IlIngestHook il_ingest_hook;
 typedef int (*IlGraphHook)(const char *task, const char *rel, void *dst);
 static IlGraphHook il_graph_hook;
+typedef void (*IlConceptHook)(const char *op, void *payload);
+static IlConceptHook il_concept_hook;
 
 /* v0.16c: the bridge is optional. Registering it is the only way the
  * learner can touch the Horn store or the typed graph. */
@@ -38,6 +40,9 @@ static inline void il_ingest_install(IlIngestHook hook) {
 }
 static inline void il_graph_install(IlGraphHook hook) {
     il_graph_hook = hook;
+}
+static inline void il_concept_install(IlConceptHook hook) {
+    il_concept_hook = hook;
 }
 
 #define IL_MAX_EX 32
@@ -866,6 +871,7 @@ static inline IlConcept *il_concept_register(unsigned long long bits, int nf) {
     snprintf(c->name, IL_LEN, "c%llu", ++il_clock);
     c->nf = nf; c->bits = bits; c->uses = 1;
     c->created = c->last_used = il_clock;
+    if (il_concept_hook) il_concept_hook("save", c);
     return c;
 }
 
@@ -1124,6 +1130,11 @@ static inline void learn_cmd(const char *arg) {
             for (int i = 0; i < il_nconcepts; ++i)
                 printf(" %s:%d:%d", il_concepts[i].name, il_concepts[i].nf, il_concepts[i].uses);
             putchar('\n');
+            return;
+        }
+        if (!strcmp(sub, "concepts-save") || !strcmp(sub, "concepts-load")) {
+            if (!il_concept_hook) { puts("[glearn] concepts status=unavailable"); return; }
+            il_concept_hook(!strcmp(sub, "concepts-save") ? "save-all" : "load", NULL);
             return;
         }
         if (!strncmp(sub, "concept ", 8)) {

@@ -488,10 +488,57 @@ static inline int ilb_from_graph(const char *task, const char *rel_kind, void *o
     return 1;
 }
 
+/* 概念体系写入图 / 从图恢复。
+ * 每个概念是节点 ic_<name>，attr 保存 "nf=<n> bits=<hex>"，
+ * 边 concept_of 指向同一概念的位表特征节点。加载按创建顺序重建注册表，
+ * 不把别人的标签当成事实。 */
+static inline void ilb_concept_hook(const char *op, void *payload) {
+    if (!strcmp(op, "save")) {
+        const IlConcept *c = (const IlConcept *)payload;
+        if (!c) return;
+        char id[32], label[32], attr[64];
+        snprintf(id, sizeof id, "ic_%.23s", c->name);
+        snprintf(label, sizeof label, "%.23s:%d", c->name, c->nf);
+        snprintf(attr, sizeof attr, "nf=%d bits=%llx", c->nf, c->bits);
+        ug_add_node(id, "il_concept", label);
+        UGNode *n = ug_node(id);
+        if (n) snprintf(n->attr, sizeof n->attr, "%.63s", attr);
+        return;
+    }
+    if (!strcmp(op, "save-all")) {
+        for (int i = 0; i < il_nconcepts; ++i)
+            ilb_concept_hook("save", &il_concepts[i]);
+        printf("[glearn] concepts status=saved count=%d\n", il_nconcepts);
+        return;
+    }
+    if (!strcmp(op, "load")) {
+        il_nconcepts = 0; /* 从图重建，避免重复加载叠加 */
+        int added = 0;
+        unsigned long long seen[IL_CONCEPT_MAX];
+        int nseen = 0;
+        for (int i = 0; i < g_ugn; ++i) {
+            UGNode *n = &g_ug[i];
+            if (strcmp(n->kind, "il_concept") || strncmp(n->id, "ic_", 3)) continue;
+            int nf = 0; unsigned long long bits = 0;
+            if (sscanf(n->attr, "nf=%d bits=%llx", &nf, &bits) != 2 ||
+                nf < 1 || nf > 6 || bits == 0) continue;
+            int dup = 0;
+            for (int k = 0; k < nseen; ++k)
+                if (seen[k] == bits) { dup = 1; break; }
+            if (dup) continue;
+            if (nseen < IL_CONCEPT_MAX) seen[nseen++] = bits;
+            if (!il_concept_register(bits, nf)) continue;
+            added++;
+        }
+        printf("[glearn] concepts status=loaded count=%d\n", added);
+    }
+}
+
 static inline void ilb_install(void) {
     il_export_install(ilb_hook);
     il_ingest_install(ilb_ingest);
     il_graph_install(ilb_from_graph);
+    il_concept_install(ilb_concept_hook);
 }
 
 #endif

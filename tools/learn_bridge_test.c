@@ -212,6 +212,24 @@ int main(void) {
     learn_cmd("active export g1");
     check(ug_node("lt_g1") && ug_node("lr_g1_0"), "从图学得的规则导出回图");
 
+    /* 概念体系写入图 → 清空内存 → 加载图 → 恢复概念注册表。 */
+    il_nconcepts = 0; il_clock = 0;
+    memset(il_concepts, 0, sizeof il_concepts);
+    IlConcept *c1 = il_concept_register(0x6ull, 3);
+    IlConcept *c2 = il_concept_register(0xa5a5a5a5a5a5a5a5ull, 6);
+    check(c1 && c2 && il_nconcepts == 2, "概念体系登记 2 个概念");
+    learn_cmd("active concepts-save");
+    check(ug_node("ic_c1") && ug_node("ic_c2"), "概念节点写入图");
+    const char *path2 = "/tmp/v17concept_graph.txt";
+    char buf[128]; snprintf(buf, sizeof buf, "save %s", path2); ug_cmd(buf);
+    il_nconcepts = 0; memset(il_concepts, 0, sizeof il_concepts);
+    g_ugn = g_ugen = 0;
+    snprintf(buf, sizeof buf, "load %s", path2); ug_cmd(buf);
+    learn_cmd("active concepts-load");
+    check(il_nconcepts == 2 && il_concept_find(0x6ull, 3) &&
+          il_concept_find(0xa5a5a5a5a5a5a5a5ull, 6), "概念体系跨进程恢复");
+    remove(path2);
+
     printf("[learnbridge] %d 过 / %d 红\n", pass_count, fail_count);
     return fail_count ? 1 : 0;
 }
