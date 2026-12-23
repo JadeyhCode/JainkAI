@@ -118,6 +118,33 @@ int main(void) {
             !strcmp(g_hn.facts[i].arg[0], "flies")) novel = 1;
     check(novel, "新对象经领域规则推出 flies");
 
+    /* 保存图 → 清空内存 → 重新加载 → 从图重建 Horn 规则 → 推理。 */
+    const char *path = "/tmp/v17learn_bridge_graph.txt";
+    char ug_cmd_buf[128];
+    snprintf(ug_cmd_buf, sizeof ug_cmd_buf, "save %s", path);
+    ug_cmd(ug_cmd_buf);
+    int saved_nodes = g_ugn, saved_edges = g_ugen;
+    g_ugn = g_ugen = 0;
+    memset(&g_hn, 0, sizeof g_hn);
+    snprintf(ug_cmd_buf, sizeof ug_cmd_buf, "load %s", path);
+    ug_cmd(ug_cmd_buf);
+    check(g_ugn == saved_nodes && g_ugen == saved_edges, "图的保存与加载保持节点边数");
+    check(g_hn.nr == 0, "加载图本身不凭空产生 Horn 规则");
+    int restored = ilb_restore("bird");
+    check(restored == 1, "从图重建 1 条领域规则");
+    HnAtom w1, f1;
+    memset(&w1, 0, sizeof w1); memset(&f1, 0, sizeof f1);
+    snprintf(w1.pred, HN_LEN, "has_wings_1");
+    snprintf(f1.pred, HN_LEN, "can_fly_1");
+    hn_add_fact(&w1); hn_add_fact(&f1);
+    hn_run();
+    int restored_proof = 0;
+    for (int i = 0; i < g_hn.nf; ++i)
+        if (!strcmp(g_hn.facts[i].pred, "holds") && g_hn.facts[i].nargs >= 1 &&
+            !strcmp(g_hn.facts[i].arg[0], "flies")) restored_proof = 1;
+    check(restored_proof, "重建的规则对新对象推出 flies");
+    remove(path);
+
     printf("[learnbridge] %d 过 / %d 红\n", pass_count, fail_count);
     return fail_count ? 1 : 0;
 }

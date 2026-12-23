@@ -189,6 +189,16 @@ static inline int ilb_export(const char *task, const IlSession *s) {
     char task_id[32]; snprintf(task_id, sizeof task_id, "lt_%s", task);
     char label[64]; snprintf(label, sizeof label, "%.23s", task);
     ug_add_node(task_id, "learned_task", label);
+    /* 把特征名映射写进任务节点属性，使加载后的图能重建 Horn 规则。 */
+    {
+        char attr[64]; size_t ap = 0;
+        for (int i = 0; i < s->nf && ap + 24 < sizeof attr; ++i) {
+            ap += (size_t)snprintf(attr + ap, sizeof attr - ap, "%s%s",
+                                   ap ? "," : "", s->fname[i][0] ? s->fname[i] : "f_unset");
+        }
+        UGNode *tn = ug_node(task_id);
+        if (tn) snprintf(tn->attr, sizeof tn->attr, "%.63s", attr);
+    }
     for (int t = 0; t < (is_or ? 2 : 1); ++t) {
         char body[192]; ilb_conj_text(s, &conj[t], task, body, sizeof body);
         char rid[40]; snprintf(rid, sizeof rid, "lr_%s_%d", task, t);
@@ -217,13 +227,87 @@ static inline int ilb_export(const char *task, const IlSession *s) {
     return added_fact + added_rule;
 }
 
+/* 从已加载的图重建一条学到的领域规则。
+ * 属性串保存特征名列表；head 从 rule 节点的 label 中 "->" 之后取。
+ * 不读取外部输入，也不自动相信任何观察标签。 */
+static inline int ilb_restore(const char *task) {
+    if (!task || !*task) return 0;
+    char task_id[32]; snprintf(task_id, sizeof task_id, "lt_%s", task);
+    UGNode *tn = ug_node(task_id);
+    if (!tn || strcmp(tn->kind, "learned_task")) return 0;
+    char names[IL_MAX_F][IL_LEN];
+    int nf = 0;
+    char attr[64]; snprintf(attr, sizeof attr, "%s", tn->attr);
+    char *p = attr;
+    while (*p && nf < IL_MAX_F) {
+        char *comma = strchr(p, ','); size_t n = comma ? (size_t)(comma - p) : strlen(p);
+        if (n >= IL_LEN) break;
+        memcpy(names[nf], p, n); names[nf][n] = 0;
+        if (!strcmp(names[nf], "f_unset")) snprintf(names[nf], IL_LEN, "f%d", nf);
+        nf++;
+        if (!comma) break;
+        p = comma + 1;
+    }
+    int rules = 0;
+    for (int e = 0; e < g_ugen; ++e) {
+        if (strcmp(g_uge[e].from, task_id) || strcmp(g_uge[e].kind, "has_rule")) continue;
+        UGNode *rn = ug_node(g_uge[e].to);
+        if (!rn || strcmp(rn->kind, "learned_rule")) continue;
+        char *arrow = strstr(rn->label, "->");
+        if (!arrow || rules >= 32) continue;
+        HnRule r; memset(&r, 0, sizeof r);
+        snprintf(r.head.pred, HN_LEN, "holds");
+        snprintf(r.head.arg[0], HN_LEN, "%.23s", arrow + 2);
+        r.head.nargs = 1;
+        char body[192]; snprintf(body, sizeof body, "%.191s", rn->label);
+        *arrow = 0;
+        char *q = body;
+        while (*q && r.nb < HN_ARGS) {
+            char *comma = strchr(q, ','); size_t n = comma ? (size_t)(comma - q) : strlen(q);
+            char item[32];
+            if (n >= sizeof item) break;
+            memcpy(item, q, n); item[n] = 0;
+            int neg = item[0] == '~';
+            const char *feat = neg ? item + 1 : item;
+            for (int i = 0; i < nf; ++i) {
+                if (strcmp(names[i], feat)) continue;
+                char fact[HN_LEN];
+                snprintf(fact, sizeof fact, "%.59s_%d", names[i], neg ? 0 : 1);
+                snprintf(r.body[r.nb].pred, HN_LEN, "%s", fact);
+                r.body[r.nb].nargs = 0;
+                r.nb++;
+                break;
+            }
+            if (!comma) break;
+            q = comma + 1;
+        }
+        if (!r.nb) continue;
+        int exists = 0;
+        for (int k = 0; k < g_hn.nr; ++k) {
+            HnRule *o = &g_hn.rules[k];
+            if (!hn_same(&o->head, &r.head) || o->nb != r.nb) continue;
+            int same = 1;
+            for (int b = 0; b < r.nb; ++b)
+                if (!hn_same(&o->body[b], &r.body[b])) { same = 0; break; }
+            if (same) { exists = 1; break; }
+        }
+        if (!exists && g_hn.nr < 32) { g_hn.rules[g_hn.nr++] = r; rules++; }
+    }
+    return rules;
+}
+
 /* 供 ::glearn active export 调用。 */
 static inline void ilb_hook(const char *arg) {
     char op[16] = {0}, name[IL_LEN] = {0};
     int n = sscanf(arg ? arg : "", "%15s %23s", op, name);
-    if (n < 1) { puts("[glearn] export 用法：export NAME"); return; }
+    if (n < 1) { puts("[glearn] export 用法：export NAME | restore NAME"); return; }
+    if (!strcmp(op, "restore")) {
+        int rules = ilb_restore(name);
+        printf("[glearn] restore=%s name=%s rules=%d\n", rules ? "ok" : "none", name, rules);
+        return;
+    }
     if (!strcmp(op, "export")) {
-        if (n < 2) { puts("[glearn] export 用法：export NAME"); return; }
+        if (n < 2) { puts("[glearn] export 用法：export NAME | restore NAME"); return; }
         const IlSession *s = NULL;
         for (size_t i = 0; i < sizeof il_tasks / sizeof il_tasks[0]; ++i)
             if (il_tasks[i].nf && !strcmp(il_tasks[i].name, name)) s = &il_tasks[i];
@@ -238,7 +322,7 @@ static inline void ilb_hook(const char *arg) {
         printf("[glearn] export status=ok name=%s items=%d\n", name, r);
         return;
     }
-    puts("[glearn] export 用法：export NAME");
+    puts("[glearn] export 用法：export NAME | restore NAME");
 }
 
 static inline void ilb_install(void) {
