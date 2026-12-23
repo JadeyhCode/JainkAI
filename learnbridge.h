@@ -31,6 +31,12 @@ static inline void ilb_bit_name(int bit, int neg, char *out, size_t cap) {
     snprintf(out, cap, "%sf%d", neg ? "~" : "", bit);
 }
 
+/* 领域位名：优先用任务里给特征起的名字。 */
+static inline void ilb_feature_name(const IlSession *s, int bit, int neg, char *out, size_t cap) {
+    if (s->fname[bit][0]) snprintf(out, cap, "%s%s", neg ? "~" : "", s->fname[bit]);
+    else snprintf(out, cap, "%sf%d", neg ? "~" : "", bit);
+}
+
 /* 任务的已识别规则：单个合取，或两个合取的析取。 */
 static inline int ilb_rule_of(const IlSession *s, IlbConj *out, int *is_or) {
     if (!s || s->count != 1) return 0;
@@ -78,18 +84,20 @@ static inline int ilb_collect_facts(const IlSession *s, const char *task, char i
 }
 
 /* 位事实名：bit_f0_1 表示第 0 位为真。 */
-static inline void ilb_bit_fact(int bit, int value, char *out, size_t cap) {
-    snprintf(out, cap, "bit_f%d_%d", bit, value ? 1 : 0);
+static inline void ilb_bit_fact(const IlSession *s, int bit, int value, char *out, size_t cap) {
+    if (s && s->fname[bit][0]) snprintf(out, cap, "%s_%d", s->fname[bit], value ? 1 : 0);
+    else snprintf(out, cap, "bit_f%d_%d", bit, value ? 1 : 0);
 }
 
 /* 规则文本：结论 :- 前提。前提是事实名，结论带 f 位。 */
-static inline void ilb_conj_text(const IlbConj *c, const char *task, char *out, size_t cap) {
+static inline void ilb_conj_text(const IlSession *s, const IlbConj *c, const char *task,
+                                char *out, size_t cap) {
     size_t p = 0;
-    for (int i = 0; i < c->nbits && p + 24 < cap; ++i) {
-        char name[24]; ilb_bit_name(i, c->neg[i], name, sizeof name);
+    for (int i = 0; i < c->nbits && p + 40 < cap; ++i) {
+        char name[24]; ilb_feature_name(s, i, c->neg[i], name, sizeof name);
         p += (size_t)snprintf(out + p, cap - p, "%s%s", p ? "," : "", name);
     }
-    snprintf(out + p, cap - p, "->p_%s", task);
+    snprintf(out + p, cap - p, "->%s", s->hname[0] ? s->hname : task);
 }
 
 /* 导出到 Horn 存储与图存储。返回导出的事实数，负数表示拒绝。 */
@@ -116,7 +124,7 @@ static inline int ilb_export(const char *task, const IlSession *s) {
         if (!ug_add_node(ids[i], "learned_fact", labels[i])) continue;
         unsigned xv = masks[i];
         for (int b = 0; b < s->nf; ++b) {
-            char name[24]; ilb_bit_fact(b, xv >> b & 1u, name, sizeof name);
+            char name[24]; ilb_bit_fact(s, b, xv >> b & 1u, name, sizeof name);
             int seen = 0;
             for (int k = 0; k < nbits_fact; ++k) if (!strcmp(bits_fact[k], name)) seen = 1;
             if (seen) continue;
@@ -128,19 +136,20 @@ static inline int ilb_export(const char *task, const IlSession *s) {
         }
     }
     for (int t = 0; t < (is_or ? 2 : 1); ++t) {
-        char body[192]; ilb_conj_text(&conj[t], task, body, sizeof body);
+        char body[192]; ilb_conj_text(s, &conj[t], task, body, sizeof body);
         /* Horn 只接受前件里已有事实的形式，这里用位事实作前提。 */
+        const char *hname = s->hname[0] ? s->hname : task;
         char branch[64];
-        if (is_or) snprintf(branch, sizeof branch, "holds_part_%s_%d", task, t);
-        else snprintf(branch, sizeof branch, "holds(%s)", task);
+        if (is_or) snprintf(branch, sizeof branch, "holds_part_%s_%d", hname, t);
+        else snprintf(branch, sizeof branch, "holds(%s)", hname);
         HnAtom head; memset(&head, 0, sizeof head);
         snprintf(head.pred, HN_LEN, "holds");
-        snprintf(head.arg[0], HN_LEN, "%.23s", task);
+        snprintf(head.arg[0], HN_LEN, "%.23s", s->hname[0] ? s->hname : task);
         head.nargs = 1;
         HnRule r; memset(&r, 0, sizeof r);
         r.head = head;
         for (int i = 0; i < conj[t].nbits && r.nb < HN_ARGS; ++i) {
-            char name[24]; ilb_bit_fact(i, !conj[t].neg[i], name, sizeof name);
+            char name[24]; ilb_bit_fact(s, i, !conj[t].neg[i], name, sizeof name);
             HnAtom b; memset(&b, 0, sizeof b);
             snprintf(b.pred, HN_LEN, "%s", name);
             r.body[r.nb++] = b;
@@ -161,7 +170,7 @@ static inline int ilb_export(const char *task, const IlSession *s) {
     if (is_or) {
         /* 析取：任一分支成立即成立。 */
         for (int t = 0; t < 2 && g_hn.nr < 32; ++t) {
-            char branch[64]; snprintf(branch, sizeof branch, "holds_part_%s_%d", task, t);
+            char branch[64]; snprintf(branch, sizeof branch, "holds_part_%s_%d", s->hname[0] ? s->hname : task, t);
             HnAtom head; memset(&head, 0, sizeof head);
             snprintf(head.pred, HN_LEN, "holds");
             HnRule r; memset(&r, 0, sizeof r);
@@ -181,13 +190,13 @@ static inline int ilb_export(const char *task, const IlSession *s) {
     char label[64]; snprintf(label, sizeof label, "%.23s", task);
     ug_add_node(task_id, "learned_task", label);
     for (int t = 0; t < (is_or ? 2 : 1); ++t) {
-        char body[192]; ilb_conj_text(&conj[t], task, body, sizeof body);
+        char body[192]; ilb_conj_text(s, &conj[t], task, body, sizeof body);
         char rid[40]; snprintf(rid, sizeof rid, "lr_%s_%d", task, t);
         ug_add_node(rid, "learned_rule", body);
         ug_add_edge(task_id, rid, "has_rule");
         for (int i = 0; i < conj[t].nbits; ++i) {
             char name[24], nid[40];
-            ilb_bit_name(i, conj[t].neg[i], name, sizeof name);
+            ilb_feature_name(s, i, conj[t].neg[i], name, sizeof name);
             snprintf(nid, sizeof nid, "lb_%s", name);
             ug_add_node(nid, "learned_bit", name);
             ug_add_edge(rid, nid, "uses_bit");
@@ -200,7 +209,7 @@ static inline int ilb_export(const char *task, const IlSession *s) {
     hn_run();
     HnAtom goal; memset(&goal, 0, sizeof goal);
     snprintf(goal.pred, HN_LEN, "holds");
-    snprintf(goal.arg[0], HN_LEN, "%.23s", task);
+    snprintf(goal.arg[0], HN_LEN, "%.23s", s->hname[0] ? s->hname : task);
     goal.nargs = 1;
     int proved = 0;
     for (int i = 0; i < g_hn.nf; ++i) if (hn_same(&g_hn.facts[i], &goal)) proved = 1;

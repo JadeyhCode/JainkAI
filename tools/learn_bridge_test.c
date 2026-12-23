@@ -87,6 +87,37 @@ int main(void) {
           "重复导出是幂等的");
 
     ug_cmd("provenance lt_rule1");
+
+    /* 领域命名：把位映射到引擎谓词，再对一个从未出现在训练里的对象求值。 */
+    learn_cmd("active new bird 2");
+    learn_cmd("active name bird 0 has_wings");
+    learn_cmd("active name bird 1 can_fly");
+    learn_cmd("active head bird flies");
+    for (unsigned x = 0; x < 4; ++x) {
+        char cmd[64];
+        snprintf(cmd, sizeof cmd, "active teach bird %u %c", x, x == 3 ? '+' : '-');
+        learn_cmd(cmd);
+    }
+    IlSession *b = task_by_name("bird");
+    check(b && b->count == 1, "bird 规则已识别");
+    learn_cmd("active export bird");
+    int wing = 0;
+    for (int i = 0; i < g_hn.nf; ++i) if (!strcmp(g_hn.facts[i].pred, "has_wings_1")) wing = 1;
+    check(wing, "领域位事实 has_wings_1");
+    check(has_fact("holds", "flies"), "领域结论 holds(flies) 由前向链推出");
+    /* 新对象：有翅膀且会飞，但从未出现在 bird 的训练表里。 */
+    HnAtom peng; memset(&peng, 0, sizeof peng);
+    snprintf(peng.pred, HN_LEN, "has_wings_1"); peng.nargs = 0;
+    HnAtom fly; memset(&fly, 0, sizeof fly);
+    snprintf(fly.pred, HN_LEN, "can_fly_1"); fly.nargs = 0;
+    hn_add_fact(&peng); hn_add_fact(&fly);
+    hn_run();
+    int novel = 0;
+    for (int i = 0; i < g_hn.nf; ++i)
+        if (!strcmp(g_hn.facts[i].pred, "holds") && g_hn.facts[i].nargs >= 1 &&
+            !strcmp(g_hn.facts[i].arg[0], "flies")) novel = 1;
+    check(novel, "新对象经领域规则推出 flies");
+
     printf("[learnbridge] %d 过 / %d 红\n", pass_count, fail_count);
     return fail_count ? 1 : 0;
 }

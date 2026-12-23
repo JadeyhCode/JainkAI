@@ -165,6 +165,10 @@ typedef struct {
 typedef struct {
     char name[IL_LEN];
     int nf;
+    /* v0.16c: 领域命名。fname[i] 是第 i 个原始位的名字，hname 是结论名。
+     * 空字符串表示未命名，导出时退回 f<i>/holds 形式。 */
+    char fname[IL_MAX_F][IL_LEN];
+    char hname[IL_LEN];
     signed char label[1u << IL_MAX_F]; /* zero unknown, +/-1 observed */
     int derived, frozen_feature;
     unsigned long long concept_bits; /* snapshot, indexed by raw input, nf <= 6 */
@@ -877,6 +881,27 @@ static inline void il_active(const char *arg) {
         strcpy(op, "ask"); /* report restored state without reinitializing it */
         rest = "";
     }
+    if (!strcmp(op, "name") || !strcmp(op, "head")) {
+        /* 这两条命令的参数是"位 + 名称"，不是数字掩码；单独解析。 */
+        if (!s) { puts("[glearn] active status=missing"); return; }
+        if (!strcmp(op, "name")) {
+            unsigned bit = 0; char word[IL_LEN] = {0}; int used = 0;
+            if (sscanf(rest, "%u %23s%n", &bit, word, &used) != 2 || rest[used] != 0) {
+                puts("[glearn] active status=bad_args"); return;
+            }
+            if (bit >= (unsigned)s->nf) { puts("[glearn] active status=bad_bit"); return; }
+            snprintf(s->fname[bit], IL_LEN, "%.23s", word);
+            puts("[glearn] active status=named");
+        } else {
+            char word[IL_LEN] = {0}; int used = 0;
+            if (sscanf(rest, "%23s%n", word, &used) != 1 || rest[used] != 0) {
+                puts("[glearn] active status=bad_args"); return;
+            }
+            snprintf(s->hname, IL_LEN, "%.23s", word);
+            puts("[glearn] active status=head");
+        }
+        return;
+    }
     int fields = *rest ? 2 + sscanf(rest, "%15s %1s %c", number, sign, &extra) : 2;
     unsigned long x = 0;
     if (fields >= 3) {
@@ -930,7 +955,7 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | derive|extract NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
+    puts("[glearn] active: new|compose NAME N | name NAME BIT FEATURE | head NAME PREDICATE | derive|extract NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load NAME PATH | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {
