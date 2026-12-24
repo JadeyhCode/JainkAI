@@ -1,0 +1,90 @@
+/* sdr_cmd.h — v0.17pre：把 SDR + 联想记忆 + 概念层暴露为 ::sdr 命令。
+ * 与 learn.h 的规则搜索并存，互不依赖；不修改主模型格式。 */
+#ifndef AIP_SDR_CMD_H
+#define AIP_SDR_CMD_H
+
+#include "sdr.h"
+#include "am.h"
+#include "concepts.h"
+
+typedef struct {
+    Am mem;
+    ConceptStore cs;
+    int ready;
+} SdrCtx;
+
+static SdrCtx g_sdr;
+
+static inline void sdr_ctx_ready(void) {
+    if (g_sdr.ready) return;
+    if (am_init(&g_sdr.mem, SDR_DIM)) {
+        cn_init(&g_sdr.cs);
+        g_sdr.ready = 1;
+    }
+}
+
+static inline void sdr_cmd(const char *arg) {
+    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | decay | stats\n"); return; }
+    while (*arg == ' ') arg++;
+    sdr_ctx_ready();
+    if (!g_sdr.ready) { printf("[sdr] init=error\n"); return; }
+    char op[16] = {0}, a[64] = {0}, b[64] = {0};
+    int n = sscanf(arg, "%15s %63s %63s", op, a, b);
+    if (n < 1) { printf("[sdr] empty\n"); return; }
+    if (!strcmp(op, "encode")) {
+        if (n < 2) { printf("[sdr] encode 用法：encode <词>\n"); return; }
+        Sdr x; sdr_encode(a, &x);
+        printf("[sdr] encode=%s active=%d hash=%llx\n", a, sdr_count(&x),
+               (unsigned long long)sdr_hash(a, 0));
+        return;
+    }
+    if (!strcmp(op, "bind")) {
+        if (n < 3) { printf("[sdr] bind 用法：bind <a> <b>\n"); return; }
+        Sdr x, y, z; sdr_encode(a, &x); sdr_encode(b, &y); sdr_bind(&x, &y, &z);
+        printf("[sdr] bind=%s+%s active=%d\n", a, b, sdr_count(&z));
+        return;
+    }
+    if (!strcmp(op, "learn")) {
+        if (n < 3) { printf("[sdr] learn 用法：learn <a> <b>\n"); return; }
+        Sdr x, y; sdr_encode(a, &x); sdr_encode(b, &y);
+        am_learn(&g_sdr.mem, &x, &y);
+        printf("[sdr] learn=%s->%s updates=%llu\n", a, b,
+               (unsigned long long)g_sdr.mem.updates);
+        return;
+    }
+    if (!strcmp(op, "recall")) {
+        if (n < 2) { printf("[sdr] recall 用法：recall <a>\n"); return; }
+        Sdr x, out; sdr_encode(a, &x); am_predict(&g_sdr.mem, &x, &out);
+        printf("[sdr] recall=%s active=%d\n", a, sdr_count(&out));
+        return;
+    }
+    if (!strcmp(op, "concept")) {
+        if (n >= 2) {
+            int i = atoi(a);
+            const Sdr *r = cn_rep(&g_sdr.cs, i);
+            printf("[sdr] concept=%d %s\n", i, r ? "alive" : "missing");
+            return;
+        }
+        printf("[sdr] concept 用法：concept <i>\n");
+        return;
+    }
+    if (!strcmp(op, "concepts")) {
+        int live = cn_live(&g_sdr.cs);
+        printf("[sdr] concepts=%d created=%d merged=%d evicted=%d\n", live,
+               g_sdr.cs.created, g_sdr.cs.merged, g_sdr.cs.evicted);
+        for (int i = 0; i < CN_MAX; ++i)
+            if (g_sdr.cs.c[i].alive)
+                printf("[sdr] concept %d name=%s uses=%u\n", i, g_sdr.cs.c[i].name,
+                       g_sdr.cs.c[i].uses);
+        return;
+    }
+    if (!strcmp(op, "decay")) { am_decay(&g_sdr.mem); cn_decay(&g_sdr.cs); printf("[sdr] decay=ok\n"); return; }
+    if (!strcmp(op, "stats")) {
+        printf("[sdr] dim=%d active=%d updates=%llu concepts=%d\n",
+               SDR_DIM, SDR_ACTIVE, (unsigned long long)g_sdr.mem.updates, cn_live(&g_sdr.cs));
+        return;
+    }
+    printf("[sdr] 未知子命令：%s\n", op);
+}
+
+#endif

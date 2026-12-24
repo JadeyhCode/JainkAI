@@ -33,7 +33,8 @@
 #include "english.h"    /* 英语问 ⇒ 英语答（只做是非问；中文不碰） */
 #include "symtool.h"    /* §6.988 自省/自修改：::sym */
 #include "effect.h"      /* §7.074 P1 效果执行器（schema post 数据） */
-#include "induce.h"      /* §7.085 P3 行为归纳（只建议 + 待证） */
+#include "induce.h"
+#include "sdr_cmd.h"     /* v0.17pre：SDR + 联想记忆 */      /* §7.085 P3 行为归纳（只建议 + 待证） */
 #include "cmp.h"        /* §7.088 P1 比较/时间线（::cmp） */
 #include "path.h"       /* §7.090 类型化路径相似（::pathsim/::pathsig） */
 #include "ir.h"         /* §7.097 P4 IR 边界（::ir，只读） */
@@ -648,6 +649,7 @@ typedef enum {
     CMD_GSLD,
     CMD_GRES,
     CMD_GLEARN,
+    CMD_GSDR,
     CMD_GBRIDGE,
     CMD_RELEASECHECK,
     CMD_OLDMODEL,
@@ -928,6 +930,8 @@ static const CmdDef CMDS[] = {
       "episode（v0.09h §13.1）：::episode set e1 猫 鱼；[集:..]/[集项:..] 普通标记；show/stats；只读记录、不压缩；AIP_NOEPISODE=1 消融", CMD_EPISODE },
     { "glearn", NULL, 1, "基本",
       "v0.11c/v0.16c 规则归纳与主动学习：induce|curve|cv|tohorn|revise <谓词> | + f1,f2 ; - f1 [|| 留出]；active new|compose|name|head|derive|extract|teach|ask|plan|discover|invent|predict|auto|cautious|adapt|compare|transfer|save|load|drop|export；无一致假设返回 unknown；AIP_NOLEARN=1 消融", CMD_GLEARN },
+    { "sdr", NULL, 1, "基本",
+      "v0.17pre 稀疏分布式联想记忆：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | decay | stats；无神经网络", CMD_GSDR },
     { "gres", NULL, 1, "基本",
       "v0.11b 一阶二元归结：prove <goal> | <clause> ; ...；AIP_NORES=1 消融", CMD_GRES },
     { "gsld", NULL, 1, "基本",
@@ -7044,6 +7048,12 @@ int main(int argc, char **argv) {
                 if (arg) while (*arg == ' ') arg++;
                 ilb_install();
                 learn_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_GSDR: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                sdr_cmd(arg ? arg : "");
                 continue;
             }
             case CMD_GRES: {
