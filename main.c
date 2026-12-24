@@ -33,8 +33,8 @@
 #include "english.h"    /* 英语问 ⇒ 英语答（只做是非问；中文不碰） */
 #include "symtool.h"    /* §6.988 自省/自修改：::sym */
 #include "effect.h"      /* §7.074 P1 效果执行器（schema post 数据） */
-#include "induce.h"
-#include "sdr_cmd.h"     /* v0.17pre：SDR + 联想记忆 */      /* §7.085 P3 行为归纳（只建议 + 待证） */
+#include "induce.h"      /* §7.085 P3 行为归纳（只建议 + 待证） */
+#include "sdr_cmd.h"     /* v0.17pre：SDR + 联想记忆 */
 #include "cmp.h"        /* §7.088 P1 比较/时间线（::cmp） */
 #include "path.h"       /* §7.090 类型化路径相似（::pathsim/::pathsig） */
 #include "ir.h"         /* §7.097 P4 IR 边界（::ir，只读） */

@@ -24,7 +24,7 @@ static inline void sdr_ctx_ready(void) {
 }
 
 static inline void sdr_cmd(const char *arg) {
-    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | save|load <文件> | decay | stats\n"); return; }
+    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | save|load <文件> | decay | stats\n"); return; }
     while (*arg == ' ') arg++;
     sdr_ctx_ready();
     if (!g_sdr.ready) { printf("[sdr] init=error\n"); return; }
@@ -119,6 +119,21 @@ static inline void sdr_cmd(const char *arg) {
         fclose(f);
         printf("[sdr] load=%s rows=%u concepts=%d updates=%llu\n", path, nz,
                cn_live(&g_sdr.cs), (unsigned long long)g_sdr.mem.updates);
+        return;
+    }
+    if (!strcmp(op, "teach")) {
+        if (n < 3) { printf("[sdr] teach 用法：teach <上下文> <下一项>\n"); return; }
+        Sdr x, y; sdr_encode(a, &x); sdr_encode(b, &y);
+        am_learn(&g_sdr.mem, &x, &y);
+        cn_observe(&g_sdr.cs, &y);
+        printf("[sdr] teach=%s->%s updates=%llu concepts=%d\n", a, b,
+               (unsigned long long)g_sdr.mem.updates, cn_live(&g_sdr.cs));
+        return;
+    }
+    if (!strcmp(op, "predict")) {
+        if (n < 2) { printf("[sdr] predict 用法：predict <上下文>\n"); return; }
+        Sdr x, out; sdr_encode(a, &x); am_predict(&g_sdr.mem, &x, &out);
+        printf("[sdr] predict=%s active=%d\n", a, sdr_count(&out));
         return;
     }
     if (!strcmp(op, "decay")) { am_decay(&g_sdr.mem); cn_decay(&g_sdr.cs); printf("[sdr] decay=ok\n"); return; }
