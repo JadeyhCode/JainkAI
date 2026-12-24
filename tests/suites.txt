@@ -606,3 +606,5 @@ sdr_query|sh tools/sdr_query_check.sh
 sdr_consistency|sh tools/sdr_consistency_check.sh
 sdr_logic_edges|sh tools/sdr_logic_edges_check.sh
 sdr_puzzle|sh tools/sdr_puzzle_check.sh
+sdr_entail_drive|sh tools/sdr_entail_drive_check.sh
+sdr_index|sh tools/sdr_index_check.sh

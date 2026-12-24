@@ -78,3 +78,13 @@ out=$(printf '::sdr logic fact parent(tom,bob) & ~parent(tom,bob)\n::sdr logic c
 printf '%s\n' "$out" | grep -q 'logic check conflicts=1'
 printf '%s\n' "$out" | grep -q 'logic conflict parent(tom,bob)'
 echo 'PASS sdr_cmd（::sdr logic check 矛盾检出）'
+# 联想召回驱动推理（entail）
+out=$(printf '::sdr entail learn parent(?x,?y) & parent(?y,?z) => grandparent(?x,?z)\n::sdr entail learn parent(?x,?y) & parent(?y,?z) => cousin(?x,?z)\n::sdr entail derive parent(tom,bob) & parent(bob,ann)\n::sdr entail stats\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'entail derive=grandparent(tom,ann)'
+printf '%s\n' "$out" | grep -q 'entail derive=cousin(tom,ann)'
+printf '%s\n' "$out" | grep -q 'calls=1 recalled=2 verified=2'
+echo 'PASS sdr_cmd（::sdr entail 联想召回驱动）'
+# 增量推理引擎（sdr_index.h）端到端编译与运行
+out=$(printf '::sdr entail learn edge(?x,?y) => reach(?x,?y)\n::sdr entail learn edge(?x,?y) & reach(?y,?z) => reach(?x,?z)\n::sdr entail derive reach(p0,p1)\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'entail derive=none'
+echo 'PASS sdr_cmd（尚无事实时不猜测）'
