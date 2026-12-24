@@ -9,6 +9,7 @@
 #include "am2.h"
 #include "sdr_logic.h"
 #include "sdr_lang.h"
+#include "sdr_entail.h"
 
 typedef struct {
     Am mem;
@@ -18,6 +19,7 @@ typedef struct {
     LrStore logic;
     LFactSet facts;
     SLang lang;
+    LEntail entail;
     int ready;
 } SdrCtx;
 
@@ -28,6 +30,7 @@ static inline void sdr_ctx_ready(void) {
     if (am_init(&g_sdr.mem, SDR_DIM)) {
         cn_init(&g_sdr.cs);
         sl_init(&g_sdr.lang);
+        le_init(&g_sdr.entail);
         g_sdr.ready = 1;
     }
 }
@@ -55,7 +58,7 @@ static inline void sdr_active_hook(const char *arg) {
 }
 
 static inline void sdr_cmd(const char *arg) {
-    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | backend am|am2 | save|load <文件> | seq <词...> | logic <rule|fact|derive|list|stats> | lang <teach|list|say> | decay | stats\n"); return; }
+    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | backend am|am2 | save|load <文件> | seq <词...> | logic <rule|fact|derive|list|stats|save|load> | lang <teach|list|say> | entail <learn|derive|list|stats> | decay | stats\n"); return; }
     while (*arg == ' ') arg++;
     sdr_ctx_ready();
     if (!g_sdr.ready) { printf("[sdr] init=error\n"); return; }
@@ -213,6 +216,26 @@ static inline void sdr_cmd(const char *arg) {
         return;
     }
     if (!strcmp(op, "decay")) { am_decay(&g_sdr.mem); cn_decay(&g_sdr.cs); printf("[sdr] decay=ok\n"); return; }
+    if (!strcmp(op, "logicsave")) {
+        if (n < 2) { printf("[sdr] logicsave 用法：logicsave <文件>\n"); return; }
+        printf("[sdr] logicsave=%s %s rules=%d facts=%d\n", a,
+               lr_save(&g_sdr.logic, &g_sdr.facts, a) ? "ok" : "error",
+               g_sdr.logic.n, g_sdr.facts.n);
+        return;
+    }
+    if (!strcmp(op, "logicload")) {
+        if (n < 2) { printf("[sdr] logicload 用法：logicload <文件>\n"); return; }
+        printf("[sdr] logicload=%s %s\n", a,
+               lr_load(&g_sdr.logic, &g_sdr.facts, a) ? "ok" : "error");
+        return;
+    }
+    if (!strcmp(op, "entail")) {
+        const char *rest = arg;
+        while (*rest && *rest != ' ' && *rest != '\t') rest++;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        le_cmd(&g_sdr.entail, rest);
+        return;
+    }
     if (!strcmp(op, "lang")) {
         const char *rest = arg;
         while (*rest && *rest != ' ' && *rest != '\t') rest++;

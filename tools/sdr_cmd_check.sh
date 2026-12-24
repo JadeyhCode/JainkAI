@@ -56,3 +56,11 @@ printf '%s\n' "$out" | grep -q 'lang teach=grandparent id=0'
 printf '%s\n' "$out" | grep -q 'logic derive=grandparent(tom,ann)'
 printf '%s\n' "$out" | grep -q 'say=tom 是 ann 的祖父 template=1'
 echo 'PASS sdr_cmd（::sdr lang 逻辑结论输出层）'
+# 逻辑库跨进程保存/加载
+out=$(printf '::sdr logic rule parent(?x,?y) & parent(?y,?z) => grandparent(?x,?z)\n::sdr logic fact parent(tom,bob) & parent(bob,ann)\n::sdr logicsave /tmp/sdr_logic_state.txt\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'logicsave=/tmp/sdr_logic_state.txt ok rules=1 facts=2'
+out=$(printf '::sdr logicload /tmp/sdr_logic_state.txt\n::sdr logic derive grandparent(tom,ann)\n::sdr logic stats\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'logicload=/tmp/sdr_logic_state.txt ok'
+printf '%s\n' "$out" | grep -q 'logic derive=grandparent(tom,ann)'
+rm -f /tmp/sdr_logic_state.txt
+echo 'PASS sdr_cmd（logic 跨进程 save/load）'

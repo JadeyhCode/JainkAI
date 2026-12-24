@@ -599,3 +599,5 @@ v19bulk|sh tests/v19/bulk_check.sh
 sdr_logic|sh tools/sdr_logic_check.sh
 sdr_logic_scale|sh tools/sdr_logic_scale_check.sh
 sdr_lang|sh tools/sdr_lang_check.sh
+sdr_logic_persist|sh tools/sdr_logic_persist_check.sh
+sdr_entail|sh tools/sdr_entail_check.sh

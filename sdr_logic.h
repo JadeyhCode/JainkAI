@@ -291,6 +291,16 @@ static inline int lr_bind_set(LBind *b, const char *v, const char *val) {
     return 1;
 }
 
+
+/* 把结论（LCon）转成原子（用于结构编码）。 */
+static inline void lr_con_atom(const LCon *c, LAtom *a) {
+    memset(a, 0, sizeof *a);
+    lr_copy(a->pred, sizeof a->pred, c->pred);
+    a->nargs = c->nargs;
+    a->neg = c->neg;
+    for (int i = 0; i < c->nargs; ++i) lr_copy(a->arg[i], LR_LEN, c->arg[i]);
+}
+
 /* 规则前提（?变量/常量）对事实（常量）的匹配。 */
 static inline int lr_match(const LAtom *pat, const LAtom *fact, LBind *b) {
     if (strcmp(pat->pred, fact->pred) || pat->nargs != fact->nargs || pat->neg != fact->neg) return 0;
@@ -512,6 +522,49 @@ static inline void lr_cmd(const char *arg, LrStore *st, LFactSet *fs) {
         return;
     }
     printf("[sdr] logic 未知子命令：%s\n", sp);
+}
+
+/* —— 逻辑库持久化：规则 + 事实（文本行格式，可读、可审计、可手工改） ——
+ * 规则行：`rule <前提 & 前提 => 结论>`；事实行：`fact <原子>`。
+ * 加载走与在线学习完全相同的 lr_learn / lr_fact_add，所以重新加载后
+ * 结构 SDR 与变量合一行为与保存前一致。 */
+static inline int lr_save(const LrStore *st, const LFactSet *fs, const char *path) {
+    if (!st || !fs || !path) return 0;
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    fputs("# SDRLOGIC1\n", f);
+    for (int i = 0; i < st->n; ++i) fprintf(f, "rule %s\n", st->r[i].text);
+    for (int i = 0; i < fs->n; ++i) {
+        char t[256]; lr_atom_text(&fs->a[i], t, sizeof t);
+        fprintf(f, "fact %s\n", t);
+    }
+    return fclose(f) == 0;
+}
+
+static inline int lr_load(LrStore *st, LFactSet *fs, const char *path) {
+    if (!st || !fs || !path) return 0;
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    LrStore ts; memset(&ts, 0, sizeof ts);
+    LFactSet tf; memset(&tf, 0, sizeof tf);
+    char line[512];
+    int ok = 1, lines = 0;
+    while (fgets(line, sizeof line, f)) {
+        size_t n = strlen(line);
+        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
+        if (!line[0] || line[0] == '#') continue;
+        lines++;
+        if (!strncmp(line, "rule ", 5)) {
+            if (lr_learn(&ts, line + 5) < 0) { ok = 0; break; }
+        } else if (!strncmp(line, "fact ", 5)) {
+            LAtom a; memset(&a, 0, sizeof a);
+            if (!lr_parse_atom(line + 5, &a) || lr_fact_add(&tf, &a) < 0) { ok = 0; break; }
+        } else { ok = 0; break; }
+    }
+    fclose(f);
+    if (!ok) return 0;
+    *st = ts; *fs = tf;
+    return lines >= 0;
 }
 
 #endif /* AIP_SDR_LOGIC_H */
