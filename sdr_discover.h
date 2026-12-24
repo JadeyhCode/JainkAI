@@ -1,0 +1,311 @@
+/* sdr_discover.h — v0.17pre 阶段二：从无标签观察中自主发现结构假设。
+ *
+ * 输入不是规则，也不是标注好的「前提 => 结论」，只是一个个观察窗口（事实集合）。
+ * 系统自行：
+ *   1. 轮换遮蔽窗口内每个命题，其余命题作为候选上下文；
+ *   2. 用共享对象把候选上下文连接成长度为 1..2 的极小结构（路径）；
+ *   3. 对来自不同窗口、结构对齐的样本做反合一（LGG），生成候选假设；
+ *   4. 对每个假设，在后续独立窗口上先预测、再核验，分别累计支持与反例；
+ *   5. 支持数 / 反例数只用于排序与暂缓；不把预测写成观察事实。
+ *
+ * 约束：无神经网络、无梯度、无反向传播、不依赖语言；无标签窗口内目标
+ * 由「被遮蔽的命题」自然给出，无需人指出哪个是结论。
+ */
+#ifndef AIP_SDR_DISCOVER_H
+#define AIP_SDR_DISCOVER_H
+
+#include "sdr_logic.h"
+
+#define SD_WIN       64          /* 观察窗口上限 */
+#define SD_MAXF      16          /* 单窗口命题上限 */
+#define SD_MAXH      64          /* 候选假设上限 */
+#define SD_MAXE      16          /* 每假设对齐样本上限 */
+#define SD_MIN_SUP   2           /* 至少 2 个独立窗口共现才成为假设 */
+#define SD_MAXDEPTH  2           /* 前提链长度（1 或 2 个原子） */
+
+typedef struct { LAtom a[SD_MAXF]; int n; uint64_t id; } SDWindow;
+
+typedef struct {
+    char rule[512];              /* 规范化后的假设规则文本 */
+    LRule lr;                    /* 精确结构，供合一 */
+    int windows[SD_MAXE];        /* 产生该假设的独立窗口 ID */
+    int nwin;
+    uint32_t support;            /* 独立窗口证实次数 */
+    uint32_t contradiction;      /* 明确反例次数 */
+    uint32_t predictions;        /* 已发出的预测数 */
+    uint32_t pending;            /* 已发出但未核验的预测数 */
+    uint64_t last_seen;
+} SDHyp;
+
+typedef struct {
+    SDWindow w[SD_WIN];
+    int nw;
+    SDHyp h[SD_MAXH];
+    int nh;
+    uint64_t window_clock;
+    uint64_t predict_clock;
+    int hypotheses_built;        /* 诊断：反合一生成的候选数 */
+    int windows_scanned;         /* 诊断：扫描过的窗口数 */
+} SDStore;
+
+static inline void sd_init(SDStore *s) { memset(s, 0, sizeof *s); }
+
+/* 记录一个观察窗口：只接收事实，不接收规则或标签。 */
+static inline int sd_observe(SDStore *s, const char *text) {
+    if (!s || !text || !*text) return -1;
+    if (s->nw >= SD_WIN) return -2;
+    SDWindow *w = &s->w[s->nw];
+    memset(w, 0, sizeof *w);
+    w->id = ++s->window_clock;
+    /* 支持 & / ; / 空白分隔（无标签窗口不含语言，按原子边界切分）。 */
+    char buf[512]; lr_copy(buf, sizeof buf, text);
+    LAtom a[SD_MAXF]; int n = 0;
+    char *p = buf;
+    while (p && *p && n < SD_MAXF) {
+        while (*p == ' ' || *p == '\t' || *p == '&' || *p == ';') p++;
+        if (!*p) break;
+        char *q = p;
+        while (*q && *q != ' ' && *q != '\t' && *q != '&' && *q != ';') q++;
+        char save = *q; *q = 0;
+        if (!lr_parse_atom(p, &a[n])) return -3;
+        n++;
+        p = save ? q + 1 : q;
+    }
+    if (n <= 1) return -3;
+    /* 窗口内按文本序去重，顺序本身不作为信号。 */
+    int m = 0;
+    for (int i = 0; i < n; ++i) {
+        int dup = 0;
+        for (int j = 0; j < m; ++j) if (lr_atom_eq(&w->a[j], &a[i])) { dup = 1; break; }
+        if (!dup) w->a[m++] = a[i];
+    }
+    if (m <= 1) return -3;
+    w->n = m;
+    return s->nw++;
+}
+
+/* 两个原子是否共享对象（用于连接极小结构）。 */
+static inline int sd_shares(const LAtom *a, const LAtom *b) {
+    for (int i = 0; i < a->nargs; ++i)
+        for (int j = 0; j < b->nargs; ++j)
+            if (!strcmp(a->arg[i], b->arg[j])) return 1;
+    return 0;
+}
+
+/* 找到或新建一个候选假设（按规范化规则文本精确匹配）。 */
+static inline SDHyp *sd_hyp_find(SDStore *s, const char *rule) {
+    for (int i = 0; i < s->nh; ++i)
+        if (!strcmp(s->h[i].rule, rule)) return &s->h[i];
+    if (s->nh >= SD_MAXH) return NULL;
+    LrStore tmp; memset(&tmp, 0, sizeof tmp);
+    if (lr_learn(&tmp, rule) < 0) return NULL;
+    SDHyp *h = &s->h[s->nh++];
+    memset(h, 0, sizeof *h);
+    lr_copy(h->rule, sizeof h->rule, rule);
+    h->lr = tmp.r[0];
+    return h;
+}
+
+/* 从一个窗口里构造所有「极小结构 -> 被遮蔽命题」样本。
+ * 极小结构 = 窗口内与被遮蔽命题共享对象的 1~2 个其他命题。
+ * 通过 sd_emit 回调收集，避免静态大数组。 */
+typedef void (*sd_sample_fn)(void *ctx, const LExample *ex, uint64_t window_id);
+
+static inline void sd_samples_from_window(const SDWindow *w, sd_sample_fn emit, void *ctx) {
+    for (int t = 0; t < w->n; ++t) {                 /* 被遮蔽的目标 */
+        for (int i = 0; i < w->n; ++i) {
+            if (i == t || !sd_shares(&w->a[i], &w->a[t])) continue;
+            /* 1 前提 */
+            LExample ex; memset(&ex, 0, sizeof ex);
+            ex.pre[0] = w->a[i]; ex.np = 1; ex.con = w->a[t];
+            emit(ctx, &ex, w->id);
+            /* 2 前提（与前件共享对象，且不含目标） */
+            for (int j = i + 1; j < w->n; ++j) {
+                if (j == t || !sd_shares(&w->a[j], &w->a[t])) continue;
+                if (!sd_shares(&w->a[i], &w->a[j]) &&
+                    !sd_shares(&w->a[i], &w->a[t]) == 0) continue;
+                LExample ex2; memset(&ex2, 0, sizeof ex2);
+                ex2.pre[0] = w->a[i]; ex2.pre[1] = w->a[j];
+                ex2.np = 2; ex2.con = w->a[t];
+                emit(ctx, &ex2, w->id);
+            }
+        }
+    }
+}
+
+/* 样本收集器：按「结构签名」分组，每组内跨窗口反合一。 */
+#define SD_GRP     64
+#define SD_GRPMAX  8
+
+typedef struct {
+    char sig[SD_GRP][128];
+    LExample ex[SD_GRP][SD_GRPMAX];
+    int n[SD_GRP];
+    uint64_t wid[SD_GRP][SD_GRPMAX];
+    int ng;
+    SDStore *store;
+} SDCollector;
+
+static inline void sd_collect(void *ctx, const LExample *ex, uint64_t wid) {
+    SDCollector *c = (SDCollector *)ctx;
+    /* 签名只用于分组，不用于评分：同谓词/元数/极性组合才可能对齐 */
+    char sig[128] = {0};
+    size_t off = 0;
+    for (int k = 0; k < ex->np; ++k)
+        off += (size_t)snprintf(sig + off, sizeof sig - off, "%s%s%d",
+                                k ? "|" : "", ex->pre[k].pred, ex->pre[k].neg);
+    off += (size_t)snprintf(sig + off, sizeof sig - off, "=>%s%d", ex->con.pred, ex->con.neg);
+    int g = -1;
+    for (int i = 0; i < c->ng; ++i) if (!strcmp(c->sig[i], sig)) { g = i; break; }
+    if (g < 0) {
+        if (c->ng >= SD_GRP) return;
+        g = c->ng++;
+        lr_copy(c->sig[g], sizeof c->sig[g], sig);
+    }
+    if (c->n[g] >= SD_GRPMAX) return;
+    /* 同一窗口内不重复收集同一签名 */
+    for (int i = 0; i < c->n[g]; ++i)
+        if (c->wid[g][i] == wid) return;
+    c->ex[g][c->n[g]] = *ex;
+    c->wid[g][c->n[g]] = wid;
+    c->n[g]++;
+}
+
+
+/* 规则文本变量规范化：按首次出现顺序把 ?gN 重命名为 ?g0/?g1...。 */
+static inline void sd_norm_rule(char *rule) {
+    char out[512]; size_t o = 0;
+    char idmap[LR_MAXV][16]; int nm = 0;
+    char *p = rule;
+    while (*p && o < sizeof out - 8) {
+        if (p[0] == '?' && p[1] == 'g') {
+            int id = 0, len = 0;
+            if (sscanf(p + 2, "%d%n", &id, &len) == 1) {
+                int slot = -1;
+                char tok[16];
+                snprintf(tok, sizeof tok, "?g%d", id);
+                for (int k = 0; k < nm; ++k) if (!strcmp(idmap[k], tok)) { slot = k; break; }
+                if (slot < 0 && nm < LR_MAXV) {
+                    slot = nm++;
+                    lr_copy(idmap[slot], sizeof idmap[slot], tok);
+                }
+                o += (size_t)snprintf(out + o, sizeof out - o, "?g%d", slot < 0 ? 0 : slot);
+                p += 2 + len;
+                continue;
+            }
+        }
+        out[o++] = *p++;
+    }
+    out[o] = 0;
+    lr_copy(rule, 512, out);
+}
+
+/* 从已积累窗口构建候选假设（反合一，无需人工指定前提/结论）。 */
+static inline int sd_build(SDStore *s) {
+    if (!s) return 0;
+    SDCollector *cp = (SDCollector *)calloc(1, sizeof(SDCollector));
+    if (!cp) return 0;
+    SDCollector *c = cp;
+    c->store = s;
+    for (int i = 0; i < s->nw; ++i) {
+        s->windows_scanned++;
+        sd_samples_from_window(&s->w[i], sd_collect, c);
+    }
+    int created = 0;
+    for (int g = 0; g < c->ng; ++g) {
+        if (c->n[g] < SD_MIN_SUP) continue;
+        char rule[512];
+        if (!lr_induce(c->ex[g], c->n[g], rule, sizeof rule)) continue;
+        sd_norm_rule(rule);
+        SDHyp *h = sd_hyp_find(s, rule);
+        if (!h) continue;
+        int fresh = 0;
+        for (int i = 0; i < c->n[g]; ++i) {
+            int seen = 0;
+            for (int k = 0; k < h->nwin; ++k)
+                if (h->windows[k] == (int)c->wid[g][i]) { seen = 1; break; }
+            if (seen) continue;
+            if (h->nwin < SD_MAXE) { h->windows[h->nwin++] = (int)c->wid[g][i]; fresh = 1; }
+        }
+        if (fresh || h->nwin == 0) {
+            if (!fresh) h->nwin = 1;
+            s->hypotheses_built++;
+            created++;
+        }
+    }
+    free(cp);
+    return created;
+}
+
+/* 假设的估计置信度（仅用于排序与暂缓，不是逻辑真值）。 */
+static inline double sd_confidence(const SDHyp *h) {
+    return ((double)h->support + 1.0) /
+           ((double)h->support + (double)h->contradiction + 2.0);
+}
+
+/* 在一个窗口上检验假设：遮蔽结论后，用规则前提实例能否推出该结论。
+ * 返回 1=观察到匹配结论（支持），0=未观察到（不记反例），-1=观察到相反极性（反例）。 */
+static inline int sd_check_window(const SDHyp *h, const SDWindow *w) {
+    const LRule *r = &h->lr;
+    /* 枚举所有「满足规则前提」的事实组合，得到预测结论；
+     * 再与窗口中的结论对照：同极性证实、相反极性为反例、缺失不评分。 */
+    int idx[LR_MAXP];
+    for (int k = 0; k < r->np; ++k) idx[k] = -1;
+    int k = 0;
+    int seen_pred = 0, seen_support = 0, seen_contra = 0;
+    while (k >= 0) {
+        if (k == r->np) {
+            LAtom pre[LR_MAXP];
+            for (int j = 0; j < r->np; ++j) pre[j] = w->a[idx[j]];
+            LBind b; memset(&b, 0, sizeof b);
+            if (lr_unify_rec(r, pre, r->np, 0, 0, &b)) {
+                LAtom con;
+                if (lr_inst_con(r, &b, &con)) {
+                    seen_pred++;
+                    for (int t = 0; t < w->n; ++t) {
+                        if (lr_atom_eq(&con, &w->a[t])) seen_support++;
+                        LAtom neg = con; neg.neg = !con.neg;
+                        if (lr_atom_eq(&neg, &w->a[t])) seen_contra++;
+                    }
+                }
+            }
+            k--;
+            continue;
+        }
+        if (idx[k] < 0) idx[k] = 0;
+        else idx[k]++;
+        if (idx[k] >= w->n) { idx[k] = -1; k--; continue; }
+        k++;
+        if (k < r->np) idx[k] = -1;
+    }
+    if (!seen_pred) return 0;
+    if (seen_contra) return -1;
+    return seen_support ? 1 : 0;
+}
+
+/* 在线核验：对每个假设，在尚未核验的独立窗口上先预测再比对。
+ * 只用产生该假设的窗口之外的窗口；缺失不作反例。 */
+static inline int sd_verify(SDStore *s, uint64_t from_window) {
+    if (!s) return 0;
+    int changed = 0;
+    for (int i = 0; i < s->nh; ++i) {
+        SDHyp *h = &s->h[i];
+        for (int w = 0; w < s->nw; ++w) {
+            if (s->w[w].id <= from_window) continue;   /* 不用训练窗口自证 */
+            int trained = 0;
+            for (int k = 0; k < h->nwin; ++k)
+                if (h->windows[k] == (int)s->w[w].id) { trained = 1; break; }
+            if (trained) continue;
+            int rc = sd_check_window(h, &s->w[w]);
+            if (rc == 0) continue;
+            h->predictions++;
+            h->last_seen = ++s->predict_clock;
+            if (rc > 0) h->support++;
+            else h->contradiction++;
+            changed++;
+        }
+    }
+    return changed;
+}
+
+#endif /* AIP_SDR_DISCOVER_H */
