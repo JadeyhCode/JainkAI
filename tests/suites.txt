@@ -542,6 +542,7 @@ sdr_scale|sh tools/sdr_scale_check.sh
 sdr_graph|sh tools/sdr_graph_check.sh
 sdr_comp|sh tools/sdr_comp_check.sh
 sdr_text|sh tools/sdr_text_check.sh
+sdr_am2|sh tools/sdr_am2_check.sh
 irlearn2|python3 tools/irlearn2_blind.py
 irlearn3|python3 tools/irlearn3_blind.py
 iruiface|python3 tools/iruiface_blind.py
