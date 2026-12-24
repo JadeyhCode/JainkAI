@@ -73,3 +73,8 @@ out=$(printf '::sdr logic rule parent(?x,?y) & parent(?y,?z) => grandparent(?x,?
 printf '%s\n' "$out" | grep -q 'logic findall n=1'
 printf '%s\n' "$out" | grep -q 'logic solution 0 ?who=tom'
 echo 'PASS sdr_cmd（::sdr logic findall）'
+# 一致性检查
+out=$(printf '::sdr logic fact parent(tom,bob) & ~parent(tom,bob)\n::sdr logic check\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'logic check conflicts=1'
+printf '%s\n' "$out" | grep -q 'logic conflict ~parent(tom,bob)'
+echo 'PASS sdr_cmd（::sdr logic check 矛盾检出）'

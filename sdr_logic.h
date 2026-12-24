@@ -399,6 +399,25 @@ static inline int lr_fact_add(LFactSet *fs, const LAtom *a) {
     return 1;
 }
 
+/* —— 矛盾检测：同一原子既被断言又被否定（P 与 ~P 同时存在） ——
+ * 逻辑核心必须能发现不一致，而不是把冲突当两个普通事实。 */
+static inline int lr_conflicts(const LFactSet *fs, LAtom *out, int maxout, int *nout) {
+    int n = 0;
+    for (int i = 0; i < fs->n; ++i) {
+        for (int j = i + 1; j < fs->n; ++j) {
+            LAtom a = fs->a[i], b = fs->a[j];
+            if (a.neg == b.neg) continue;
+            a.neg = 0; b.neg = 0;
+            if (!lr_atom_eq(&a, &b)) continue;
+            if (n < maxout) out[n] = fs->a[i];
+            n++;
+        }
+    }
+    if (nout) *nout = n;
+    return n;
+}
+
+
 /* 从 base 条事实里取 np 条（组合，不重复）尝试所有规则。 */
 static inline void lr_chain_combos(LrStore *st, LFactSet *fs, int base, int np, int depth,
                                    int start, int *idx, int *n, LAtom *out, int *ruleout,
@@ -667,6 +686,16 @@ static inline void lr_cmd(const char *arg, LrStore *st, LFactSet *fs) {
         }
         return;
     }
+    if (!strcmp(sp, "check")) {
+        LAtom bad[16]; int nb = 0;
+        int n = lr_conflicts(fs, bad, 16, &nb);
+        printf("[sdr] logic check conflicts=%d\n", n);
+        for (int i = 0; i < nb; ++i) {
+            char t[160]; lr_atom_text(&bad[i], t, sizeof t);
+            printf("[sdr] logic conflict %s\n", t);
+        }
+        return;
+    }
     if (!strcmp(sp, "list")) {
         for (int i = 0; i < st->n; ++i)
             printf("[sdr] logic rule %d %s\n", i, st->r[i].text);
@@ -683,6 +712,7 @@ static inline void lr_cmd(const char *arg, LrStore *st, LFactSet *fs) {
     }
     printf("[sdr] logic 未知子命令：%s\n", sp);
 }
+
 
 /* —— 逻辑库持久化：规则 + 事实（文本行格式，可读、可审计、可手工改） ——
  * 规则行：`rule <前提 & 前提 => 结论>`；事实行：`fact <原子>`。

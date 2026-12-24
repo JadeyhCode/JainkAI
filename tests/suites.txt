@@ -603,3 +603,4 @@ sdr_logic_persist|sh tools/sdr_logic_persist_check.sh
 sdr_entail|sh tools/sdr_entail_check.sh
 sdr_induce|sh tools/sdr_induce_check.sh
 sdr_query|sh tools/sdr_query_check.sh
+sdr_consistency|sh tools/sdr_consistency_check.sh
