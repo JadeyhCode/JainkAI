@@ -29,6 +29,8 @@ typedef int (*IlGraphHook)(const char *task, const char *rel, void *dst);
 static IlGraphHook il_graph_hook;
 typedef void (*IlConceptHook)(const char *op, void *payload);
 static IlConceptHook il_concept_hook;
+typedef void (*IlSdrHook)(const char *arg);
+static IlSdrHook il_sdr_hook;
 
 /* v0.16c: the bridge is optional. Registering it is the only way the
  * learner can touch the Horn store or the typed graph. */
@@ -43,6 +45,9 @@ static inline void il_graph_install(IlGraphHook hook) {
 }
 static inline void il_concept_install(IlConceptHook hook) {
     il_concept_hook = hook;
+}
+static inline void il_sdr_install(IlSdrHook hook) {
+    il_sdr_hook = hook;
 }
 
 #define IL_MAX_EX 32
@@ -970,6 +975,13 @@ static inline void il_active(const char *arg) {
         putchar('\n');
         return;
     }
+    /* v0.17pre：让旧的 active 接口也能用新的 SDR 学习主体。
+     * 不建任务、不占布尔位；直接读写全局 SDR 联想记忆与概念层。 */
+    if (!strcmp(op, "sdrteach") || !strcmp(op, "sdrpredict") || !strcmp(op, "sdrmode")) {
+        if (il_sdr_hook) { il_sdr_hook(arg); return; }
+        puts("[glearn] sdr status=unavailable");
+        return;
+    }
     if (!strcmp(op, "discover") && !*rest) {
         if (!s) { puts("[glearn] active status=missing"); return; }
         if (s->nf > 6 || s->compose) { puts("[glearn] active status=incompatible"); return; }
@@ -1117,7 +1129,7 @@ static inline void il_active(const char *arg) {
     putchar('\n');
     return;
 bad:
-    puts("[glearn] active: new|compose NAME N | name NAME BIT FEATURE | head NAME PREDICATE | derive|extract NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load|ingest NAME [PATH] | fromgraph NAME [REL] | concepts | concept NAME MASK | drop NAME");
+    puts("[glearn] active: new|compose NAME N | name NAME BIT FEATURE | head NAME PREDICATE | derive|extract NAME SOURCE | teach NAME MASK +|-|? | ask|plan|discover|invent NAME | predict NAME MASK | auto|cautious|adapt NAME | compare NAME SOURCE | transfer NAME SOURCE|- | save|load|ingest NAME [PATH] | fromgraph NAME [REL] | concepts | concept NAME MASK | sdrteach <上下文> <下一项> | sdrpredict <上下文> | drop NAME");
 }
 
 static inline void learn_cmd(const char *arg) {

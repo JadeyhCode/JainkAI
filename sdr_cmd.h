@@ -23,6 +23,28 @@ static inline void sdr_ctx_ready(void) {
     }
 }
 
+/* 供 learn.h 的 active 接口调用：sdrteach <a> <b> / sdrpredict <a>。 */
+static inline void sdr_active_hook(const char *arg) {
+    char op[16] = {0}, a[64] = {0}, b[64] = {0};
+    if (sscanf(arg ? arg : "", "%15s %63s %63s", op, a, b) < 2) {
+        printf("[glearn] sdr 用法：sdrteach <上下文> <下一项> | sdrpredict <上下文>\n"); return;
+    }
+    sdr_ctx_ready();
+    if (!g_sdr.ready) { puts("[glearn] sdr status=error"); return; }
+    if (!strcmp(op, "sdrteach")) {
+        Sdr x, y; sdr_encode(a, &x); sdr_encode(b, &y);
+        am_learn(&g_sdr.mem, &x, &y);
+        cn_observe(&g_sdr.cs, &y);
+        printf("[glearn] sdrteach=%s->%s updates=%llu concepts=%d\n", a, b,
+               (unsigned long long)g_sdr.mem.updates, cn_live(&g_sdr.cs));
+    } else if (!strcmp(op, "sdrpredict")) {
+        Sdr x, out; sdr_encode(a, &x); am_predict(&g_sdr.mem, &x, &out);
+        printf("[glearn] sdrpredict=%s active=%d\n", a, sdr_count(&out));
+    } else {
+        puts("[glearn] sdr 用法：sdrteach <上下文> <下一项> | sdrpredict <上下文>");
+    }
+}
+
 static inline void sdr_cmd(const char *arg) {
     if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | save|load <文件> | decay | stats\n"); return; }
     while (*arg == ' ') arg++;

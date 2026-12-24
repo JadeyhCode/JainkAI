@@ -9,7 +9,7 @@ printf '%s\n' "$out" | grep -q '\[sdr\] dim=8192 active=163'
 printf '%s\n' "$out" | grep -q 'learn=cat->animal updates=1'
 printf '%s\n' "$out" | grep -q 'recall=cat active=64'
 printf '%s\n' "$out" | grep -q 'bind=cat+dog active=163'
-printf '%s\n' "$out" | grep -q 'teach=a->b updates=1 concepts=1'
+printf '%s\n' "$out" | grep -q 'teach=a->b updates=2 concepts=1'
 printf '%s\n' "$out" | grep -q 'predict=a active=64'
 echo 'PASS sdr_cmd（::sdr encode/bind/learn/recall/concepts/stats）'
 # 跨进程保存/加载：第二个进程加载后仍能召回
@@ -20,3 +20,8 @@ printf '%s\n' "$out" | grep -q 'load=/tmp/sdr_cmd_state.bin rows=163'
 printf '%s\n' "$out" | grep -q 'recall=cat active=64'
 rm -f /tmp/sdr_cmd_state.bin
 echo 'PASS sdr_cmd（跨进程 save/load 后召回）'
+# 旧 active 接口也可使用新的 SDR 主体
+out=$(printf '::glearn active sdrteach cat animal\n::glearn active sdrpredict cat\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'sdrteach=cat->animal updates=1 concepts=1'
+printf '%s\n' "$out" | grep -q 'sdrpredict=cat active=64'
+echo 'PASS sdr_cmd（::glearn active sdrteach/sdrpredict）'

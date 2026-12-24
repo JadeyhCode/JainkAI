@@ -7047,6 +7047,7 @@ int main(int argc, char **argv) {
                 const char *arg = strchr(cmd, ' ');
                 if (arg) while (*arg == ' ') arg++;
                 ilb_install();
+                il_sdr_install(sdr_active_hook);
                 learn_cmd(arg ? arg : "");
                 continue;
             }
