@@ -616,3 +616,4 @@ sdr_discover_neg|sh tools/sdr_discover_neg_check.sh
 v17_stage123|sh tools/v17_stage123_check.sh
 sdr_eval_harness|sh tools/sdr_eval_harness_check.sh
 sdr_scale_auto|sh tools/sdr_scale_auto_check.sh
+sdr_ablation|sh tools/sdr_ablation_check.sh
