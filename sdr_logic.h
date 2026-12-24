@@ -449,6 +449,132 @@ static inline int lr_chain(LrStore *st, LFactSet *fs, int maxsteps,
     return n;
 }
 
+
+/* —— 查询：枚举全部解（findall），不是只返回第一个 ——
+ * 目标可含 ?变量；对当前事实库 + 前向链推出的结论做匹配，去重后逐个给出绑定。
+ * 只做确定性的匹配/合一，不排序、不评分、不猜测。 */
+#define LQ_MAX 128
+
+typedef struct {
+    LBind bind[LQ_MAX];
+    int n;
+} LQuery;
+
+/* 枚举目标在「事实 + 推导结论」上的全部解。 */
+static inline int lr_findall(LrStore *st, LFactSet *fs, const LAtom *goal, LQuery *q,
+                             int maxsteps) {
+    if (!st || !fs || !goal || !q) return 0;
+    q->n = 0;
+    /* 先保证已有推导完成（不改 fs 的顺序）。 */
+    LAtom derived[LR_FACTS]; int nd = 0;
+    lr_chain(st, fs, maxsteps, derived, NULL, LR_FACTS, &nd);
+    LAtom pool[LR_FACTS * 2];
+    int np = 0;
+    for (int i = 0; i < fs->n && np < LR_FACTS * 2; ++i) pool[np++] = fs->a[i];
+    for (int i = 0; i < nd && np < LR_FACTS * 2; ++i) pool[np++] = derived[i];
+    for (int i = 0; i < np; ++i) {
+        LBind b; memset(&b, 0, sizeof b);
+        if (!lr_match(goal, &pool[i], &b)) continue;
+        int dup = 0;
+        for (int k = 0; k < q->n && !dup; ++k) {
+            dup = q->bind[k].n == b.n;
+            for (int j = 0; dup && j < b.n; ++j)
+                dup = !strcmp(q->bind[k].var[j], b.var[j]) &&
+                      !strcmp(q->bind[k].val[j], b.val[j]);
+        }
+        if (!dup && q->n < LQ_MAX) q->bind[q->n++] = b;
+    }
+    return q->n;
+}
+
+/* —— 从实例归纳规则（最小一般泛化 LGG，反合一） ——
+ * 输入若干正例（前提合取 => 结论，常量），把「同一位置上的不同常量」抽象成
+ * 同一个变量，得到最一般的规则；相同常量保留为常量。
+ * 不搜索假设空间、不做评分：只是对实例做反合一，然后交给 lr_learn 存储。
+ * 归纳后可用 lr_chain 验证覆盖所有正例，也可在反例上检验是否过泛。 */
+typedef struct { LAtom pre[LR_MAXP]; int np; LAtom con; } LExample;
+
+typedef struct {
+    char a[LR_LEN], b[LR_LEN];   /* 已见的一对常量 */
+    int var;
+} LAntiPair;
+
+typedef struct {
+    LAntiPair p[LR_MAXV];
+    int n;
+    int next;
+} LAnti;
+
+static inline int lr_anti_var(LAnti *m, const char *a, const char *b) {
+    for (int i = 0; i < m->n; ++i)
+        if (!strcmp(m->p[i].a, a) && !strcmp(m->p[i].b, b)) return m->p[i].var;
+    if (m->n >= LR_MAXV) return LR_MAXV - 1;
+    m->p[m->n].var = m->next++;
+    lr_copy(m->p[m->n].a, LR_LEN, a);
+    lr_copy(m->p[m->n].b, LR_LEN, b);
+    m->n++;
+    return m->p[m->n - 1].var;
+}
+
+/* 反合一两个原子（同一谓词/元数）：返回 1 成功。 */
+static inline int lr_lgg_atom(const LAtom *a, const LAtom *b, LAnti *m, LAtom *out) {
+    if (strcmp(a->pred, b->pred) || a->nargs != b->nargs || a->neg != b->neg) return 0;
+    memset(out, 0, sizeof *out);
+    lr_copy(out->pred, sizeof out->pred, a->pred);
+    out->nargs = a->nargs;
+    out->neg = a->neg;
+    for (int i = 0; i < a->nargs; ++i) {
+        if (!strcmp(a->arg[i], b->arg[i])) lr_copy(out->arg[i], LR_LEN, a->arg[i]);
+        else snprintf(out->arg[i], LR_LEN, "?g%d", lr_anti_var(m, a->arg[i], b->arg[i]));
+    }
+    return 1;
+}
+
+/* 从正例数组归纳一条规则（文本），返回 1 成功。
+ * 例子的前提数必须一致且按同一顺序排列。 */
+static inline int lr_induce(const LExample *ex, int ne, char *ruleout, size_t cap) {
+    if (ne <= 0 || !ruleout || cap < 8) return 0;
+    LAnti m; memset(&m, 0, sizeof m);
+    LAtom pre[LR_MAXP];
+    for (int k = 0; k < ex[0].np; ++k) pre[k] = ex[0].pre[k];
+    for (int e = 1; e < ne; ++e) {
+        if (ex[e].np != ex[0].np) return 0;
+        for (int k = 0; k < ex[0].np; ++k) {
+            LAtom t;
+            if (!lr_lgg_atom(&pre[k], &ex[e].pre[k], &m, &t)) return 0;
+            pre[k] = t;
+        }
+    }
+    LAtom con = ex[0].con;
+    for (int e = 1; e < ne; ++e) {
+        LAtom t;
+        if (!lr_lgg_atom(&con, &ex[e].con, &m, &t)) return 0;
+        con = t;
+    }
+    size_t off = 0;
+    ruleout[0] = 0;
+    for (int k = 0; k < ex[0].np && off < cap; ++k) {
+        char t[160]; lr_atom_text(&pre[k], t, sizeof t);
+        off += (size_t)snprintf(ruleout + off, cap - off, "%s%s", k ? " & " : "", t);
+    }
+    char ct[160]; lr_atom_text(&con, ct, sizeof ct);
+    snprintf(ruleout + (off < cap ? off : cap - 1), off < cap ? cap - off : 1, " => %s", ct);
+    return 1;
+}
+
+/* 解析一个正例文本 "pre & pre => con"（常量）。 */
+static inline int lr_parse_example(const char *text, LExample *ex) {
+    memset(ex, 0, sizeof *ex);
+    return lr_parse_rule(text, ex->pre, &ex->np, &ex->con);
+}
+
+/* 检查规则在给定正例上成立（前提推出结论）。 */
+static inline int lr_covers(LrStore *st, const LExample *ex) {
+    LAtom out; int rid = -1;
+    if (!lr_derive(st, ex->pre, ex->np, &out, &rid, NULL)) return 0;
+    return lr_atom_eq(&out, &ex->con);
+}
+
 /* —— ::sdr logic 子命令（逻辑核心入口） ——
  *   logic rule <前提 & 前提 => 结论>   学一条规则（变量 ?x，裸名常量）
  *   logic fact <原子 & 原子>           加入事实
@@ -505,6 +631,40 @@ static inline void lr_cmd(const char *arg, LrStore *st, LFactSet *fs) {
             printf("[sdr] logic derive=%s derived=%d rule=fact\n", t, nall);
         }
         for (int i = 0; i < b.n; ++i) printf("[sdr] logic bind %s=%s\n", b.var[i], b.val[i]);
+        return;
+    }
+    if (!strcmp(sp, "induce")) {
+        LExample ex[8]; int ne = 0;
+        char buf2[1024]; lr_copy(buf2, sizeof buf2, rest);
+        char *p = buf2;
+        while (p && *p && ne < 8) {
+            char *sep = strchr(p, ';');
+            if (sep) *sep = 0;
+            lr_trim(p);
+            if (*p && !lr_parse_example(p, &ex[ne])) { puts("[sdr] logic induce parse=error"); return; }
+            if (*p) ne++;
+            p = sep ? sep + 1 : NULL;
+        }
+        if (ne <= 0) { puts("[sdr] logic induce 用法：induce <例1> ; <例2> ; ..."); return; }
+        char rule[512];
+        if (!lr_induce(ex, ne, rule, sizeof rule)) { puts("[sdr] logic induce=error"); return; }
+        int id = lr_learn(st, rule);
+        if (id < 0) { printf("[sdr] logic induce error=%d\n", id); return; }
+        printf("[sdr] logic induce id=%d rule=%s examples=%d\n", id, rule, ne);
+        return;
+    }
+    if (!strcmp(sp, "findall")) {
+        LAtom goal; memset(&goal, 0, sizeof goal);
+        if (!lr_parse_atom(rest, &goal)) { puts("[sdr] logic findall parse=error"); return; }
+        LQuery q; memset(&q, 0, sizeof q);
+        int nq = lr_findall(st, fs, &goal, &q, 8);
+        printf("[sdr] logic findall n=%d\n", nq);
+        for (int i = 0; i < nq; ++i) {
+            printf("[sdr] logic solution %d", i);
+            for (int k = 0; k < q.bind[i].n; ++k)
+                printf(" %s=%s", q.bind[i].var[k], q.bind[i].val[k]);
+            printf("\n");
+        }
         return;
     }
     if (!strcmp(sp, "list")) {
@@ -566,5 +726,6 @@ static inline int lr_load(LrStore *st, LFactSet *fs, const char *path) {
     *st = ts; *fs = tf;
     return lines >= 0;
 }
+
 
 #endif /* AIP_SDR_LOGIC_H */

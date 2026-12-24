@@ -64,3 +64,12 @@ printf '%s\n' "$out" | grep -q 'logicload=/tmp/sdr_logic_state.txt ok'
 printf '%s\n' "$out" | grep -q 'logic derive=grandparent(tom,ann)'
 rm -f /tmp/sdr_logic_state.txt
 echo 'PASS sdr_cmd（logic 跨进程 save/load）'
+# 从实例归纳规则（反合一）
+out=$(printf '::sdr logic induce parent(tom,bob) & parent(bob,ann) => grandparent(tom,ann) ; parent(a,b) & parent(b,c) => grandparent(a,c)\n::sdr logic derive grandparent(x,y)\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'logic induce id=0 rule=parent(?g0,?g1) & parent(?g1,?g2) => grandparent(?g0,?g2)'
+echo 'PASS sdr_cmd（::sdr logic induce 归纳）'
+# 逻辑查询枚举全部解
+out=$(printf '::sdr logic rule parent(?x,?y) & parent(?y,?z) => grandparent(?x,?z)\n::sdr logic fact parent(tom,bob) & parent(bob,ann) & parent(ann,lee)\n::sdr logic findall grandparent(?who,ann)\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'logic findall n=1'
+printf '%s\n' "$out" | grep -q 'logic solution 0 ?who=tom'
+echo 'PASS sdr_cmd（::sdr logic findall）'

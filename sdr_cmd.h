@@ -58,7 +58,7 @@ static inline void sdr_active_hook(const char *arg) {
 }
 
 static inline void sdr_cmd(const char *arg) {
-    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | backend am|am2 | save|load <文件> | seq <词...> | logic <rule|fact|derive|list|stats|save|load> | lang <teach|list|say> | entail <learn|derive|list|stats> | decay | stats\n"); return; }
+    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | backend am|am2 | save|load <文件> | seq <词...> | logic <rule|fact|derive|findall|induce|list|stats|save|load> | lang <teach|list|say> | entail <learn|derive|list|stats> | decay | stats\n"); return; }
     while (*arg == ' ') arg++;
     sdr_ctx_ready();
     if (!g_sdr.ready) { printf("[sdr] init=error\n"); return; }
