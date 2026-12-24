@@ -32,29 +32,62 @@ static inline void am_free(Am *m) {
 }
 
 static inline void am_decay(Am *m) {
-    for (int i = 0; i < SDR_DIM; ++i)
-        for (int k = 0; k < m->row[i].n; ++k)
-            m->row[i].cnt[k] = (uint16_t)(m->row[i].cnt[k] >> 1);
+    for (int i = 0; i < SDR_DIM; ++i) {
+        AmRow *r = &m->row[i];
+        int keep = 0;
+        for (int k = 0; k < r->n; ++k) {
+            uint16_t c = (uint16_t)(r->cnt[k] >> 1);
+            if (c == 0) continue;
+            r->dst[keep] = r->dst[k]; r->cnt[keep] = c; keep++;
+        }
+        r->n = (uint8_t)keep;
+    }
 }
 
-/* 在线 Hebbian 更新：对每个激活源位与激活目标位共现计数 +1。 */
+/* 激活位列表：把 SDR 的稀疏性变成 O(active) 而不是 O(dim)。 */
+static inline int sdr_active_bits(const Sdr *s, int *out, int cap) {
+    int n = 0;
+    for (int i = 0; i < SDR_WORDS && n < cap; ++i) {
+        uint64_t x = s->w[i];
+        while (x && n < cap) {
+            int b = __builtin_ctzll(x);
+            out[n++] = i * 64 + b;
+            x &= x - 1;
+        }
+    }
+    return n;
+}
+
+/* 在线 Hebbian 更新：只遍历激活源位 × 激活目标位（各约 163 个）。 */
 static inline void am_learn(Am *m, const Sdr *src, const Sdr *dst) {
-    for (int i = 0; i < SDR_DIM; ++i) {
-        if (!sdr_get(src, i)) continue;
-        AmRow *r = &m->row[i];
-        for (int j = 0; j < SDR_DIM; ++j) {
-            if (!sdr_get(dst, j)) continue;
+    static int slot_inited = 0;
+    static int16_t slot_of[SDR_DIM];
+    if (!slot_inited) { memset(slot_of, -1, sizeof slot_of); slot_inited = 1; }
+    static int sb[SDR_ACTIVE + 8], db[SDR_ACTIVE + 8];
+    int ns = sdr_active_bits(src, sb, SDR_ACTIVE);
+    int nd = sdr_active_bits(dst, db, SDR_ACTIVE);
+    /* 对每个源位更新所有激活目标位，直到扇出上限；超出部分按计数淘汰。 */
+    for (int a = 0; a < ns; ++a) {
+        AmRow *r = &m->row[sb[a]];
+        for (int k = 0; k < r->n; ++k) slot_of[r->dst[k]] = (int16_t)k;
+        for (int b = 0; b < nd; ++b) {
+            int j = db[b];
             int f = -1;
-            for (int k = 0; k < r->n; ++k) if (r->dst[k] == j) { f = k; break; }
+            if (r->n && slot_of[j] >= 0 && slot_of[j] < r->n && r->dst[slot_of[j]] == j)
+                f = slot_of[j];
             if (f >= 0) { if (r->cnt[f] < 60000) r->cnt[f]++; }
             else if (r->n < AM_FANOUT) {
+                slot_of[j] = (int16_t)r->n;
                 r->dst[r->n] = (uint16_t)j; r->cnt[r->n] = 1; r->n++;
             } else {
                 int lo = 0;
                 for (int k = 1; k < r->n; ++k) if (r->cnt[k] < r->cnt[lo]) lo = k;
+                slot_of[r->dst[lo]] = -1;
+                slot_of[j] = (int16_t)lo;
                 r->dst[lo] = (uint16_t)j; r->cnt[lo] = 1;
             }
         }
+        for (int k = 0; k < r->n; ++k) slot_of[r->dst[k]] = -1;
     }
     m->updates++;
 }
@@ -63,9 +96,10 @@ static inline void am_learn(Am *m, const Sdr *src, const Sdr *dst) {
 static inline void am_predict(const Am *m, const Sdr *src, Sdr *out) {
     static uint32_t score[SDR_DIM];
     memset(score, 0, sizeof score);
-    for (int i = 0; i < SDR_DIM; ++i) {
-        if (!sdr_get(src, i)) continue;
-        const AmRow *r = &m->row[i];
+    int sb[SDR_ACTIVE + 8];
+    int ns = sdr_active_bits(src, sb, SDR_ACTIVE);
+    for (int a = 0; a < ns; ++a) {
+        const AmRow *r = &m->row[sb[a]];
         for (int k = 0; k < r->n; ++k) score[r->dst[k]] += r->cnt[k];
     }
     sdr_clear(out);
@@ -77,11 +111,9 @@ static inline void am_predict(const Am *m, const Sdr *src, Sdr *out) {
         sdr_set(out, best);
         score[best] = 0;
     }
-    /* 补全：把每个被激活源位最常指向的目标位也保留，避免只取全局头部
-     * 时把多个独立关联互相覆盖（稀疏联想记忆的检索是并行的，不是 argmax）。 */
-    for (int i = 0; i < SDR_DIM; ++i) {
-        if (!sdr_get(src, i)) continue;
-        const AmRow *r = &m->row[i];
+    /* 补全：把每个被激活源位最常指向的目标位也保留。 */
+    for (int a = 0; a < ns; ++a) {
+        const AmRow *r = &m->row[sb[a]];
         int best = -1; uint32_t bv = 0;
         for (int k = 0; k < r->n; ++k)
             if (r->cnt[k] > bv) { bv = r->cnt[k]; best = r->dst[k]; }
