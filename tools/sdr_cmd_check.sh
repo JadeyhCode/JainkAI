@@ -50,3 +50,9 @@ printf '%s\n' "$out" | grep -q 'logic rule id=0 premises=2 head=grandparent'
 printf '%s\n' "$out" | grep -q 'logic derive=grandparent(tom,ann) derived=1 rule=0'
 printf '%s\n' "$out" | grep -q 'logic derive=none'
 echo 'PASS sdr_cmd（::sdr logic 规则/事实/推理）'
+# 语言输出层：::sdr lang（逻辑结论 -> 句子，无模板退回逻辑写法）
+out=$(printf '::sdr lang teach grandparent {1} 是 {2} 的祖父\n::sdr logic rule parent(?x,?y) & parent(?y,?z) => grandparent(?x,?z)\n::sdr logic fact parent(tom,bob) & parent(bob,ann)\n::sdr logic derive grandparent(tom,ann)\n::sdr lang say grandparent(tom,ann)\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'lang teach=grandparent id=0'
+printf '%s\n' "$out" | grep -q 'logic derive=grandparent(tom,ann)'
+printf '%s\n' "$out" | grep -q 'say=tom 是 ann 的祖父 template=1'
+echo 'PASS sdr_cmd（::sdr lang 逻辑结论输出层）'

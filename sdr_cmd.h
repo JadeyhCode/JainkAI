@@ -8,6 +8,7 @@
 #include "concepts.h"
 #include "am2.h"
 #include "sdr_logic.h"
+#include "sdr_lang.h"
 
 typedef struct {
     Am mem;
@@ -16,6 +17,7 @@ typedef struct {
     ConceptStore cs;
     LrStore logic;
     LFactSet facts;
+    SLang lang;
     int ready;
 } SdrCtx;
 
@@ -25,6 +27,7 @@ static inline void sdr_ctx_ready(void) {
     if (g_sdr.ready) return;
     if (am_init(&g_sdr.mem, SDR_DIM)) {
         cn_init(&g_sdr.cs);
+        sl_init(&g_sdr.lang);
         g_sdr.ready = 1;
     }
 }
@@ -52,7 +55,7 @@ static inline void sdr_active_hook(const char *arg) {
 }
 
 static inline void sdr_cmd(const char *arg) {
-    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | backend am|am2 | save|load <文件> | seq <词...> | logic <rule|fact|derive|list|stats> | decay | stats\n"); return; }
+    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | backend am|am2 | save|load <文件> | seq <词...> | logic <rule|fact|derive|list|stats> | lang <teach|list|say> | decay | stats\n"); return; }
     while (*arg == ' ') arg++;
     sdr_ctx_ready();
     if (!g_sdr.ready) { printf("[sdr] init=error\n"); return; }
@@ -210,6 +213,13 @@ static inline void sdr_cmd(const char *arg) {
         return;
     }
     if (!strcmp(op, "decay")) { am_decay(&g_sdr.mem); cn_decay(&g_sdr.cs); printf("[sdr] decay=ok\n"); return; }
+    if (!strcmp(op, "lang")) {
+        const char *rest = arg;
+        while (*rest && *rest != ' ' && *rest != '\t') rest++;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        sl_cmd(&g_sdr.lang, rest);
+        return;
+    }
     if (!strcmp(op, "logic")) {
         const char *rest = arg;
         while (*rest && *rest != ' ' && *rest != '\t') rest++;
