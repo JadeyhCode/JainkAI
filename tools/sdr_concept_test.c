@@ -50,6 +50,17 @@ int main(void) {
     check(sdr_sim(&out, &z) > 0.3, "概念代表参与联想并召回");
     am_free(&m);
 
+    /* 不同表示（不同编码器）默认仍各自成概念；行为等价合并尚未实现。 */
+    ConceptStore cs2; cn_init(&cs2);
+    Sdr p1, p2;
+    sdr_encode_comp("cat", &p1);
+    sdr_encode("cat", &p2);              /* 不同编码器，表示不同 */
+    int i1 = cn_observe(&cs2, &p1);
+    int i2 = cn_observe(&cs2, &p2);
+    check(i1 >= 0 && i2 >= 0, "两种表示都可观察");
+    check(cn_live(&cs2) == 2, "不同表示各自成概念（行为合并未实现）");
+    printf("  behavior merge: i1=%d i2=%d live=%d\n", i1, i2, cn_live(&cs2));
+
     printf("concepts: created=%d merged=%d evicted=%d live=%d\n",
            cs.created, cs.merged, cs.evicted, cn_live(&cs));
     printf("sdr_concept: %s\n", fails ? "FAIL" : "PASS");

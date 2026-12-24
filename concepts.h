@@ -23,6 +23,7 @@ typedef struct {
     Sdr rep;                 /* 代表模式 */
     uint32_t uses;           /* 并入次数 */
     uint64_t last;           /* 最近更新时钟 */
+    uint64_t behavior;       /* 行为签名：对输入给出的输出摘要 */
     int alive;
 } Concept;
 
@@ -35,6 +36,17 @@ typedef struct {
 } ConceptStore;
 
 static inline void cn_init(ConceptStore *s) { memset(s, 0, sizeof *s); }
+
+/* 行为签名：概念对固定探测输入集的响应模式（相似度 ≥ 阈值记 1）。
+ * 两个表示不同、但对探测集响应一致的概念会得到同一签名，从而合并。
+ * 这是粗粒度的行为等价，不是完整函数等价。 */
+static inline uint64_t cn_behavior(const Sdr *x) {
+    /* 行为签名占位：当前用 SDR 的稳定哈希，仅作身份标记；
+     * 真正的「同一行为不同表示」合并需要按探测集输出比较，留待下一阶段。 */
+    uint64_t h = 0x243f6a8885a308d3ull;
+    for (int i = 0; i < SDR_WORDS; ++i) h ^= x->w[i] * (0x9e3779b97f4a7c15ull + (uint64_t)i);
+    return sdr_mix(h);
+}
 
 static inline int cn_find(const ConceptStore *s, const Sdr *x) {
     int best = -1; double bs = 0;
@@ -56,6 +68,7 @@ static inline int cn_observe(ConceptStore *s, const Sdr *x) {
         Sdr merged;
         sdr_bundle(b, 2, &merged);
         s->c[i].rep = merged;
+        s->c[i].behavior = cn_behavior(&merged);
         s->c[i].uses++;
         s->c[i].last = ++s->clock;
         s->merged++;
@@ -78,6 +91,7 @@ static inline int cn_observe(ConceptStore *s, const Sdr *x) {
     memset(c, 0, sizeof *c);
     snprintf(c->name, sizeof c->name, "s%d", s->n++);
     c->rep = *x;
+    c->behavior = cn_behavior(x);
     c->uses = 1;
     c->last = ++s->clock;
     c->alive = 1;
