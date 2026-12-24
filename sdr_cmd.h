@@ -109,6 +109,7 @@ static inline void sdr_cmd(const char *arg) {
     if (!strcmp(op, "save") || !strcmp(op, "load")) {
         if (n < 2) { printf("[sdr] %s 用法：%s <文件>\n", op, op); return; }
         const char *path = a;
+        if (g_sdr.use_am2) { printf("[sdr] %s error=backend_am2_unsupported\n", op); return; }
         if (!strcmp(op, "save")) {
             FILE *f = fopen(path, "wb");
             if (!f) { printf("[sdr] save=%s error=open\n", path); return; }
@@ -152,15 +153,19 @@ static inline void sdr_cmd(const char *arg) {
     if (!strcmp(op, "teach")) {
         if (n < 3) { printf("[sdr] teach 用法：teach <上下文> <下一项>\n"); return; }
         Sdr x, y; sdr_encode_comp(a, &x); sdr_encode_comp(b, &y);
-        am_learn(&g_sdr.mem, &x, &y);
+        if (g_sdr.use_am2) am2_learn(&g_sdr.mem2, &x, &y);
+        else am_learn(&g_sdr.mem, &x, &y);
         cn_observe(&g_sdr.cs, &y);
         printf("[sdr] teach=%s->%s updates=%llu concepts=%d\n", a, b,
-               (unsigned long long)g_sdr.mem.updates, cn_live(&g_sdr.cs));
+               (unsigned long long)(g_sdr.use_am2 ? g_sdr.mem2.updates : g_sdr.mem.updates),
+               cn_live(&g_sdr.cs));
         return;
     }
     if (!strcmp(op, "predict")) {
         if (n < 2) { printf("[sdr] predict 用法：predict <上下文>\n"); return; }
-        Sdr x, out; sdr_encode_comp(a, &x); am_predict(&g_sdr.mem, &x, &out);
+        Sdr x, out; sdr_encode_comp(a, &x);
+        if (g_sdr.use_am2) am2_predict(&g_sdr.mem2, &x, &out);
+        else am_predict(&g_sdr.mem, &x, &out);
         printf("[sdr] predict=%s active=%d\n", a, sdr_count(&out));
         return;
     }
@@ -176,16 +181,19 @@ static inline void sdr_cmd(const char *arg) {
             sdr_encode_comp(tok, &cur);
             if (have >= 4) {
                 sdr_context(hist, 4, &ctx);
-                am_predict(&g_sdr.mem, &ctx, &pred);
+                if (g_sdr.use_am2) am2_predict(&g_sdr.mem2, &ctx, &pred);
+                else am_predict(&g_sdr.mem, &ctx, &pred);
                 hit += sdr_sim(&pred, &cur) > 0.5;
                 total++;
-                am_learn(&g_sdr.mem, &ctx, &cur);
+                if (g_sdr.use_am2) am2_learn(&g_sdr.mem2, &ctx, &cur);
+                else am_learn(&g_sdr.mem, &ctx, &cur);
             }
             for (int i = 0; i < 3; ++i) hist[i] = hist[i + 1];
             hist[3] = cur; have++;
         }
         printf("[sdr] seq tokens=%d accuracy=%.3f updates=%llu\n", total,
-               total ? (double)hit / total : 0, (unsigned long long)g_sdr.mem.updates);
+               total ? (double)hit / total : 0,
+               (unsigned long long)(g_sdr.use_am2 ? g_sdr.mem2.updates : g_sdr.mem.updates));
         return;
     }
     if (!strcmp(op, "decay")) { am_decay(&g_sdr.mem); cn_decay(&g_sdr.cs); printf("[sdr] decay=ok\n"); return; }
