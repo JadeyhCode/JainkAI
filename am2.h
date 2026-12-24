@@ -75,12 +75,10 @@ static inline int am2_learn(Am2 *m, const Sdr *ctx, const Sdr *nxt) {
         if (!memcmp(&m->e[id].ctx, ctx, sizeof(Sdr))) { found = id; break; }
         slot = (slot + 1) & (m->htsize - 1);
     }
-    if (found >= 0) {
-        if (!memcmp(&m->e[found].nxt, nxt, sizeof(Sdr))) {
-            if (m->e[found].count < 60000) m->e[found].count++;
-            m->e[found].last = ++m->updates;
-            return found;
-        }
+    if (found >= 0 && !memcmp(&m->e[found].nxt, nxt, sizeof(Sdr))) {
+        if (m->e[found].count < 60000) m->e[found].count++;
+        m->e[found].last = ++m->updates;
+        return found;
     }
     if (m->n >= m->cap) return -1;
     int id = m->n++;
