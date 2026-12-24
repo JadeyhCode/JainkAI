@@ -613,3 +613,4 @@ sdr_discover_transfer|sh tools/sdr_discover_transfer_check.sh
 sdr_concept2|sh tools/sdr_concept2_check.sh
 sdr_dynamics|sh tools/sdr_dynamics_check.sh
 sdr_discover_neg|sh tools/sdr_discover_neg_check.sh
+v17_stage123|sh tools/v17_stage123_check.sh
