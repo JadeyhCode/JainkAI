@@ -148,6 +148,19 @@ static inline double sdr_sim(const Sdr *a, const Sdr *b) {
     return m ? (double)sdr_overlap(a, b) / (double)m : 0.0;
 }
 
+/* 上下文窗口：把最近 k 个 SDR 按位置绑定后捆绑，得到一个「上文」表示。
+ * 这是序列预测的关键：只看一个词无法预测下一词。 */
+static inline void sdr_context(const Sdr *hist, int k, Sdr *out) {
+    if (k <= 0) { sdr_clear(out); return; }
+    Sdr parts[8];
+    if (k > 8) k = 8;
+    for (int i = 0; i < k; ++i) {
+        /* 位置标记：对词 SDR 做固定置换，得到「第 i 个位置上的词」。 */
+        sdr_permute(&hist[i], i * 37 + 11, &parts[i]);
+    }
+    sdr_bundle(parts, k, out);
+}
+
 /* 最近邻：在候选中找与 query 重叠最大的下标，返回重叠数。 */
 static inline int sdr_nearest(const Sdr *query, const Sdr *cand, int n) {
     int best = -1, bestv = -1;
