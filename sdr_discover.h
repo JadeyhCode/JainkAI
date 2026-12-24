@@ -44,6 +44,7 @@ typedef struct {
     int nh;
     uint64_t window_clock;
     uint64_t predict_clock;
+    uint64_t max_window_id;
     int hypotheses_built;        /* 诊断：反合一生成的候选数 */
     int windows_scanned;         /* 诊断：扫描过的窗口数 */
 } SDStore;
@@ -57,6 +58,7 @@ static inline int sd_observe(SDStore *s, const char *text) {
     SDWindow *w = &s->w[s->nw];
     memset(w, 0, sizeof *w);
     w->id = ++s->window_clock;
+    if (w->id > s->max_window_id) s->max_window_id = w->id;
     /* 支持 & / ; / 空白分隔（无标签窗口不含语言，按原子边界切分）。 */
     char buf[512]; lr_copy(buf, sizeof buf, text);
     LAtom a[SD_MAXF]; int n = 0;
