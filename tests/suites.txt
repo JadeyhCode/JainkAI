@@ -614,3 +614,4 @@ sdr_concept2|sh tools/sdr_concept2_check.sh
 sdr_dynamics|sh tools/sdr_dynamics_check.sh
 sdr_discover_neg|sh tools/sdr_discover_neg_check.sh
 v17_stage123|sh tools/v17_stage123_check.sh
+sdr_eval_harness|sh tools/sdr_eval_harness_check.sh

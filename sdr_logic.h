@@ -553,6 +553,7 @@ static inline int lr_lgg_atom(const LAtom *a, const LAtom *b, LAnti *m, LAtom *o
     return 1;
 }
 
+
 /* 从正例数组归纳一条规则（文本），返回 1 成功。
  * 例子的前提数必须一致且按同一顺序排列。 */
 static inline int lr_induce(const LExample *ex, int ne, char *ruleout, size_t cap) {

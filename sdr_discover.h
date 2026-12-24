@@ -138,7 +138,7 @@ static inline void sd_samples_from_window(const SDWindow *w, sd_sample_fn emit, 
 #define SD_GRPMAX  8
 
 typedef struct {
-    char sig[SD_GRP][128];
+    char sig[SD_GRP][384];
     LExample ex[SD_GRP][SD_GRPMAX];
     int n[SD_GRP];
     uint64_t wid[SD_GRP][SD_GRPMAX];
@@ -146,15 +146,57 @@ typedef struct {
     SDStore *store;
 } SDCollector;
 
+
+/* 共享对象拓扑签名：把每个原子中的对象按首次出现编号，
+ * 输出「每个原子各角色的对象编号」与「Premise 间共享对象编号」。
+ * 这等价于无变量名的结构骨架，保证只有真正同构的样本才被分到一组。 */
+static inline void sd_topology(const LExample *ex, char *out, size_t cap) {
+    char obj[LR_MAXP][LR_MAXA][LR_LEN];
+    int seen[LR_MAXP][LR_MAXA];
+    int nobj = 0;
+    size_t off = 0;
+    out[0] = 0;
+    const LAtom *all[LR_MAXP + 1];
+    for (int k = 0; k < ex->np; ++k) all[k] = &ex->pre[k];
+    all[ex->np] = &ex->con;
+    int nall = ex->np + 1;
+    for (int k = 0; k < nall && off < cap; ++k) {
+        for (int j = 0; j < all[k]->nargs; ++j) {
+            int id = -1;
+            for (int a = 0; a < nobj; ++a)
+                if (!strcmp(obj[a / LR_MAXA][a % LR_MAXA], all[k]->arg[j])) { id = a; break; }
+            if (id < 0) {
+                if (nobj >= LR_MAXP * LR_MAXA) id = LR_MAXP * LR_MAXA - 1;
+                else {
+                    id = nobj++;
+                    lr_copy(obj[id / LR_MAXA][id % LR_MAXA], LR_LEN, all[k]->arg[j]);
+                }
+            }
+            seen[k][j] = id;
+        }
+    }
+    for (int k = 0; k < nall && off < cap; ++k) {
+        off += (size_t)snprintf(out + off, cap - off, "%s%s%d[",
+                                k ? "|" : "", all[k]->pred, all[k]->neg);
+        for (int j = 0; j < all[k]->nargs && off < cap; ++j)
+            off += (size_t)snprintf(out + off, cap - off, "%s%d", j ? "," : "", seen[k][j]);
+        if (off < cap) out[off++] = ']';
+    }
+    if (off < cap) out[off] = 0;
+}
+
 static inline void sd_collect(void *ctx, const LExample *ex, uint64_t wid) {
     SDCollector *c = (SDCollector *)ctx;
-    /* 签名只用于分组，不用于评分：同谓词/元数/极性组合才可能对齐 */
-    char sig[128] = {0};
+    /* 签名包含共享对象拓扑：同谓词组合但共享关系不同（如 R1(a,b)&R1(b,c)
+     * 与 R1(a,b)&R1(a,c)）不能混入同一组反合一，否则会把不同对象误合并为同一变量。 */
+    char sig[384] = {0};
     size_t off = 0;
     for (int k = 0; k < ex->np; ++k)
         off += (size_t)snprintf(sig + off, sizeof sig - off, "%s%s%d",
                                 k ? "|" : "", ex->pre[k].pred, ex->pre[k].neg);
-    off += (size_t)snprintf(sig + off, sizeof sig - off, "=>%s%d", ex->con.pred, ex->con.neg);
+    char topo[256];
+    sd_topology(ex, topo, sizeof topo);
+    lr_copy(sig + off, sizeof sig - off, topo);
     int g = -1;
     for (int i = 0; i < c->ng; ++i) if (!strcmp(c->sig[i], sig)) { g = i; break; }
     if (g < 0) {
@@ -171,6 +213,57 @@ static inline void sd_collect(void *ctx, const LExample *ex, uint64_t wid) {
     c->n[g]++;
 }
 
+
+
+/* 结构原型：把每个原子里的对象按其「跨原子共享关系」赋予结构角色，
+ * 再按首次出现顺序编号。这样不同对象 ID 但同构的样本得到完全相同的原型。
+ * 例如 R1(a,b) & R1(b,c) => R2(a,c) 与 R1(u,v) & R1(v,w) => R2(u,w)
+ * 都得到 R1(?g0,?g1)&R1(?g1,?g2)=>R2(?g0,?g2)，
+ * 而 R1(a,b) & R1(a,c) => R2(b,c) 得到不同原型。 */
+static inline int sd_role_of(const LExample *ex, int atom, int arg, char role[LR_MAXV][LR_LEN], int *nr) {
+    const LAtom *a = atom == ex->np ? &ex->con : &ex->pre[atom];
+    const char *obj = a->arg[arg];
+    /* 签名：该对象在哪些原子、哪些位置出现 */
+    char sig[256] = {0}; size_t off = 0;
+    const LAtom *all[LR_MAXP + 1];
+    for (int k = 0; k < ex->np; ++k) all[k] = &ex->pre[k];
+    all[ex->np] = &ex->con;
+    int nall = ex->np + 1;
+    for (int k = 0; k < nall; ++k) {
+        for (int j = 0; j < all[k]->nargs; ++j)
+            if (!strcmp(all[k]->arg[j], obj))
+                off += (size_t)snprintf(sig + off, sizeof sig - off, "%d:%d;", k, j);
+    }
+    for (int i = 0; i < *nr; ++i) if (!strcmp(role[i], sig)) return i;
+    if (*nr >= LR_MAXV) return LR_MAXV - 1;
+    lr_copy(role[*nr], LR_LEN, sig);
+    return (*nr)++;
+}
+
+static inline void sd_prototype(const LExample *ex, char *out, size_t cap) {
+    char role[LR_MAXV][LR_LEN]; memset(role, 0, sizeof role); int nr = 0;
+    const LAtom *all[LR_MAXP + 1];
+    for (int k = 0; k < ex->np; ++k) all[k] = &ex->pre[k];
+    all[ex->np] = &ex->con;
+    size_t off = 0; out[0] = 0;
+    for (int k = 0; k < ex->np && off < cap; ++k) {
+        off += (size_t)snprintf(out + off, cap - off, "%s%s%s(",
+                                k ? " & " : "", all[k]->neg ? "~" : "", all[k]->pred);
+        for (int j = 0; j < all[k]->nargs && off < cap; ++j)
+            off += (size_t)snprintf(out + off, cap - off, "%s?g%d",
+                                    j ? "," : "", sd_role_of(ex, k, j, role, &nr));
+        if (off < cap) out[off++] = ')';
+    }
+    if (off < cap) off += (size_t)snprintf(out + off, cap - off, " => ");
+    const LAtom *con = &ex->con;
+    if (off < cap) off += (size_t)snprintf(out + off, cap - off, "%s%s(",
+                                           con->neg ? "~" : "", con->pred);
+    for (int j = 0; j < con->nargs && off < cap; ++j)
+        off += (size_t)snprintf(out + off, cap - off, "%s?g%d",
+                                j ? "," : "", sd_role_of(ex, ex->np, j, role, &nr));
+    if (off < cap) out[off++] = ')';
+    if (off < cap) out[off] = 0;
+}
 
 /* 规则文本变量规范化：按首次出现顺序把 ?gN 重命名为 ?g0/?g1...。 */
 static inline void sd_norm_rule(char *rule) {
@@ -200,6 +293,27 @@ static inline void sd_norm_rule(char *rule) {
     lr_copy(rule, 512, out);
 }
 
+
+/* 按结构原型分组的收集器（同构样本跨窗口汇总）。 */
+static inline void sd_proto_collect(void *ctx, const LExample *ex, uint64_t wid) {
+    SDCollector *c = (SDCollector *)ctx;
+    char sig[384];
+    sd_prototype(ex, sig, sizeof sig);
+    int g = -1;
+    for (int i = 0; i < c->ng; ++i) if (!strcmp(c->sig[i], sig)) { g = i; break; }
+    if (g < 0) {
+        if (c->ng >= SD_GRP) return;
+        g = c->ng++;
+        lr_copy(c->sig[g], sizeof c->sig[g], sig);
+    }
+    if (c->n[g] >= SD_GRPMAX) return;
+    for (int i = 0; i < c->n[g]; ++i)
+        if (c->wid[g][i] == wid) return;
+    c->ex[g][c->n[g]] = *ex;
+    c->wid[g][c->n[g]] = wid;
+    c->n[g]++;
+}
+
 /* 从已积累窗口构建候选假设（反合一，无需人工指定前提/结论）。 */
 static inline int sd_build(SDStore *s) {
     if (!s) return 0;
@@ -207,25 +321,54 @@ static inline int sd_build(SDStore *s) {
     if (!cp) return 0;
     SDCollector *c = cp;
     c->store = s;
+    /* 同构条件：即使精确对象拓扑不同，只要「变量共享拓扑」相同，
+     * 就归为同一结构假设。用变量化后的规则（而非具体对象 ID）作二次聚类。 */
+    char proto[SD_GRP][512];
+    int pn[SD_GRP], pwid[SD_GRP][SD_GRPMAX];
+    int nproto = 0;
+    memset(pn, 0, sizeof pn);
+    memset(pwid, 0, sizeof pwid);
+    /* 先把所有窗口的极小结构样本按「结构原型」聚类，再按原型分组做反合一。
+     * 这样同一结构在不同对象 ID 下会汇总到同一组，而不是被具体对象签名拆散。 */
     for (int i = 0; i < s->nw; ++i) {
         s->windows_scanned++;
-        sd_samples_from_window(&s->w[i], sd_collect, c);
+        sd_samples_from_window(&s->w[i], sd_proto_collect, c);
     }
-    int created = 0;
     for (int g = 0; g < c->ng; ++g) {
         if (c->n[g] < SD_MIN_SUP) continue;
+        /* 直接用结构原型作为规则：原型已保证同组样本共享变量拓扑，
+         * 避免 lr_induce 的成对常量表在多样本时累积漂移。 */
         char rule[512];
-        if (!lr_induce(c->ex[g], c->n[g], rule, sizeof rule)) continue;
-        sd_norm_rule(rule);
+        lr_copy(rule, sizeof rule, c->sig[g]);
+        for (char *q = rule; *q; ++q) if (*q == '?' && q[1] >= '0' && q[1] <= '9') *q = 'g';
+        int p = -1;
+        for (int k = 0; k < nproto; ++k) if (!strcmp(proto[k], rule)) { p = k; break; }
+        if (p < 0) {
+            if (nproto >= SD_GRP) continue;
+            p = nproto++;
+            lr_copy(proto[p], sizeof proto[p], rule);
+        }
+        for (int i = 0; i < c->n[g] && pn[p] < SD_GRPMAX; ++i) {
+            int dup = 0;
+            for (int k = 0; k < pn[p]; ++k) if (pwid[p][k] == (int)c->wid[g][i]) { dup = 1; break; }
+            if (!dup) pwid[p][pn[p]++] = (int)c->wid[g][i];
+        }
+    }
+    int created = 0;
+    for (int g = 0; g < nproto; ++g) {
+        if (pn[g] < SD_MIN_SUP) continue;
+        const char *rule = proto[g];
+        int nwin = pn[g];
+        const int *wids = pwid[g];
         SDHyp *h = sd_hyp_find(s, rule);
         if (!h) continue;
         int fresh = 0;
-        for (int i = 0; i < c->n[g]; ++i) {
+        for (int i = 0; i < nwin; ++i) {
             int seen = 0;
             for (int k = 0; k < h->nwin; ++k)
-                if (h->windows[k] == (int)c->wid[g][i]) { seen = 1; break; }
+                if (h->windows[k] == wids[i]) { seen = 1; break; }
             if (seen) continue;
-            if (h->nwin < SD_MAXE) { h->windows[h->nwin++] = (int)c->wid[g][i]; fresh = 1; }
+            if (h->nwin < SD_MAXE) { h->windows[h->nwin++] = wids[i]; fresh = 1; }
         }
         if (fresh || h->nwin == 0) {
             if (!fresh) h->nwin = 1;
