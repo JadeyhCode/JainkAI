@@ -94,10 +94,12 @@ static inline int lr_parse_atom(const char *s, LAtom *a) {
     lr_copy(a->pred, sizeof a->pred, b);
     lr_trim(a->pred);
     char *p = lp + 1;
-    while (*p && a->nargs < LR_MAXA) {
+    while (*p) {
         char *c = strchr(p, ',');
         if (c) *c = 0;
         lr_trim(p);
+        if (a->nargs >= LR_MAXA) return 0;       /* 元数超限：拒绝，不截断 */
+        if (strchr(p, '(') || strchr(p, ')')) return 0;  /* 本层不支持嵌套项 */
         lr_copy(a->arg[a->nargs++], LR_LEN, p);
         if (!c) break;
         p = c + 1;
@@ -243,7 +245,9 @@ static inline int lr_learn(LrStore *st, const char *text) {
         const char *arg = con.arg[i];
         lr_copy(lc.arg[i], LR_LEN, arg);
         if (arg[0] == '?') {
-            int id = lr_var(&v, arg);
+            int id = -1;
+            for (int k = 0; k < v.n; ++k)
+                if (!strcmp(v.sym[k], arg)) { id = k; break; }
             if (id < 0) return -2;         /* 结论变量必须出现在前提里 */
             snprintf(syms[i], LR_LEN, "#%d", id);
         } else {
