@@ -24,7 +24,7 @@ static inline void sdr_ctx_ready(void) {
 }
 
 static inline void sdr_cmd(const char *arg) {
-    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | decay | stats\n"); return; }
+    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | save|load <文件> | decay | stats\n"); return; }
     while (*arg == ' ') arg++;
     sdr_ctx_ready();
     if (!g_sdr.ready) { printf("[sdr] init=error\n"); return; }
@@ -76,6 +76,49 @@ static inline void sdr_cmd(const char *arg) {
             if (g_sdr.cs.c[i].alive)
                 printf("[sdr] concept %d name=%s uses=%u\n", i, g_sdr.cs.c[i].name,
                        g_sdr.cs.c[i].uses);
+        return;
+    }
+    if (!strcmp(op, "save") || !strcmp(op, "load")) {
+        if (n < 2) { printf("[sdr] %s 用法：%s <文件>\n", op, op); return; }
+        const char *path = a;
+        if (!strcmp(op, "save")) {
+            FILE *f = fopen(path, "wb");
+            if (!f) { printf("[sdr] save=%s error=open\n", path); return; }
+            fwrite("SDRAM1", 1, 6, f);
+            fwrite(&g_sdr.mem.updates, sizeof g_sdr.mem.updates, 1, f);
+            fwrite(&g_sdr.cs, sizeof g_sdr.cs, 1, f);
+            /* 只存有内容的行，避免写出 8192 行全零。 */
+            uint32_t nz = 0;
+            for (int i = 0; i < SDR_DIM; ++i) if (g_sdr.mem.row[i].n) nz++;
+            fwrite(&nz, sizeof nz, 1, f);
+            for (int i = 0; i < SDR_DIM; ++i)
+                if (g_sdr.mem.row[i].n) { fwrite(&i, sizeof i, 1, f); fwrite(&g_sdr.mem.row[i], sizeof(AmRow), 1, f); }
+            fclose(f);
+            printf("[sdr] save=%s rows=%u concepts=%d\n", path, nz, cn_live(&g_sdr.cs));
+            return;
+        }
+        FILE *f = fopen(path, "rb");
+        if (!f) { printf("[sdr] load=%s error=missing\n", path); return; }
+        char magic[6]; uint32_t nz = 0;
+        if (fread(magic, 1, 6, f) != 6 || memcmp(magic, "SDRAM1", 6) != 0) {
+            fclose(f); printf("[sdr] load=%s error=bad\n", path); return;
+        }
+        memset(g_sdr.mem.row, 0, (size_t)SDR_DIM * sizeof(AmRow));
+        if (fread(&g_sdr.mem.updates, sizeof g_sdr.mem.updates, 1, f) != 1 ||
+            fread(&g_sdr.cs, sizeof g_sdr.cs, 1, f) != 1 ||
+            fread(&nz, sizeof nz, 1, f) != 1 || nz > SDR_DIM) {
+            fclose(f); printf("[sdr] load=%s error=bad\n", path); return;
+        }
+        for (uint32_t k = 0; k < nz; ++k) {
+            uint32_t i;
+            if (fread(&i, sizeof i, 1, f) != 1 || i >= SDR_DIM ||
+                fread(&g_sdr.mem.row[i], sizeof(AmRow), 1, f) != 1) {
+                fclose(f); printf("[sdr] load=%s error=truncated\n", path); return;
+            }
+        }
+        fclose(f);
+        printf("[sdr] load=%s rows=%u concepts=%d updates=%llu\n", path, nz,
+               cn_live(&g_sdr.cs), (unsigned long long)g_sdr.mem.updates);
         return;
     }
     if (!strcmp(op, "decay")) { am_decay(&g_sdr.mem); cn_decay(&g_sdr.cs); printf("[sdr] decay=ok\n"); return; }

@@ -10,3 +10,11 @@ printf '%s\n' "$out" | grep -q 'learn=cat->animal updates=1'
 printf '%s\n' "$out" | grep -q 'recall=cat active=64'
 printf '%s\n' "$out" | grep -q 'bind=cat+dog active=163'
 echo 'PASS sdr_cmd（::sdr encode/bind/learn/recall/concepts/stats）'
+# 跨进程保存/加载：第二个进程加载后仍能召回
+out=$(printf '::sdr learn cat animal\n::sdr save /tmp/sdr_cmd_state.bin\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'save=/tmp/sdr_cmd_state.bin rows=163'
+out=$(printf '::sdr load /tmp/sdr_cmd_state.bin\n::sdr recall cat\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'load=/tmp/sdr_cmd_state.bin rows=163'
+printf '%s\n' "$out" | grep -q 'recall=cat active=64'
+rm -f /tmp/sdr_cmd_state.bin
+echo 'PASS sdr_cmd（跨进程 save/load 后召回）'
