@@ -18,10 +18,14 @@
 
 #define SD_WIN       64          /* 观察窗口上限 */
 #define SD_MAXF      16          /* 单窗口命题上限 */
+#ifndef SD_MAXH
 #define SD_MAXH      64          /* 候选假设上限 */
+#endif
 #define SD_MAXE      16          /* 每假设对齐样本上限 */
 #define SD_MIN_SUP   2           /* 至少 2 个独立窗口共现才成为假设 */
-#define SD_MAXDEPTH  2           /* 前提链长度（1 或 2 个原子） */
+#ifndef SD_MAXDEPTH
+#define SD_MAXDEPTH  2           /* 前提链长度（1..SD_MAXDEPTH 个原子） */
+#endif
 
 typedef struct { LAtom a[SD_MAXF]; int n; uint64_t id; } SDWindow;
 
@@ -113,37 +117,52 @@ static inline SDHyp *sd_hyp_find(SDStore *s, const char *rule) {
  * 通过 sd_emit 回调收集，避免静态大数组。 */
 typedef void (*sd_sample_fn)(void *ctx, const LExample *ex, uint64_t window_id);
 
-static inline void sd_samples_from_window(const SDWindow *w, sd_sample_fn emit, void *ctx) {
-    for (int t = 0; t < w->n; ++t) {                 /* 被遮蔽的目标 */
-        for (int i = 0; i < w->n; ++i) {
-            if (i == t || !sd_shares(&w->a[i], &w->a[t])) continue;
-            /* 1 前提 */
+static inline void sd_emit_arity(const SDWindow *w, int t, int max_pre, sd_sample_fn emit, void *ctx) {
+    int idx[LR_MAXP];
+    for (int k = 0; k < max_pre; ++k) idx[k] = -1;
+    int k = 0;
+    while (k >= 0) {
+        if (k == max_pre) {
             LExample ex; memset(&ex, 0, sizeof ex);
-            ex.pre[0] = w->a[i]; ex.np = 1; ex.con = w->a[t];
-            emit(ctx, &ex, w->id);
-            /* 2 前提（与前件共享对象，且不含目标） */
-            for (int j = i + 1; j < w->n; ++j) {
-                if (j == t || !sd_shares(&w->a[j], &w->a[t])) continue;
-                if (!sd_shares(&w->a[i], &w->a[j]) &&
-                    !sd_shares(&w->a[i], &w->a[t]) == 0) continue;
-                LExample ex2; memset(&ex2, 0, sizeof ex2);
-                ex2.pre[0] = w->a[i]; ex2.pre[1] = w->a[j];
-                ex2.np = 2; ex2.con = w->a[t];
-                emit(ctx, &ex2, w->id);
+            int ok = 1;
+            for (int j = 0; j < max_pre; ++j) {
+                if (idx[j] == t || !sd_shares(&w->a[idx[j]], &w->a[t])) { ok = 0; break; }
+                ex.pre[j] = w->a[idx[j]];
             }
+            if (ok) { ex.np = max_pre; ex.con = w->a[t]; emit(ctx, &ex, w->id); }
+            k--;
+            continue;
         }
+        if (idx[k] < 0) idx[k] = 0; else idx[k]++;
+        if (idx[k] >= w->n) { idx[k] = -1; k--; continue; }
+        int dup = 0;
+        for (int j = 0; j < k; ++j) if (idx[j] >= 0 && idx[j] == idx[k]) dup = 1;
+        if (dup) continue;
+        k++;
+        if (k < max_pre) idx[k] = -1;
     }
 }
 
+static inline void sd_samples_from_window(const SDWindow *w, sd_sample_fn emit, void *ctx) {
+    for (int np = 1; np <= SD_MAXDEPTH; ++np)
+        for (int t = 0; t < w->n; ++t)
+            sd_emit_arity(w, t, np, emit, ctx);
+}
+
 /* 样本收集器：按「结构签名」分组，每组内跨窗口反合一。 */
-#define SD_GRP     64
-#define SD_GRPMAX  8
+#ifndef SD_GRP
+#define SD_GRP     256
+#endif
+#ifndef SD_GRPMAX
+#define SD_GRPMAX  16
+#endif
 
 typedef struct {
     char sig[SD_GRP][384];
     LExample ex[SD_GRP][SD_GRPMAX];
     int n[SD_GRP];
     uint64_t wid[SD_GRP][SD_GRPMAX];
+    int nw_g[SD_GRP];
     int ng;
     SDStore *store;
 } SDCollector;

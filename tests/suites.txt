@@ -619,3 +619,4 @@ sdr_scale_auto|sh tools/sdr_scale_auto_check.sh
 sdr_ablation|sh tools/sdr_ablation_check.sh
 sdr_universal|sh tools/sdr_universal_check.sh
 sdr_persistence2|sh tools/sdr_persistence2_check.sh
+head_to_head|sh tools/head_to_head_check.sh
