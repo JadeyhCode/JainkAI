@@ -15,9 +15,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#ifndef SDR_DIM
 #define SDR_DIM      8192
+#endif
+#ifndef SDR_ACTIVE
+#define SDR_ACTIVE   (SDR_DIM / 50)   /* 约 2%，可编译期覆盖 */
+#endif
 #define SDR_WORDS    (SDR_DIM / 64)
-#define SDR_ACTIVE   (SDR_DIM / 50)   /* 约 2% */
 
 typedef struct { uint64_t w[SDR_WORDS]; } Sdr;
 
@@ -62,25 +66,35 @@ static inline void sdr_encode(const char *token, Sdr *out) {
     }
 }
 
+/* 稀疏化：从 in 的置位中按固定伪随机顺序取 SDR_ACTIVE 位。
+ * 用于把任意并集/绑定结果压回固定激活数，保持 SDR 的稀疏性。 */
+static inline void sdr_thin(const Sdr *in, Sdr *out) {
+    sdr_clear(out);
+    int placed = 0;
+    uint64_t seed = 0x6a09e667f3bcc909ull;
+    for (int i = 0; i < SDR_WORDS; ++i) seed ^= in->w[i] * (0x9e3779b97f4a7c15ull + (uint64_t)i);
+    for (uint64_t k = 0; placed < SDR_ACTIVE && k < SDR_DIM * 4; ++k) {
+        int bit = (int)(sdr_mix(seed + k * 0x9e3779b97f4a7c15ull) % SDR_DIM);
+        if (sdr_get(in, bit) && !sdr_get(out, bit)) { sdr_set(out, bit); placed++; }
+    }
+    for (uint64_t k = 0; placed < SDR_ACTIVE && k < SDR_DIM * 8; ++k) {
+        int bit = (int)(sdr_mix(seed ^ (k * 0xbf58476d1ce4e5b9ull)) % SDR_DIM);
+        if (!sdr_get(out, bit)) { sdr_set(out, bit); placed++; }
+    }
+}
+
+/* 并集（位 OR），随后通常接 sdr_thin 回到固定激活数。 */
+static inline void sdr_union(const Sdr *a, const Sdr *b, Sdr *out) {
+    for (int i = 0; i < SDR_WORDS; ++i) out->w[i] = a->w[i] | b->w[i];
+}
+
 /* 绑定：逐位 XOR 后再按固定随机顺序稀疏化回 SDR_ACTIVE 位。
  * 稀疏化是必要的：直接 XOR 会让激活数翻倍，且结果包含操作数全部位，
  * 使「组合」与「成员」过于相似，无法形成独立概念。 */
 static inline void sdr_bind(const Sdr *a, const Sdr *b, Sdr *out) {
     Sdr raw;
     for (int i = 0; i < SDR_WORDS; ++i) raw.w[i] = a->w[i] ^ b->w[i];
-    sdr_clear(out);
-    int placed = 0;
-    uint64_t seed = 0x9a3d1c7f5b2e8641ull;
-    for (int i = 0; i < SDR_WORDS; ++i) seed ^= raw.w[i] * (0x9e3779b97f4a7c15ull + (uint64_t)i);
-    for (uint64_t k = 0; placed < SDR_ACTIVE && k < SDR_DIM * 4; ++k) {
-        int bit = (int)(sdr_mix(seed + k * 0x9e3779b97f4a7c15ull) % SDR_DIM);
-        if (sdr_get(&raw, bit) && !sdr_get(out, bit)) { sdr_set(out, bit); placed++; }
-    }
-    /* 若 raw 的激活位少于 SDR_ACTIVE（极少数情况），补足到固定激活数。 */
-    for (uint64_t k = 0; placed < SDR_ACTIVE && k < SDR_DIM * 8; ++k) {
-        int bit = (int)(sdr_mix(seed ^ (k * 0xbf58476d1ce4e5b9ull)) % SDR_DIM);
-        if (!sdr_get(out, bit)) { sdr_set(out, bit); placed++; }
-    }
+    sdr_thin(&raw, out);
 }
 
 /* 循环移位：把 a 的位图整体旋转 shift 位，作为位置/角色标记。 */
@@ -89,6 +103,23 @@ static inline void sdr_permute(const Sdr *a, int shift, Sdr *out) {
     shift = ((shift % SDR_DIM) + SDR_DIM) % SDR_DIM;
     for (int i = 0; i < SDR_DIM; ++i)
         if (sdr_get(a, i)) sdr_set(out, (i + shift) % SDR_DIM);
+}
+
+/* 组合编码：把词按字符/位置拆开，绑定位置后再并集稀疏化。
+ * 与 sdr_encode 的「原子随机投影」不同，共享字符的词会得到相似 SDR，
+ * 这是通用性的来源（未见词也能与已见词产生重叠）。 */
+static inline void sdr_encode_comp(const char *token, Sdr *out) {
+    sdr_clear(out);
+    if (!token || !*token) return;
+    Sdr acc; sdr_clear(&acc);
+    int pos = 0;
+    for (const unsigned char *p = (const unsigned char *)token; *p && pos < 64; ++p, ++pos) {
+        char ch[2] = { (char)*p, 0 };
+        Sdr c; sdr_encode(ch, &c);
+        Sdr shifted; sdr_permute(&c, pos * 7, &shifted);
+        Sdr u; sdr_union(&acc, &shifted, &u); acc = u;
+    }
+    sdr_thin(&acc, out);
 }
 
 /* 捆绑：多数表决。n 个 SDR 中至少一半为 1 的位保留。
