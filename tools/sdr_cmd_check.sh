@@ -36,3 +36,11 @@ printf '%s\n' "$out" | grep -q 'backend=am2 entries=0'
 printf '%s\n' "$out" | grep -q 'recall=cat active=163'
 printf '%s\n' "$out" | grep -q 'backend=am'
 echo 'PASS sdr_cmd（backend am2/am 可切换）'
+# am2 稀疏保存/加载
+out=$(printf '::sdr backend am2\n::sdr teach cat animal\n::sdr save /tmp/sdr_am2_state.bin\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'save=/tmp/sdr_am2_state.bin ok'
+out=$(printf '::sdr backend am2\n::sdr load /tmp/sdr_am2_state.bin\n::sdr predict cat\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'load=/tmp/sdr_am2_state.bin ok'
+printf '%s\n' "$out" | grep -q 'predict=cat active=163'
+rm -f /tmp/sdr_am2_state.bin
+echo 'PASS sdr_cmd（am2 稀疏 save/load）'

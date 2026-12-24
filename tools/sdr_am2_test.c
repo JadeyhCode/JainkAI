@@ -48,6 +48,23 @@ int main(void) {
            big.n, t1 - t0, (t1 - t0) * 1e6 / 10000, (t3 - t2) * 1e3);
     check(big.n == 10000, "1 万条关联全部写入");
     check((t1 - t0) / 10000 < 2e-4, "单条学习 < 200us（规模化）");
+    /* 保存/加载往返：稀疏格式，加载后召回一致。 */
+    const char *path = "/tmp/v17pre_am2.bin";
+    check(am2_save(&m, path), "am2 保存");
+    Am2 loaded; check(am2_init(&loaded, 100), "加载初始化");
+    check(am2_load(&loaded, path), "am2 加载");
+    int hit2 = 0;
+    for (int i = 0; i < 20; ++i) {
+        Sdr x, y, out;
+        snprintf(k, sizeof k, "key%d", i); snprintf(v, sizeof v, "val%d", i);
+        sdr_encode_comp(k, &x); sdr_encode_comp(v, &y);
+        am2_predict(&loaded, &x, &out);
+        if (sdr_sim(&out, &y) > 0.5) hit2++;
+    }
+    printf("  after load recall=%d/20 entries=%d\n", hit2, loaded.n);
+    check(hit2 == hit && loaded.n == m.n, "加载后召回与条目数一致");
+    remove(path);
+    am2_free(&loaded);
     am2_free(&m); am2_free(&big);
     printf("sdr_am2: %s\n", fails ? "FAIL" : "PASS");
     return fails ? 1 : 0;

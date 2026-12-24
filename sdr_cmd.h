@@ -109,8 +109,11 @@ static inline void sdr_cmd(const char *arg) {
     if (!strcmp(op, "save") || !strcmp(op, "load")) {
         if (n < 2) { printf("[sdr] %s 用法：%s <文件>\n", op, op); return; }
         const char *path = a;
-        if (g_sdr.use_am2) { printf("[sdr] %s error=backend_am2_unsupported\n", op); return; }
         if (!strcmp(op, "save")) {
+            if (g_sdr.use_am2) {
+                printf("[sdr] save=%s %s\n", path, am2_save(&g_sdr.mem2, path) ? "ok" : "error");
+                return;
+            }
             FILE *f = fopen(path, "wb");
             if (!f) { printf("[sdr] save=%s error=open\n", path); return; }
             fwrite("SDRAM1", 1, 6, f);
@@ -124,6 +127,13 @@ static inline void sdr_cmd(const char *arg) {
                 if (g_sdr.mem.row[i].n) { fwrite(&i, sizeof i, 1, f); fwrite(&g_sdr.mem.row[i], sizeof(AmRow), 1, f); }
             fclose(f);
             printf("[sdr] save=%s rows=%u concepts=%d\n", path, nz, cn_live(&g_sdr.cs));
+            return;
+        }
+        if (g_sdr.use_am2) {
+            if (!g_sdr.mem2.e && !am2_init(&g_sdr.mem2, 4096)) {
+                printf("[sdr] load=%s error=init\n", path); return;
+            }
+            printf("[sdr] load=%s %s\n", path, am2_load(&g_sdr.mem2, path) ? "ok" : "error");
             return;
         }
         FILE *f = fopen(path, "rb");

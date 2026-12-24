@@ -165,4 +165,69 @@ static inline void am2_predict(const Am2 *m, const Sdr *q, Sdr *out) {
     for (int k = 0; k < hn; ++k) sdr_set(out, heap[k]);
 }
 
+/* 稀疏序列化：只写激活位（uint16），不写 1024 字节稠密 SDR。
+ * 20000 条 ≈ 13MB；加载时重建倒排索引与哈希表。 */
+static inline int am2_save(const Am2 *m, const char *path) {
+    if (!m || !path) return 0;
+    FILE *f = fopen(path, "wb");
+    if (!f) return 0;
+    fwrite("AM2S1", 1, 5, f);
+    fwrite(&m->updates, sizeof m->updates, 1, f);
+    uint32_t n = (uint32_t)m->n;
+    fwrite(&n, sizeof n, 1, f);
+    for (int id = 0; id < m->n; ++id) {
+        const Am2Entry *e = &m->e[id];
+        fwrite(&e->count, sizeof e->count, 1, f);
+        fwrite(&e->last, sizeof e->last, 1, f);
+        int bits[SDR_ACTIVE + 8];
+        int nb = sdr_active_bits(&e->ctx, bits, SDR_ACTIVE);
+        uint16_t k = (uint16_t)nb;
+        fwrite(&k, sizeof k, 1, f);
+        for (int i = 0; i < nb; ++i) { uint16_t b = (uint16_t)bits[i]; fwrite(&b, 2, 1, f); }
+        nb = sdr_active_bits(&e->nxt, bits, SDR_ACTIVE);
+        k = (uint16_t)nb;
+        fwrite(&k, sizeof k, 1, f);
+        for (int i = 0; i < nb; ++i) { uint16_t b = (uint16_t)bits[i]; fwrite(&b, 2, 1, f); }
+    }
+    return fclose(f) == 0;
+}
+
+static inline int am2_load(Am2 *m, const char *path) {
+    if (!m || !path) return 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    char magic[5]; uint32_t n = 0;
+    if (fread(magic, 1, 5, f) != 5 || memcmp(magic, "AM2S1", 5) != 0) { fclose(f); return 0; }
+    if (fread(&m->updates, sizeof m->updates, 1, f) != 1 ||
+        fread(&n, sizeof n, 1, f) != 1 || n > AM2_MAX) { fclose(f); return 0; }
+    /* 重建到临时结构，失败不破坏旧状态。 */
+    Am2 tmp; if (!am2_init(&tmp, (int)n + 1)) { fclose(f); return 0; }
+    tmp.updates = m->updates;
+    for (uint32_t id = 0; id < n; ++id) {
+        Am2Entry e; memset(&e, 0, sizeof e);
+        if (fread(&e.count, sizeof e.count, 1, f) != 1 ||
+            fread(&e.last, sizeof e.last, 1, f) != 1) goto bad;
+        for (int part = 0; part < 2; ++part) {
+            uint16_t k = 0;
+            if (fread(&k, sizeof k, 1, f) != 1 || k > SDR_DIM) goto bad;
+            Sdr *dst = part ? &e.nxt : &e.ctx;
+            for (int i = 0; i < k; ++i) {
+                uint16_t b = 0;
+                if (fread(&b, 2, 1, f) != 1 || b >= SDR_DIM) goto bad;
+                sdr_set(dst, b);
+            }
+        }
+        int id2 = am2_learn(&tmp, &e.ctx, &e.nxt);
+        if (id2 < 0) goto bad;
+        tmp.e[id2].count = e.count;
+        tmp.e[id2].last = e.last;
+    }
+    fclose(f);
+    am2_free(m);
+    *m = tmp;
+    return 1;
+bad:
+    fclose(f); am2_free(&tmp); return 0;
+}
+
 #endif /* AIP_AM2_H */
