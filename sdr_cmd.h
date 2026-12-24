@@ -32,13 +32,13 @@ static inline void sdr_active_hook(const char *arg) {
     sdr_ctx_ready();
     if (!g_sdr.ready) { puts("[glearn] sdr status=error"); return; }
     if (!strcmp(op, "sdrteach")) {
-        Sdr x, y; sdr_encode(a, &x); sdr_encode(b, &y);
+        Sdr x, y; sdr_encode_comp(a, &x); sdr_encode_comp(b, &y);
         am_learn(&g_sdr.mem, &x, &y);
         cn_observe(&g_sdr.cs, &y);
         printf("[glearn] sdrteach=%s->%s updates=%llu concepts=%d\n", a, b,
                (unsigned long long)g_sdr.mem.updates, cn_live(&g_sdr.cs));
     } else if (!strcmp(op, "sdrpredict")) {
-        Sdr x, out; sdr_encode(a, &x); am_predict(&g_sdr.mem, &x, &out);
+        Sdr x, out; sdr_encode_comp(a, &x); am_predict(&g_sdr.mem, &x, &out);
         printf("[glearn] sdrpredict=%s active=%d\n", a, sdr_count(&out));
     } else {
         puts("[glearn] sdr 用法：sdrteach <上下文> <下一项> | sdrpredict <上下文>");
@@ -55,20 +55,20 @@ static inline void sdr_cmd(const char *arg) {
     if (n < 1) { printf("[sdr] empty\n"); return; }
     if (!strcmp(op, "encode")) {
         if (n < 2) { printf("[sdr] encode 用法：encode <词>\n"); return; }
-        Sdr x; sdr_encode(a, &x);
+        Sdr x; sdr_encode_comp(a, &x);
         printf("[sdr] encode=%s active=%d hash=%llx\n", a, sdr_count(&x),
                (unsigned long long)sdr_hash(a, 0));
         return;
     }
     if (!strcmp(op, "bind")) {
         if (n < 3) { printf("[sdr] bind 用法：bind <a> <b>\n"); return; }
-        Sdr x, y, z; sdr_encode(a, &x); sdr_encode(b, &y); sdr_bind(&x, &y, &z);
+        Sdr x, y, z; sdr_encode_comp(a, &x); sdr_encode_comp(b, &y); sdr_bind(&x, &y, &z);
         printf("[sdr] bind=%s+%s active=%d\n", a, b, sdr_count(&z));
         return;
     }
     if (!strcmp(op, "learn")) {
         if (n < 3) { printf("[sdr] learn 用法：learn <a> <b>\n"); return; }
-        Sdr x, y; sdr_encode(a, &x); sdr_encode(b, &y);
+        Sdr x, y; sdr_encode_comp(a, &x); sdr_encode_comp(b, &y);
         am_learn(&g_sdr.mem, &x, &y);
         printf("[sdr] learn=%s->%s updates=%llu\n", a, b,
                (unsigned long long)g_sdr.mem.updates);
@@ -76,7 +76,7 @@ static inline void sdr_cmd(const char *arg) {
     }
     if (!strcmp(op, "recall")) {
         if (n < 2) { printf("[sdr] recall 用法：recall <a>\n"); return; }
-        Sdr x, out; sdr_encode(a, &x); am_predict(&g_sdr.mem, &x, &out);
+        Sdr x, out; sdr_encode_comp(a, &x); am_predict(&g_sdr.mem, &x, &out);
         printf("[sdr] recall=%s active=%d\n", a, sdr_count(&out));
         return;
     }
@@ -145,7 +145,7 @@ static inline void sdr_cmd(const char *arg) {
     }
     if (!strcmp(op, "teach")) {
         if (n < 3) { printf("[sdr] teach 用法：teach <上下文> <下一项>\n"); return; }
-        Sdr x, y; sdr_encode(a, &x); sdr_encode(b, &y);
+        Sdr x, y; sdr_encode_comp(a, &x); sdr_encode_comp(b, &y);
         am_learn(&g_sdr.mem, &x, &y);
         cn_observe(&g_sdr.cs, &y);
         printf("[sdr] teach=%s->%s updates=%llu concepts=%d\n", a, b,
@@ -154,7 +154,7 @@ static inline void sdr_cmd(const char *arg) {
     }
     if (!strcmp(op, "predict")) {
         if (n < 2) { printf("[sdr] predict 用法：predict <上下文>\n"); return; }
-        Sdr x, out; sdr_encode(a, &x); am_predict(&g_sdr.mem, &x, &out);
+        Sdr x, out; sdr_encode_comp(a, &x); am_predict(&g_sdr.mem, &x, &out);
         printf("[sdr] predict=%s active=%d\n", a, sdr_count(&out));
         return;
     }
