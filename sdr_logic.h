@@ -1,0 +1,509 @@
+/* sdr_logic.h — v0.17pre：逻辑核心的 SDR 表示（语言不是核心）。
+ *
+ * 方向纠正：符号系统以逻辑为核心，语言只是逻辑推理之后的输出层。
+ * 这里把「原子 / 关系 / 命题 / 推理步骤」编码成 SDR，
+ * 用联想检索存「前提结构 → 结论结构」，不存词串。
+ *
+ * 结构编码按「首次出现的变量」规范化（alpha 等价）：
+ *   parent(?x,?y) & parent(?y,?z)   与   parent(tom,bob) & parent(bob,ann)
+ * 得到同一个 SDR，所以学一次规则就能用于任意常量实例。
+ * 变量绑定由确定性的合一 / 代入完成，不靠任何可训练权重。
+ *
+ * 约定：规则里的参数以 `?` 开头是变量，裸名是常量；查询给的是具体事实（常量）。
+ */
+#ifndef AIP_SDR_LOGIC_H
+#define AIP_SDR_LOGIC_H
+
+#include "sdr.h"
+
+#define LR_MAX     256
+#define LR_MAXP    4
+#define LR_MAXA    4
+#define LR_LEN     48
+#define LR_MAXV    16
+#define LR_THRESH  0.60
+#define LR_FACTS   64
+
+typedef struct {
+    char pred[LR_LEN];
+    int nargs, neg;
+    char arg[LR_MAXA][LR_LEN];
+} LAtom;
+
+typedef struct { char sym[LR_MAXV][LR_LEN]; int n; } LVars;
+
+typedef struct {
+    char pred[LR_LEN];
+    int nargs, neg;
+    char arg[LR_MAXA][LR_LEN];   /* 结论原始参数：?变量 或 常量 */
+} LCon;
+
+typedef struct {
+    Sdr lhs, rhs;                /* 前提结构 SDR / 结论结构 SDR */
+    int np;
+    LAtom pre[LR_MAXP];          /* 原始前提（变量名保留，供合一） */
+    LCon con;
+    char text[256];
+    uint32_t uses;
+    uint64_t last;
+} LRule;
+
+typedef struct {
+    LRule r[LR_MAX];
+    int n;
+    uint64_t updates;
+} LrStore;
+
+typedef struct { char var[LR_MAXV][LR_LEN]; char val[LR_MAXV][LR_LEN]; int n; } LBind;
+
+typedef struct { LAtom a[LR_FACTS]; int n; } LFactSet;
+
+static inline void lr_copy(char *dst, size_t cap, const char *src) {
+    if (!cap) return;
+    size_t n = strlen(src ? src : "");
+    if (n >= cap) n = cap - 1;
+    memcpy(dst, src ? src : "", n);
+    dst[n] = 0;
+}
+
+static inline void lr_trim(char *s) {
+    char *p = s;
+    while (*p == ' ' || *p == '\t') p++;
+    memmove(s, p, strlen(p) + 1);
+    size_t n = strlen(s);
+    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t')) s[--n] = 0;
+}
+
+/* 解析原子：pred(a,b) / ~pred(a,b) / not pred(a,b)。不含嵌套项。 */
+static inline int lr_parse_atom(const char *s, LAtom *a) {
+    memset(a, 0, sizeof *a);
+    char b[256];
+    lr_copy(b, sizeof b, s ? s : "");
+    lr_trim(b);
+    if (b[0] == '~') { a->neg = 1; memmove(b, b + 1, strlen(b)); lr_trim(b); }
+    else if (!strncmp(b, "not ", 4)) { a->neg = 1; memmove(b, b + 4, strlen(b + 4) + 1); lr_trim(b); }
+    char *lp = strchr(b, '(');
+    if (!lp) {
+        lr_copy(a->pred, sizeof a->pred, b);
+        a->nargs = 0;
+        return a->pred[0] != 0;
+    }
+    char *rp = strrchr(b, ')');
+    if (!rp || rp[1]) return 0;
+    *lp = 0; *rp = 0;
+    lr_copy(a->pred, sizeof a->pred, b);
+    lr_trim(a->pred);
+    char *p = lp + 1;
+    while (*p && a->nargs < LR_MAXA) {
+        char *c = strchr(p, ',');
+        if (c) *c = 0;
+        lr_trim(p);
+        lr_copy(a->arg[a->nargs++], LR_LEN, p);
+        if (!c) break;
+        p = c + 1;
+    }
+    return a->pred[0] != 0 && a->nargs > 0;
+}
+
+static inline void lr_atom_text(const LAtom *a, char *out, size_t cap) {
+    size_t off = 0;
+    if (!cap) return;
+    out[0] = 0;
+    off += (size_t)snprintf(out + off, cap - off, "%s%s(", a->neg ? "~" : "", a->pred);
+    for (int i = 0; i < a->nargs && off < cap; ++i)
+        off += (size_t)snprintf(out + off, cap - off, "%s%s", i ? "," : "", a->arg[i]);
+    snprintf(out + (off < cap ? off : cap - 1), off < cap ? cap - off : 1, ")");
+}
+
+/* 合取解析：以 & 或 ; 分隔。 */
+static inline int lr_parse_conj(const char *text, LAtom *out, int max, int *np) {
+    char buf[512];
+    lr_copy(buf, sizeof buf, text);
+    int n = 0;
+    char *p = buf;
+    while (p && *p) {
+        char *sep = p;
+        while (*sep && *sep != '&' && *sep != ';') sep++;
+        char save = *sep;
+        *sep = 0;
+        lr_trim(p);
+        if (*p) {
+            if (n >= max) return 0;
+            if (!lr_parse_atom(p, &out[n])) return 0;
+            n++;
+        }
+        if (!save) break;
+        p = sep + 1;
+    }
+    *np = n;
+    return n > 0;
+}
+
+static inline int lr_parse_rule(const char *text, LAtom *pre, int *np, LAtom *con) {
+    char buf[512];
+    lr_copy(buf, sizeof buf, text);
+    char *arrow = strstr(buf, "=>");
+    if (!arrow) arrow = strstr(buf, "->");
+    if (!arrow) return 0;
+    *arrow = 0;
+    const char *rhs = arrow + 2;
+    if (!lr_parse_conj(buf, pre, LR_MAXP, np)) return 0;
+    return lr_parse_atom(rhs, con);
+}
+
+static inline int lr_var(LVars *v, const char *name) {
+    for (int i = 0; i < v->n; ++i) if (!strcmp(v->sym[i], name)) return i;
+    if (v->n >= LR_MAXV) return -1;
+    lr_copy(v->sym[v->n], LR_LEN, name);
+    return v->n++;
+}
+
+/* 用给定的参数符号编码一个原子：角色置换绑定 + 并集 + 稀疏化 + 谓词置换。
+ * 负号再用固定置换区分。 */
+static inline void lr_encode_syms(const char *pred, char syms[][LR_LEN], int nargs,
+                                  int neg, Sdr *out) {
+    Sdr acc;
+    sdr_clear(&acc);
+    if (nargs <= 0) sdr_encode("@0", &acc);
+    for (int i = 0; i < nargs; ++i) {
+        Sdr x, p, u;
+        sdr_encode(syms[i], &x);
+        sdr_permute(&x, (i + 1) * 137, &p);
+        sdr_union(&acc, &p, &u);
+        acc = u;
+    }
+    Sdr t;
+    sdr_thin(&acc, &t);
+    int shift = (int)(sdr_hash(pred, 0x51f7u) % (unsigned)SDR_DIM);
+    if (neg) shift = (shift + SDR_DIM / 3) % SDR_DIM;
+    sdr_permute(&t, shift, out);
+}
+
+/* 一个原子在「变量规范化」下的 SDR。
+ * abstract_all=1：所有参数都当变量（查询模式 0，纯结构）；
+ * abstract_all=0：?变量规范化、裸名保留为常量（规则模式 / 查询模式 1）。 */
+static inline int lr_encode_schema_atom(const LAtom *a, LVars *v, int abstract_all, Sdr *out) {
+    char syms[LR_MAXA][LR_LEN];
+    for (int i = 0; i < a->nargs; ++i) {
+        const char *arg = a->arg[i];
+        if (arg[0] == '?' || abstract_all) {
+            int id = lr_var(v, arg);
+            if (id < 0) id = LR_MAXV - 1;
+            snprintf(syms[i], LR_LEN, "#%d", id);
+        } else {
+            syms[i][0] = '=';
+            lr_copy(syms[i] + 1, LR_LEN - 1, arg);
+        }
+    }
+    lr_encode_syms(a->pred, syms, a->nargs, a->neg, out);
+    return 1;
+}
+
+static inline void lr_schema(const LAtom *pre, int np, int abstract_all, Sdr *out) {
+    LVars v;
+    memset(&v, 0, sizeof v);
+    Sdr acc;
+    sdr_clear(&acc);
+    for (int k = 0; k < np; ++k) {
+        Sdr a, u;
+        lr_encode_schema_atom(&pre[k], &v, abstract_all, &a);
+        sdr_union(&acc, &a, &u);
+        acc = u;
+    }
+    sdr_thin(&acc, out);
+}
+
+/* 学一条规则：<前提> & <前提> => <结论>，前提里 ?x 是变量、裸名是常量。 */
+static inline int lr_learn(LrStore *st, const char *text) {
+    LAtom pre[LR_MAXP], con;
+    int np = 0;
+    if (!st || !lr_parse_rule(text, pre, &np, &con)) return -1;
+    LVars v;
+    memset(&v, 0, sizeof v);
+    Sdr acc;
+    sdr_clear(&acc);
+    for (int k = 0; k < np; ++k) {
+        Sdr a, u;
+        lr_encode_schema_atom(&pre[k], &v, 0, &a);
+        sdr_union(&acc, &a, &u);
+        acc = u;
+    }
+    Sdr lhs;
+    sdr_thin(&acc, &lhs);
+
+    LCon lc;
+    memset(&lc, 0, sizeof lc);
+    lr_copy(lc.pred, sizeof lc.pred, con.pred);
+    lc.nargs = con.nargs;
+    lc.neg = con.neg;
+    char syms[LR_MAXA][LR_LEN];
+    for (int i = 0; i < con.nargs; ++i) {
+        const char *arg = con.arg[i];
+        lr_copy(lc.arg[i], LR_LEN, arg);
+        if (arg[0] == '?') {
+            int id = lr_var(&v, arg);
+            if (id < 0) return -2;         /* 结论变量必须出现在前提里 */
+            snprintf(syms[i], LR_LEN, "#%d", id);
+        } else {
+            syms[i][0] = '=';
+            lr_copy(syms[i] + 1, LR_LEN - 1, arg);
+        }
+    }
+    Sdr rhs;
+    lr_encode_syms(con.pred, syms, con.nargs, con.neg, &rhs);
+
+    for (int i = 0; i < st->n; ++i)
+        if (st->r[i].np == np && !memcmp(&st->r[i].lhs, &lhs, sizeof lhs) &&
+            !memcmp(&st->r[i].rhs, &rhs, sizeof rhs)) {
+            st->r[i].uses++;
+            st->r[i].last = ++st->updates;
+            return i;
+        }
+    if (st->n >= LR_MAX) return -3;
+    LRule *r = &st->r[st->n];
+    memset(r, 0, sizeof *r);
+    r->lhs = lhs;
+    r->rhs = rhs;
+    r->np = np;
+    for (int k = 0; k < np; ++k) r->pre[k] = pre[k];
+    r->con = lc;
+    lr_copy(r->text, sizeof r->text, text);
+    r->uses = 1;
+    r->last = ++st->updates;
+    return st->n++;
+}
+
+static inline const char *lr_bind_get(const LBind *b, const char *v) {
+    for (int i = 0; i < b->n; ++i) if (!strcmp(b->var[i], v)) return b->val[i];
+    return NULL;
+}
+
+static inline int lr_bind_set(LBind *b, const char *v, const char *val) {
+    const char *old = lr_bind_get(b, v);
+    if (old) return strcmp(old, val) == 0;
+    if (b->n >= LR_MAXV) return 0;
+    lr_copy(b->var[b->n], LR_LEN, v);
+    lr_copy(b->val[b->n], LR_LEN, val);
+    b->n++;
+    return 1;
+}
+
+/* 规则前提（?变量/常量）对事实（常量）的匹配。 */
+static inline int lr_match(const LAtom *pat, const LAtom *fact, LBind *b) {
+    if (strcmp(pat->pred, fact->pred) || pat->nargs != fact->nargs || pat->neg != fact->neg) return 0;
+    for (int i = 0; i < pat->nargs; ++i) {
+        if (pat->arg[i][0] == '?') {
+            if (!lr_bind_set(b, pat->arg[i], fact->arg[i])) return 0;
+        } else if (strcmp(pat->arg[i], fact->arg[i])) return 0;
+    }
+    return 1;
+}
+
+static inline int lr_inst_con(const LRule *r, const LBind *b, LAtom *out) {
+    memset(out, 0, sizeof *out);
+    lr_copy(out->pred, sizeof out->pred, r->con.pred);
+    out->nargs = r->con.nargs;
+    out->neg = r->con.neg;
+    for (int i = 0; i < out->nargs; ++i) {
+        if (r->con.arg[i][0] == '?') {
+            const char *v = lr_bind_get(b, r->con.arg[i]);
+            if (!v) return 0;
+            lr_copy(out->arg[i], LR_LEN, v);
+        } else {
+            lr_copy(out->arg[i], LR_LEN, r->con.arg[i]);
+        }
+    }
+    return 1;
+}
+
+/* 前提与规则前提的排列一致化（合取可交换）。 */
+static inline int lr_unify_rec(const LRule *r, const LAtom *pre, int np, int k, int used, LBind *b) {
+    if (k == np) return 1;
+    for (int i = 0; i < np; ++i) {
+        if (used & (1 << i)) continue;
+        LBind nb = *b;
+        if (!lr_match(&r->pre[k], &pre[i], &nb)) continue;
+        if (lr_unify_rec(r, pre, np, k + 1, used | (1 << i), &nb)) {
+            *b = nb;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* 联想检索：用前提结构的 SDR 找最相似的规则，合一成功后实例化结论。
+ * 返回 1=推出，0=没有规则匹配（不猜测）。 */
+static inline int lr_derive(LrStore *st, const LAtom *pre, int np, LAtom *out,
+                            int *rid, double *simout) {
+    if (!st || !out || np <= 0 || np > LR_MAXP) return 0;
+    Sdr q0, q1;
+    lr_schema(pre, np, 1, &q0);   /* 纯结构 */
+    lr_schema(pre, np, 0, &q1);   /* 保留常量 */
+    int cand[LR_MAX];
+    double sc[LR_MAX];
+    int nc = 0;
+    for (int i = 0; i < st->n; ++i) {
+        if (st->r[i].np != np) continue;
+        double s0 = sdr_sim(&q0, &st->r[i].lhs);
+        double s1 = sdr_sim(&q1, &st->r[i].lhs);
+        double s = s0 > s1 ? s0 : s1;
+        if (s < LR_THRESH) continue;
+        int j = nc;
+        while (j > 0 && sc[j - 1] < s) {
+            sc[j] = sc[j - 1];
+            cand[j] = cand[j - 1];
+            j--;
+        }
+        sc[j] = s;
+        cand[j] = i;
+        nc++;
+    }
+    for (int k = 0; k < nc; ++k) {
+        const LRule *r = &st->r[cand[k]];
+        LBind b;
+        memset(&b, 0, sizeof b);
+        if (!lr_unify_rec(r, pre, np, 0, 0, &b)) continue;
+        if (!lr_inst_con(r, &b, out)) continue;
+        st->r[cand[k]].uses++;
+        st->r[cand[k]].last = ++st->updates;
+        if (rid) *rid = cand[k];
+        if (simout) *simout = sc[k];
+        return 1;
+    }
+    return 0;
+}
+
+static inline int lr_atom_eq(const LAtom *a, const LAtom *b) {
+    if (strcmp(a->pred, b->pred) || a->nargs != b->nargs || a->neg != b->neg) return 0;
+    for (int i = 0; i < a->nargs; ++i) if (strcmp(a->arg[i], b->arg[i])) return 0;
+    return 1;
+}
+
+static inline int lr_fact_add(LFactSet *fs, const LAtom *a) {
+    for (int i = 0; i < fs->n; ++i) if (lr_atom_eq(&fs->a[i], a)) return 0;
+    if (fs->n >= LR_FACTS) return -1;
+    fs->a[fs->n++] = *a;
+    return 1;
+}
+
+/* 前向链：单前提规则与两前提规则，按轮推到不动点或步数上限。 */
+static inline int lr_chain(LrStore *st, LFactSet *fs, int maxsteps,
+                           LAtom *out, int *ruleout, int maxout, int *nout) {
+    int n = 0;
+    for (int step = 0; step < maxsteps; ++step) {
+        int base = fs->n;
+        int added = 0;
+        for (int i = 0; i < base; ++i) {
+            LAtom con;
+            int rid = -1;
+            double sim = 0;
+            if (!lr_derive(st, &fs->a[i], 1, &con, &rid, &sim)) continue;
+            int rc = lr_fact_add(fs, &con);
+            if (rc > 0) {
+                added++;
+                if (n < maxout) {
+                    out[n] = con;
+                    if (ruleout) ruleout[n] = rid;
+                    n++;
+                }
+            }
+        }
+        for (int i = 0; i < base; ++i) for (int j = 0; j < base; ++j) {
+            if (i == j) continue;
+            LAtom pre[2] = { fs->a[i], fs->a[j] };
+            LAtom con;
+            int rid = -1;
+            double sim = 0;
+            if (!lr_derive(st, pre, 2, &con, &rid, &sim)) continue;
+            int rc = lr_fact_add(fs, &con);
+            if (rc > 0) {
+                added++;
+                if (n < maxout) {
+                    out[n] = con;
+                    if (ruleout) ruleout[n] = rid;
+                    n++;
+                }
+            }
+        }
+        if (!added) break;
+    }
+    if (nout) *nout = n;
+    return n;
+}
+
+/* —— ::sdr logic 子命令（逻辑核心入口） ——
+ *   logic rule <前提 & 前提 => 结论>   学一条规则（变量 ?x，裸名常量）
+ *   logic fact <原子 & 原子>           加入事实
+ *   logic derive <目标>               前向链 + 目标匹配；目标可含 ?x
+ *   logic list / stats                 看规则与事实
+ * 与语言无关：输入输出都是逻辑结构。 */
+static inline void lr_cmd(const char *arg, LrStore *st, LFactSet *fs) {
+    if (!arg) { printf("[sdr] logic 用法：rule <... => ...> | fact <...> | derive <goal> | list | stats\n"); return; }
+    char buf[512];
+    lr_copy(buf, sizeof buf, arg);
+    char *sp = buf;
+    while (*sp == ' ' || *sp == '\t') sp++;
+    char *rest = sp;
+    while (*rest && *rest != ' ' && *rest != '\t') rest++;
+    if (*rest) { *rest++ = 0; while (*rest == ' ' || *rest == '\t') rest++; }
+    if (!strcmp(sp, "rule")) {
+        int id = lr_learn(st, rest);
+        if (id < 0) { printf("[sdr] logic rule error=%d\n", id); return; }
+        char pre[256] = {0};
+        lr_atom_text(&st->r[id].pre[0], pre, sizeof pre);
+        printf("[sdr] logic rule id=%d premises=%d head=%s uses=%u\n", id, st->r[id].np,
+               st->r[id].con.pred, st->r[id].uses);
+        return;
+    }
+    if (!strcmp(sp, "fact")) {
+        LAtom a[LR_MAXP]; int np = 0;
+        if (!lr_parse_conj(rest, a, LR_MAXP, &np)) { puts("[sdr] logic fact parse=error"); return; }
+        int added = 0;
+        for (int i = 0; i < np; ++i) if (lr_fact_add(fs, &a[i]) > 0) added++;
+        printf("[sdr] logic fact added=%d total=%d\n", added, fs->n);
+        return;
+    }
+    if (!strcmp(sp, "derive")) {
+        LAtom goal; memset(&goal, 0, sizeof goal);
+        if (!lr_parse_atom(rest, &goal)) { puts("[sdr] logic derive parse=error"); return; }
+        LAtom out[LR_FACTS]; int rid[LR_FACTS]; int nout = 0;
+        int steps = 0;
+        int nall = lr_chain(st, fs, 8, out, rid, LR_FACTS, &nout);
+        (void)steps;
+        int hit = -1;
+        LBind b; memset(&b, 0, sizeof b);
+        for (int i = 0; i < nall; ++i) if (lr_match(&goal, &out[i], &b)) { hit = i; break; }
+        if (hit < 0) {
+            /* 目标也可能是已有事实。 */
+            for (int i = 0; i < fs->n; ++i) if (lr_match(&goal, &fs->a[i], &b)) { hit = -2; break; }
+        }
+        if (hit == -1) { printf("[sdr] logic derive=none derived=%d facts=%d\n", nall, fs->n); return; }
+        char t[160];
+        if (hit >= 0) {
+            lr_atom_text(&out[hit], t, sizeof t);
+            printf("[sdr] logic derive=%s derived=%d rule=%d\n", t, nall, rid[hit]);
+        } else {
+            lr_atom_text(&goal, t, sizeof t);
+            printf("[sdr] logic derive=%s derived=%d rule=fact\n", t, nall);
+        }
+        for (int i = 0; i < b.n; ++i) printf("[sdr] logic bind %s=%s\n", b.var[i], b.val[i]);
+        return;
+    }
+    if (!strcmp(sp, "list")) {
+        for (int i = 0; i < st->n; ++i)
+            printf("[sdr] logic rule %d %s\n", i, st->r[i].text);
+        for (int i = 0; i < fs->n; ++i) {
+            char t[160]; lr_atom_text(&fs->a[i], t, sizeof t);
+            printf("[sdr] logic fact %d %s\n", i, t);
+        }
+        return;
+    }
+    if (!strcmp(sp, "stats")) {
+        printf("[sdr] logic rules=%d facts=%d updates=%llu\n", st->n, fs->n,
+               (unsigned long long)st->updates);
+        return;
+    }
+    printf("[sdr] logic 未知子命令：%s\n", sp);
+}
+
+#endif /* AIP_SDR_LOGIC_H */

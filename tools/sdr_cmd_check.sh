@@ -44,3 +44,9 @@ printf '%s\n' "$out" | grep -q 'load=/tmp/sdr_am2_state.bin ok'
 printf '%s\n' "$out" | grep -q 'predict=cat active=163'
 rm -f /tmp/sdr_am2_state.bin
 echo 'PASS sdr_cmd（am2 稀疏 save/load）'
+# 逻辑核心：::sdr logic 端到端（语言无关）
+out=$(printf '::sdr logic rule parent(?x,?y) & parent(?y,?z) => grandparent(?x,?z)\n::sdr logic fact parent(tom,bob) & parent(bob,ann)\n::sdr logic derive grandparent(tom,ann)\n::sdr logic derive grandparent(tom,zzz)\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'logic rule id=0 premises=2 head=grandparent'
+printf '%s\n' "$out" | grep -q 'logic derive=grandparent(tom,ann) derived=1 rule=0'
+printf '%s\n' "$out" | grep -q 'logic derive=none'
+echo 'PASS sdr_cmd（::sdr logic 规则/事实/推理）'

@@ -112,6 +112,12 @@ static inline void am2_predict(const Am2 *m, const Sdr *q, Sdr *out) {
         int b = bits[i];
         for (int k = 0; k < m->post_n[b]; ++k) score[m->post[b][k]]++;
     }
+    int any = 0;
+    for (int id = 0; id < m->n; ++id) if (score[id]) { any = 1; break; }
+    if (!any) {
+        /* 倒排无命中：退化为逐条位重叠（相似上下文泛化）。 */
+        for (int id = 0; id < m->n; ++id) score[id] = sdr_overlap(q, &m->e[id].ctx);
+    }
     /* 取相交位最多的条目；同分时优先较新、计数较大的。 */
     int top[AM2_K]; int tk = 0;
     for (int k = 0; k < AM2_K; ++k) {
