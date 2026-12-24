@@ -534,6 +534,7 @@ irufol1|python3 tools/irufol1_blind.py
 irhornneg|python3 tools/irhornneg_blind.py
 irlearn|python3 tools/irlearn_blind.py
 active_learn|sh tests/active_learn.sh
+sdr_am|sh tools/sdr_am_check.sh
 irlearn2|python3 tools/irlearn2_blind.py
 irlearn3|python3 tools/irlearn3_blind.py
 iruiface|python3 tools/iruiface_blind.py

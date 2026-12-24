@@ -1,0 +1,114 @@
+/* sdr.h — v0.17pre：稀疏分布式表示（SDR）。
+ *
+ * 设计要点（见 docs/架构方案-稀疏分布式联想记忆.md）：
+ *   - 固定维度、固定激活数（约 2%），全部是位运算。
+ *   - 编码是「固定随机投影」：同一符号永远得到同一 SDR，相似输入得到相似 SDR；
+ *     没有任何可训练权重。
+ *   - 绑定用 XOR（二元关系），捆绑用多数表决（集合）。
+ *   - 不依赖任何学习框架，纯 C11。
+ */
+#ifndef AIP_SDR_H
+#define AIP_SDR_H
+
+#include <stdint.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#define SDR_DIM      8192
+#define SDR_WORDS    (SDR_DIM / 64)
+#define SDR_ACTIVE   (SDR_DIM / 50)   /* 约 2% */
+
+typedef struct { uint64_t w[SDR_WORDS]; } Sdr;
+
+static inline void sdr_clear(Sdr *s) { memset(s, 0, sizeof *s); }
+
+static inline void sdr_set(Sdr *s, int bit) {
+    if (bit >= 0 && bit < SDR_DIM) s->w[bit >> 6] |= 1ull << (bit & 63);
+}
+
+static inline int sdr_get(const Sdr *s, int bit) {
+    return bit >= 0 && bit < SDR_DIM && ((s->w[bit >> 6] >> (bit & 63)) & 1u);
+}
+
+static inline int sdr_count(const Sdr *s) {
+    int n = 0;
+    for (int i = 0; i < SDR_WORDS; ++i) n += __builtin_popcountll(s->w[i]);
+    return n;
+}
+
+/* splitmix64：固定、无状态、跨平台一致。 */
+static inline uint64_t sdr_mix(uint64_t x) {
+    x += 0x9e3779b97f4a7c15ull;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
+    return x ^ (x >> 31);
+}
+
+static inline uint64_t sdr_hash(const char *s, uint64_t salt) {
+    uint64_t h = 0xcbf29ce484222325ull ^ salt;
+    for (; s && *s; ++s) { h ^= (unsigned char)*s; h *= 0x100000001b3ull; }
+    return sdr_mix(h);
+}
+
+/* 固定随机投影编码：每个 token 取 SDR_ACTIVE 个不同位。 */
+static inline void sdr_encode(const char *token, Sdr *out) {
+    sdr_clear(out);
+    uint64_t seed = sdr_hash(token ? token : "", 0x51d3a7f1ull);
+    int placed = 0;
+    for (uint64_t k = 0; placed < SDR_ACTIVE && k < SDR_ACTIVE * 8; ++k) {
+        int bit = (int)(sdr_mix(seed + k * 0x9e3779b97f4a7c15ull) % SDR_DIM);
+        if (!sdr_get(out, bit)) { sdr_set(out, bit); placed++; }
+    }
+}
+
+/* 绑定：逐位 XOR，得到无序对的组合表示。 */
+static inline void sdr_bind(const Sdr *a, const Sdr *b, Sdr *out) {
+    for (int i = 0; i < SDR_WORDS; ++i) out->w[i] = a->w[i] ^ b->w[i];
+}
+
+/* 循环移位：把 a 的位图整体旋转 shift 位，作为位置/角色标记。 */
+static inline void sdr_permute(const Sdr *a, int shift, Sdr *out) {
+    sdr_clear(out);
+    shift = ((shift % SDR_DIM) + SDR_DIM) % SDR_DIM;
+    for (int i = 0; i < SDR_DIM; ++i)
+        if (sdr_get(a, i)) sdr_set(out, (i + shift) % SDR_DIM);
+}
+
+/* 捆绑：多数表决。n 个 SDR 中至少一半为 1 的位保留。
+ * 逐位计数；SDR_DIM 固定 8192，n 通常很小，代价可接受。 */
+static inline void sdr_bundle(const Sdr *v, int n, Sdr *out) {
+    sdr_clear(out);
+    if (n <= 0) return;
+    int need = (n + 1) / 2;
+    for (int bit = 0; bit < SDR_DIM; ++bit) {
+        int c = 0;
+        for (int k = 0; k < n; ++k) c += sdr_get(&v[k], bit);
+        if (c >= need) sdr_set(out, bit);
+    }
+}
+
+static inline int sdr_overlap(const Sdr *a, const Sdr *b) {
+    int n = 0;
+    for (int i = 0; i < SDR_WORDS; ++i) n += __builtin_popcountll(a->w[i] & b->w[i]);
+    return n;
+}
+
+/* 相似度：重叠 / 较小激活数（0..1）。 */
+static inline double sdr_sim(const Sdr *a, const Sdr *b) {
+    int ca = sdr_count(a), cb = sdr_count(b);
+    int m = ca < cb ? ca : cb;
+    return m ? (double)sdr_overlap(a, b) / (double)m : 0.0;
+}
+
+/* 最近邻：在候选中找与 query 重叠最大的下标，返回重叠数。 */
+static inline int sdr_nearest(const Sdr *query, const Sdr *cand, int n) {
+    int best = -1, bestv = -1;
+    for (int i = 0; i < n; ++i) {
+        int v = sdr_overlap(query, &cand[i]);
+        if (v > bestv) { bestv = v; best = i; }
+    }
+    return best;
+}
+
+#endif /* AIP_SDR_H */
