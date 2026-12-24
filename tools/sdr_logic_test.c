@@ -111,6 +111,42 @@ int main(void) {
     printf("  two-premise rule: %s sim=%.3f\n", d2 ? t2 : "(none)", s2);
     check(d2 && r2 == 1 && !strcmp(t2, "ancestor(zed,xi)"), "两前提检索选中传递规则");
 
+    /* 7. 角色区分：parent(a,b) 与 parent(b,a) 不相似（交换论元不是同一结构）。 */
+    LAtom sw1[4], sw2[4]; int nsw1 = 0, nsw2 = 0;
+    mk("parent(a,b)", sw1, &nsw1); mk("parent(b,a)", sw2, &nsw2);
+    Sdr ssw1, ssw2;
+    lr_schema(sw1, nsw1, 0, &ssw1); lr_schema(sw2, nsw2, 0, &ssw2);
+    printf("  sim parent(a,b)~parent(b,a)=%.3f\n", sdr_sim(&ssw1, &ssw2));
+    check(sdr_sim(&ssw1, &ssw2) < 0.10, "论元角色互换后几乎不相似");
+
+    /* 8. 三前提规则（祖先递归）仍能检索与推理。 */
+    LrStore st4; memset(&st4, 0, sizeof st4);
+    check(lr_learn(&st4, "parent(?x,?y) & parent(?y,?z) & parent(?z,?w) => great(?x,?w)") >= 0,
+          "三前提规则学习");
+    LFactSet fs4; memset(&fs4, 0, sizeof fs4);
+    LAtom e1, e2, e3;
+    lr_parse_atom("parent(a,b)", &e1); lr_fact_add(&fs4, &e1);
+    lr_parse_atom("parent(b,c)", &e2); lr_fact_add(&fs4, &e2);
+    lr_parse_atom("parent(c,d)", &e3); lr_fact_add(&fs4, &e3);
+    nout = 0;
+    lr_chain(&st4, &fs4, 4, out, NULL, 4, &nout);
+    int ok3 = 0;
+    for (int i = 0; i < nout; ++i) {
+        char t[128]; lr_atom_text(&out[i], t, sizeof t);
+        if (!strcmp(t, "great(a,d)")) ok3 = 1;
+    }
+    check(ok3, "三前提规则推出 great(a,d)");
+
+    /* 9. 带变量的目标查询：derive 给出绑定。 */
+    LAtom gq; memset(&gq, 0, sizeof gq);
+    lr_parse_atom("great(a,?who)", &gq);
+    LAtom gpre[3] = { e1, e2, e3 };
+    LAtom gcon; int grid = -1;
+    int gd = lr_derive(&st4, gpre, 3, &gcon, &grid, NULL);
+    LBind gb; memset(&gb, 0, sizeof gb);
+    check(gd && lr_match(&gq, &gcon, &gb) && lr_bind_get(&gb, "?who") &&
+          !strcmp(lr_bind_get(&gb, "?who"), "d"), "目标含变量时可绑定（?who=d）");
+
     printf("sdr_logic: %s\n", fails ? "FAIL" : "PASS");
     return fails ? 1 : 0;
 }

@@ -70,16 +70,50 @@ static inline void sdr_encode(const char *token, Sdr *out) {
  * 用于把任意并集/绑定结果压回固定激活数，保持 SDR 的稀疏性。 */
 static inline void sdr_thin(const Sdr *in, Sdr *out) {
     sdr_clear(out);
-    int placed = 0;
     uint64_t seed = 0x6a09e667f3bcc909ull;
     for (int i = 0; i < SDR_WORDS; ++i) seed ^= in->w[i] * (0x9e3779b97f4a7c15ull + (uint64_t)i);
-    for (uint64_t k = 0; placed < SDR_ACTIVE && k < SDR_DIM * 4; ++k) {
-        int bit = (int)(sdr_mix(seed + k * 0x9e3779b97f4a7c15ull) % SDR_DIM);
-        if (sdr_get(in, bit) && !sdr_get(out, bit)) { sdr_set(out, bit); placed++; }
+    /* 从激活位里按固定哈希取 SDR_ACTIVE 个最小的 key。
+     * 直接遍历激活位（而非随机探测整个维度），复杂度 O(激活数 log SDR_ACTIVE)；
+     * 旧实现对 4 原子合取要探测上万次，是逻辑前向链慢的主因。 */
+    uint64_t hk[SDR_ACTIVE];
+    int hb[SDR_ACTIVE];
+    int hn = 0;
+    for (int i = 0; i < SDR_WORDS; ++i) {
+        uint64_t x = in->w[i];
+        while (x) {
+            int b = __builtin_ctzll(x);
+            x &= x - 1;
+            uint64_t k = sdr_mix(seed ^ ((uint64_t)(i * 64 + b) * 0x9e3779b97f4a7c15ull));
+            if (hn < SDR_ACTIVE) {
+                int c = hn++;
+                hk[c] = k; hb[c] = i * 64 + b;
+                while (c > 0) {           /* 小根堆：堆顶是当前最大的 key */
+                    int p = (c - 1) / 2;
+                    if (hk[p] >= hk[c]) break;
+                    uint64_t tk = hk[p]; hk[p] = hk[c]; hk[c] = tk;
+                    int tb = hb[p]; hb[p] = hb[c]; hb[c] = tb;
+                    c = p;
+                }
+            } else if (k < hk[0]) {
+                hk[0] = k; hb[0] = i * 64 + b;
+                int c = 0;
+                for (;;) {
+                    int l = c * 2 + 1, r = l + 1, s = c;
+                    if (l < hn && hk[l] > hk[s]) s = l;
+                    if (r < hn && hk[r] > hk[s]) s = r;
+                    if (s == c) break;
+                    uint64_t tk = hk[c]; hk[c] = hk[s]; hk[s] = tk;
+                    int tb = hb[c]; hb[c] = hb[s]; hb[s] = tb;
+                    c = s;
+                }
+            }
+        }
     }
-    for (uint64_t k = 0; placed < SDR_ACTIVE && k < SDR_DIM * 8; ++k) {
+    for (int i = 0; i < hn; ++i) sdr_set(out, hb[i]);
+    /* 激活位不足 SDR_ACTIVE 时按固定序列补足（保持固定激活数）。 */
+    for (uint64_t k = 0; hn < SDR_ACTIVE && k < SDR_DIM * 8; ++k) {
         int bit = (int)(sdr_mix(seed ^ (k * 0xbf58476d1ce4e5b9ull)) % SDR_DIM);
-        if (!sdr_get(out, bit)) { sdr_set(out, bit); placed++; }
+        if (!sdr_get(out, bit)) { sdr_set(out, bit); hn++; }
     }
 }
 

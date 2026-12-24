@@ -597,3 +597,4 @@ v19curriculum|sh tests/v19/curriculum_check.sh
 v19transfer|sh tests/v19/transfer_check.sh
 v19bulk|sh tests/v19/bulk_check.sh
 sdr_logic|sh tools/sdr_logic_check.sh
+sdr_logic_scale|sh tools/sdr_logic_scale_check.sh

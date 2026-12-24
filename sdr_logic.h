@@ -22,7 +22,7 @@
 #define LR_LEN     48
 #define LR_MAXV    16
 #define LR_THRESH  0.60
-#define LR_FACTS   64
+#define LR_FACTS   512
 
 typedef struct {
     char pred[LR_LEN];
@@ -39,7 +39,7 @@ typedef struct {
 } LCon;
 
 typedef struct {
-    Sdr lhs, rhs;                /* 前提结构 SDR / 结论结构 SDR */
+    Sdr lhs, lhs_struct, rhs;    /* 前提（保留常量）/ 前提纯结构 / 结论结构 SDR */
     int np;
     LAtom pre[LR_MAXP];          /* 原始前提（变量名保留，供合一） */
     LCon con;
@@ -230,6 +230,8 @@ static inline int lr_learn(LrStore *st, const char *text) {
     }
     Sdr lhs;
     sdr_thin(&acc, &lhs);
+    Sdr lhs_struct;
+    lr_schema(pre, np, 1, &lhs_struct);
 
     LCon lc;
     memset(&lc, 0, sizeof lc);
@@ -263,6 +265,7 @@ static inline int lr_learn(LrStore *st, const char *text) {
     LRule *r = &st->r[st->n];
     memset(r, 0, sizeof *r);
     r->lhs = lhs;
+    r->lhs_struct = lhs_struct;
     r->rhs = rhs;
     r->np = np;
     for (int k = 0; k < np; ++k) r->pre[k] = pre[k];
@@ -344,7 +347,7 @@ static inline int lr_derive(LrStore *st, const LAtom *pre, int np, LAtom *out,
     int nc = 0;
     for (int i = 0; i < st->n; ++i) {
         if (st->r[i].np != np) continue;
-        double s0 = sdr_sim(&q0, &st->r[i].lhs);
+        double s0 = sdr_sim(&q0, &st->r[i].lhs_struct);
         double s1 = sdr_sim(&q1, &st->r[i].lhs);
         double s = s0 > s1 ? s0 : s1;
         if (s < LR_THRESH) continue;
@@ -386,44 +389,49 @@ static inline int lr_fact_add(LFactSet *fs, const LAtom *a) {
     return 1;
 }
 
-/* 前向链：单前提规则与两前提规则，按轮推到不动点或步数上限。 */
+/* 从 base 条事实里取 np 条（组合，不重复）尝试所有规则。 */
+static inline void lr_chain_combos(LrStore *st, LFactSet *fs, int base, int np, int depth,
+                                   int start, int *idx, int *n, LAtom *out, int *ruleout,
+                                   int maxout, int *added) {
+    if (depth == np) {
+        LAtom pre[LR_MAXP];
+        for (int i = 0; i < np; ++i) pre[i] = fs->a[idx[i]];
+        LAtom con;
+        int rid = -1;
+        double sim = 0;
+        if (!lr_derive(st, pre, np, &con, &rid, &sim)) return;
+        int rc = lr_fact_add(fs, &con);
+        if (rc > 0) {
+            (*added)++;
+            if (*n < maxout) {
+                out[*n] = con;
+                if (ruleout) ruleout[*n] = rid;
+                (*n)++;
+            }
+        }
+        return;
+    }
+    for (int i = start; i < base; ++i) {
+        idx[depth] = i;
+        lr_chain_combos(st, fs, base, np, depth + 1, i + 1, idx, n, out, ruleout, maxout, added);
+    }
+}
+
+/* 前向链：1..LR_MAXP 前提规则，按轮推到不动点或步数上限。 */
 static inline int lr_chain(LrStore *st, LFactSet *fs, int maxsteps,
                            LAtom *out, int *ruleout, int maxout, int *nout) {
     int n = 0;
     for (int step = 0; step < maxsteps; ++step) {
         int base = fs->n;
         int added = 0;
-        for (int i = 0; i < base; ++i) {
-            LAtom con;
-            int rid = -1;
-            double sim = 0;
-            if (!lr_derive(st, &fs->a[i], 1, &con, &rid, &sim)) continue;
-            int rc = lr_fact_add(fs, &con);
-            if (rc > 0) {
-                added++;
-                if (n < maxout) {
-                    out[n] = con;
-                    if (ruleout) ruleout[n] = rid;
-                    n++;
-                }
-            }
-        }
-        for (int i = 0; i < base; ++i) for (int j = 0; j < base; ++j) {
-            if (i == j) continue;
-            LAtom pre[2] = { fs->a[i], fs->a[j] };
-            LAtom con;
-            int rid = -1;
-            double sim = 0;
-            if (!lr_derive(st, pre, 2, &con, &rid, &sim)) continue;
-            int rc = lr_fact_add(fs, &con);
-            if (rc > 0) {
-                added++;
-                if (n < maxout) {
-                    out[n] = con;
-                    if (ruleout) ruleout[n] = rid;
-                    n++;
-                }
-            }
+        int idx[LR_MAXP];
+        for (int np = 1; np <= LR_MAXP; ++np) {
+            if (np > base) break;
+            /* 没有该前提数的规则就跳过整层组合（4 前提 C(n,4) 会爆炸）。 */
+            int any = 0;
+            for (int r = 0; r < st->n; ++r) if (st->r[r].np == np) { any = 1; break; }
+            if (!any) continue;
+            lr_chain_combos(st, fs, base, np, 0, 0, idx, &n, out, ruleout, maxout, &added);
         }
         if (!added) break;
     }
