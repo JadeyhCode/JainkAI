@@ -6,9 +6,12 @@
 #include "sdr.h"
 #include "am.h"
 #include "concepts.h"
+#include "am2.h"
 
 typedef struct {
     Am mem;
+    Am2 mem2;
+    int use_am2;
     ConceptStore cs;
     int ready;
 } SdrCtx;
@@ -46,7 +49,7 @@ static inline void sdr_active_hook(const char *arg) {
 }
 
 static inline void sdr_cmd(const char *arg) {
-    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | save|load <文件> | seq <词...> | decay | stats\n"); return; }
+    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | backend am|am2 | save|load <文件> | seq <词...> | decay | stats\n"); return; }
     while (*arg == ' ') arg++;
     sdr_ctx_ready();
     if (!g_sdr.ready) { printf("[sdr] init=error\n"); return; }
@@ -69,14 +72,17 @@ static inline void sdr_cmd(const char *arg) {
     if (!strcmp(op, "learn")) {
         if (n < 3) { printf("[sdr] learn 用法：learn <a> <b>\n"); return; }
         Sdr x, y; sdr_encode_comp(a, &x); sdr_encode_comp(b, &y);
-        am_learn(&g_sdr.mem, &x, &y);
+        if (g_sdr.use_am2) am2_learn(&g_sdr.mem2, &x, &y);
+        else am_learn(&g_sdr.mem, &x, &y);
         printf("[sdr] learn=%s->%s updates=%llu\n", a, b,
-               (unsigned long long)g_sdr.mem.updates);
+               (unsigned long long)(g_sdr.use_am2 ? g_sdr.mem2.updates : g_sdr.mem.updates));
         return;
     }
     if (!strcmp(op, "recall")) {
         if (n < 2) { printf("[sdr] recall 用法：recall <a>\n"); return; }
-        Sdr x, out; sdr_encode_comp(a, &x); am_predict(&g_sdr.mem, &x, &out);
+        Sdr x, out; sdr_encode_comp(a, &x);
+        if (g_sdr.use_am2) am2_predict(&g_sdr.mem2, &x, &out);
+        else am_predict(&g_sdr.mem, &x, &out);
         printf("[sdr] recall=%s active=%d\n", a, sdr_count(&out));
         return;
     }
@@ -183,6 +189,20 @@ static inline void sdr_cmd(const char *arg) {
         return;
     }
     if (!strcmp(op, "decay")) { am_decay(&g_sdr.mem); cn_decay(&g_sdr.cs); printf("[sdr] decay=ok\n"); return; }
+    if (!strcmp(op, "backend")) {
+        if (n < 2) { printf("[sdr] backend 用法：backend am|am2\n"); return; }
+        if (!strcmp(a, "am2")) {
+            if (!g_sdr.mem2.e && !am2_init(&g_sdr.mem2, 4096)) {
+                puts("[sdr] backend=am2 error=init"); return;
+            }
+            g_sdr.use_am2 = 1;
+            printf("[sdr] backend=am2 entries=%d\n", g_sdr.mem2.n);
+        } else {
+            g_sdr.use_am2 = 0;
+            puts("[sdr] backend=am");
+        }
+        return;
+    }
     if (!strcmp(op, "stats")) {
         printf("[sdr] dim=%d active=%d updates=%llu concepts=%d\n",
                SDR_DIM, SDR_ACTIVE, (unsigned long long)g_sdr.mem.updates, cn_live(&g_sdr.cs));

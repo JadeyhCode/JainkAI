@@ -30,3 +30,9 @@ out=$(printf '::sdr seq a b c d a b c d a b c d\n::sdr seq a b c d a b c d a b c
 printf '%s\n' "$out" | grep -q 'seq tokens=8 accuracy=0.500'
 printf '%s\n' "$out" | grep -q 'seq tokens=8 accuracy=1.000'
 echo 'PASS sdr_cmd（::sdr seq 流式序列学习）'
+# am2 后端可切换，与 am 并存
+out=$(printf '::sdr backend am2\n::sdr learn cat animal\n::sdr recall cat\n::sdr backend am\n::sdr recall cat\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'backend=am2 entries=0'
+printf '%s\n' "$out" | grep -q 'recall=cat active=163'
+printf '%s\n' "$out" | grep -q 'backend=am'
+echo 'PASS sdr_cmd（backend am2/am 可切换）'
