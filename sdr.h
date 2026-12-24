@@ -62,9 +62,25 @@ static inline void sdr_encode(const char *token, Sdr *out) {
     }
 }
 
-/* 绑定：逐位 XOR，得到无序对的组合表示。 */
+/* 绑定：逐位 XOR 后再按固定随机顺序稀疏化回 SDR_ACTIVE 位。
+ * 稀疏化是必要的：直接 XOR 会让激活数翻倍，且结果包含操作数全部位，
+ * 使「组合」与「成员」过于相似，无法形成独立概念。 */
 static inline void sdr_bind(const Sdr *a, const Sdr *b, Sdr *out) {
-    for (int i = 0; i < SDR_WORDS; ++i) out->w[i] = a->w[i] ^ b->w[i];
+    Sdr raw;
+    for (int i = 0; i < SDR_WORDS; ++i) raw.w[i] = a->w[i] ^ b->w[i];
+    sdr_clear(out);
+    int placed = 0;
+    uint64_t seed = 0x9a3d1c7f5b2e8641ull;
+    for (int i = 0; i < SDR_WORDS; ++i) seed ^= raw.w[i] * (0x9e3779b97f4a7c15ull + (uint64_t)i);
+    for (uint64_t k = 0; placed < SDR_ACTIVE && k < SDR_DIM * 4; ++k) {
+        int bit = (int)(sdr_mix(seed + k * 0x9e3779b97f4a7c15ull) % SDR_DIM);
+        if (sdr_get(&raw, bit) && !sdr_get(out, bit)) { sdr_set(out, bit); placed++; }
+    }
+    /* 若 raw 的激活位少于 SDR_ACTIVE（极少数情况），补足到固定激活数。 */
+    for (uint64_t k = 0; placed < SDR_ACTIVE && k < SDR_DIM * 8; ++k) {
+        int bit = (int)(sdr_mix(seed ^ (k * 0xbf58476d1ce4e5b9ull)) % SDR_DIM);
+        if (!sdr_get(out, bit)) { sdr_set(out, bit); placed++; }
+    }
 }
 
 /* 循环移位：把 a 的位图整体旋转 shift 位，作为位置/角色标记。 */
