@@ -610,3 +610,6 @@ sdr_entail_drive|sh tools/sdr_entail_drive_check.sh
 sdr_index|sh tools/sdr_index_check.sh
 sdr_discover|sh tools/sdr_discover_check.sh
 sdr_discover_transfer|sh tools/sdr_discover_transfer_check.sh
+sdr_concept2|sh tools/sdr_concept2_check.sh
+sdr_dynamics|sh tools/sdr_dynamics_check.sh
+sdr_discover_neg|sh tools/sdr_discover_neg_check.sh
