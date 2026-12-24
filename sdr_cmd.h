@@ -10,6 +10,9 @@
 #include "sdr_logic.h"
 #include "sdr_lang.h"
 #include "sdr_entail.h"
+#include "sdr_discover.h"
+#include "sdr_concept2.h"
+#include "sdr_dynamics.h"
 
 typedef struct {
     Am mem;
@@ -20,6 +23,9 @@ typedef struct {
     LFactSet facts;
     SLang lang;
     LEntail entail;
+    SDStore disc;
+    SConceptStore concepts2;
+    SDyStore dyn;
     int ready;
 } SdrCtx;
 
@@ -31,6 +37,9 @@ static inline void sdr_ctx_ready(void) {
         cn_init(&g_sdr.cs);
         sl_init(&g_sdr.lang);
         le_init(&g_sdr.entail);
+        sd_init(&g_sdr.disc);
+        sc_init(&g_sdr.concepts2);
+        sdy_init(&g_sdr.dyn);
         g_sdr.ready = 1;
     }
 }
@@ -234,6 +243,99 @@ static inline void sdr_cmd(const char *arg) {
         while (*rest && *rest != ' ' && *rest != '\t') rest++;
         while (*rest == ' ' || *rest == '\t') rest++;
         le_cmd(&g_sdr.entail, rest);
+        return;
+    }
+    if (!strcmp(op, "discover")) {
+        const char *rest = arg;
+        while (*rest && *rest != ' ' && *rest != '\t') rest++;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        char sub[16] = {0};
+        if (sscanf(rest, "%15s", sub) < 1) { puts("[sdr] discover 用法：observe <无标签窗口> | build | verify | list | concepts | stats"); return; }
+        if (!strcmp(sub, "observe")) {
+            const char *w = rest;
+            while (*w && *w != ' ' && *w != '\t') w++;
+            while (*w == ' ' || *w == '\t') w++;
+            int id = sd_observe(&g_sdr.disc, w);
+            printf("[sdr] discover observe=%s id=%d windows=%d\n", id >= 0 ? "ok" : "error", id, g_sdr.disc.nw);
+            return;
+        }
+        if (!strcmp(sub, "build")) {
+            int c = sd_build(&g_sdr.disc);
+            printf("[sdr] discover build created=%d hypotheses=%d\n", c, g_sdr.disc.nh);
+            return;
+        }
+        if (!strcmp(sub, "verify")) {
+            uint64_t from = 0;
+            if (sscanf(rest, "%*s %llu", (unsigned long long *)&from) < 1) from = 0;
+            int c = sd_verify(&g_sdr.disc, from);
+            printf("[sdr] discover verify changed=%d\n", c);
+            return;
+        }
+        if (!strcmp(sub, "list")) {
+            for (int i = 0; i < g_sdr.disc.nh; ++i) {
+                SDHyp *h = &g_sdr.disc.h[i];
+                printf("[sdr] discover hyp %d %s sup=%u con=%u conf=%.3f\n",
+                       i, h->rule, h->support, h->contradiction, sd_confidence(h));
+            }
+            printf("[sdr] discover hypotheses=%d\n", g_sdr.disc.nh);
+            return;
+        }
+        if (!strcmp(sub, "concepts")) {
+            int promoted = 0;
+            for (int i = 0; i < g_sdr.disc.nh; ++i)
+                if (g_sdr.disc.h[i].support >= 1)
+                    if (sc_promote(&g_sdr.concepts2, &g_sdr.disc.h[i], 1) >= 0) promoted++;
+            printf("[sdr] discover concepts promoted=%d total=%d\n", promoted, g_sdr.concepts2.n);
+            for (int i = 0; i < g_sdr.concepts2.n; ++i)
+                printf("[sdr] discover concept %s active=%d sup=%u con=%u reuse=%u\n",
+                       g_sdr.concepts2.c[i].name, g_sdr.concepts2.c[i].active,
+                       g_sdr.concepts2.c[i].support, g_sdr.concepts2.c[i].contradiction,
+                       g_sdr.concepts2.c[i].reuse);
+            return;
+        }
+        if (!strcmp(sub, "stats")) {
+            printf("[sdr] discover windows=%d hypotheses=%d built=%d scanned=%d concepts=%d\n",
+                   g_sdr.disc.nw, g_sdr.disc.nh, g_sdr.disc.hypotheses_built,
+                   g_sdr.disc.windows_scanned, g_sdr.concepts2.n);
+            return;
+        }
+        printf("[sdr] discover 未知子命令：%s\n", sub);
+        return;
+    }
+    if (!strcmp(op, "dynamics")) {
+        const char *rest = arg;
+        while (*rest && *rest != ' ' && *rest != '\t') rest++;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        char sub[16] = {0};
+        if (sscanf(rest, "%15s", sub) < 1) { puts("[sdr] dynamics 用法：learn <状态 ; 动作 ; +新增 ; -终止> | predict <...> | stats"); return; }
+        if (!strcmp(sub, "learn")) {
+            const char *t = rest;
+            while (*t && *t != ' ' && *t != '\t') t++;
+            while (*t == ' ' || *t == '\t') t++;
+            LAtom st[SDY_MAXA], act, add[SDY_MAXA], del[SDY_MAXA];
+            int ns = 0, na = 0, nd = 0;
+            int ok = sdy_parse(t, st, &ns, &act, add, &na, del, &nd);
+            int id = ok ? sdy_learn(&g_sdr.dyn, st, ns, &act, add, na, del, nd) : -1;
+            printf("[sdr] dynamics learn=%s id=%d events=%d\n", id >= 0 ? "ok" : "error", id, g_sdr.dyn.n);
+            return;
+        }
+        if (!strcmp(sub, "predict")) {
+            const char *t = rest;
+            while (*t && *t != ' ' && *t != '\t') t++;
+            while (*t == ' ' || *t == '\t') t++;
+            LAtom st[SDY_MAXA], act, add[SDY_MAXA], del[SDY_MAXA];
+            int ns = 0, na = 0, nd = 0;
+            int ok = sdy_parse(t, st, &ns, &act, add, &na, del, &nd);
+            double sim = ok ? sdy_predict_sim(&g_sdr.dyn, st, ns, &act, add, na, del, nd) : 0.0;
+            printf("[sdr] dynamics predict=%.3f hits=%d/%d\n", sim, g_sdr.dyn.hits, g_sdr.dyn.predictions);
+            return;
+        }
+        if (!strcmp(sub, "stats")) {
+            printf("[sdr] dynamics events=%d entries=%d predictions=%d hits=%d\n",
+                   g_sdr.dyn.n, g_sdr.dyn.mem.n, g_sdr.dyn.predictions, g_sdr.dyn.hits);
+            return;
+        }
+        printf("[sdr] dynamics 未知子命令：%s\n", sub);
         return;
     }
     if (!strcmp(op, "lang")) {

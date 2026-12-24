@@ -1,5 +1,6 @@
 /* v0.17pre 阶段一：关系索引 + 增量前向链（无全量组合枚举）。
  * 对照 lr_chain 全量结果，检验增量推理的完整性与连接次数优势。 */
+#define _POSIX_C_SOURCE 200809L
 #include "../sdr_index.h"
 #include <time.h>
 

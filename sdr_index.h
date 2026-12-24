@@ -14,9 +14,9 @@
 
 #include "sdr_logic.h"
 
-#define SI_MAXF      512          /* 事实总量上限 */
+#define SI_MAXF      8192         /* 事实总量上限 */
 #define SI_MAXR      256          /* 规则总量上限 */
-#define SI_MAXQ      2048         /* agenda 上限 */
+#define SI_MAXQ      16384        /* agenda 上限 */
 #define SI_MAXCONN   200000       /* 单次连接预算 */
 
 typedef struct {

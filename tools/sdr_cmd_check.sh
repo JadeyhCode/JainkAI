@@ -88,3 +88,18 @@ echo 'PASS sdr_cmd（::sdr entail 联想召回驱动）'
 out=$(printf '::sdr entail learn edge(?x,?y) => reach(?x,?y)\n::sdr entail learn edge(?x,?y) & reach(?y,?z) => reach(?x,?z)\n::sdr entail derive reach(p0,p1)\n::quit\n' | "$BIN" --model model.bin 2>&1)
 printf '%s\n' "$out" | grep -q 'entail derive=none'
 echo 'PASS sdr_cmd（尚无事实时不猜测）'
+# 无标签自主发现 + 概念提升 + 动态学习（真实二进制端到端）
+out=$(printf '::sdr discover observe R1(a,b) R1(b,c) R2(a,c) R7(b)\n::sdr discover observe R1(d,e) R1(e,f) R2(d,f) R8(d)\n::sdr discover observe R1(g,h) R1(h,i) R2(g,i) R7(i)\n::sdr discover build\n::sdr discover list\n::sdr discover observe R1(p,q) R1(q,r) R2(p,r)\n::sdr discover verify\n::sdr discover concepts\n::sdr discover stats\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'discover observe=ok id=0 windows=1'
+printf '%s\n' "$out" | grep -q 'discover build created='
+printf '%s\n' "$out" | grep -q 'R1(?g0,?g1) & R1(?g1,?g2) => R2(?g0,?g2)'
+printf '%s\n' "$out" | grep -q 'discover verify changed='
+printf '%s\n' "$out" | grep -q 'discover concepts promoted='
+printf '%s\n' "$out" | grep -q 'discover windows=4 hypotheses='
+echo 'PASS sdr_cmd（::sdr discover 无标签发现 + 概念提升）'
+out=$(printf '::sdr dynamics learn at(A,x) & color(A,red) ; move(A,x,y) ; +at(A,y) ; -at(A,x)\n::sdr dynamics learn at(B,p) & color(B,blue) ; move(B,p,q) ; +at(B,q) ; -at(B,p)\n::sdr dynamics predict at(E,m) & color(E,green) ; move(E,m,n) ; +at(E,n) ; -at(E,m)\n::sdr dynamics predict at(E,m) & color(E,green) ; jump(E) ; +at(E,n) ; -at(E,m)\n::sdr dynamics stats\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'dynamics learn=ok id=0 events=1'
+printf '%s\n' "$out" | grep -q 'dynamics predict=1.000'
+printf '%s\n' "$out" | grep -q 'dynamics predict=0.000'
+printf '%s\n' "$out" | grep -q 'dynamics events=2 entries=1 predictions=2 hits=1'
+echo 'PASS sdr_cmd（::sdr dynamics 未见初态预测）'
