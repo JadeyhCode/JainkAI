@@ -25,3 +25,8 @@ out=$(printf '::glearn active sdrteach cat animal\n::glearn active sdrpredict ca
 printf '%s\n' "$out" | grep -q 'sdrteach=cat->animal updates=1 concepts=1'
 printf '%s\n' "$out" | grep -q 'sdrpredict=cat active=64'
 echo 'PASS sdr_cmd（::glearn active sdrteach/sdrpredict）'
+# ::sdr seq：第一次 0.5，第二次 1.0（跨命令累积学习）
+out=$(printf '::sdr seq a b c d a b c d a b c d\n::sdr seq a b c d a b c d a b c d\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'seq tokens=8 accuracy=0.500'
+printf '%s\n' "$out" | grep -q 'seq tokens=8 accuracy=1.000'
+echo 'PASS sdr_cmd（::sdr seq 流式序列学习）'

@@ -46,7 +46,7 @@ static inline void sdr_active_hook(const char *arg) {
 }
 
 static inline void sdr_cmd(const char *arg) {
-    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | save|load <文件> | decay | stats\n"); return; }
+    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | save|load <文件> | seq <词...> | decay | stats\n"); return; }
     while (*arg == ' ') arg++;
     sdr_ctx_ready();
     if (!g_sdr.ready) { printf("[sdr] init=error\n"); return; }
@@ -156,6 +156,30 @@ static inline void sdr_cmd(const char *arg) {
         if (n < 2) { printf("[sdr] predict 用法：predict <上下文>\n"); return; }
         Sdr x, out; sdr_encode_comp(a, &x); am_predict(&g_sdr.mem, &x, &out);
         printf("[sdr] predict=%s active=%d\n", a, sdr_count(&out));
+        return;
+    }
+    if (!strcmp(op, "seq")) {
+        /* seq <词...>：流式喂入词序列，每步先预测再学习，返回准确率。 */
+        char buf[512]; snprintf(buf, sizeof buf, "%s", arg);
+        char *tok = strtok(buf, " \t");
+        if (!tok) { puts("[sdr] seq 用法：seq <词...>"); return; }
+        tok = strtok(NULL, " \t");  /* 跳过 "seq" */
+        Sdr hist[4], cur, ctx, pred;
+        int have = 0, total = 0, hit = 0;
+        for (; tok; tok = strtok(NULL, " \t")) {
+            sdr_encode_comp(tok, &cur);
+            if (have >= 4) {
+                sdr_context(hist, 4, &ctx);
+                am_predict(&g_sdr.mem, &ctx, &pred);
+                hit += sdr_sim(&pred, &cur) > 0.5;
+                total++;
+                am_learn(&g_sdr.mem, &ctx, &cur);
+            }
+            for (int i = 0; i < 3; ++i) hist[i] = hist[i + 1];
+            hist[3] = cur; have++;
+        }
+        printf("[sdr] seq tokens=%d accuracy=%.3f updates=%llu\n", total,
+               total ? (double)hit / total : 0, (unsigned long long)g_sdr.mem.updates);
         return;
     }
     if (!strcmp(op, "decay")) { am_decay(&g_sdr.mem); cn_decay(&g_sdr.cs); printf("[sdr] decay=ok\n"); return; }
