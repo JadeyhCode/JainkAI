@@ -103,3 +103,14 @@ printf '%s\n' "$out" | grep -q 'dynamics predict=1.000'
 printf '%s\n' "$out" | grep -q 'dynamics predict=0.000'
 printf '%s\n' "$out" | grep -q 'dynamics events=2 entries=1 predictions=2 hits=1'
 echo 'PASS sdr_cmd（::sdr dynamics 未见初态预测）'
+# 因果干预与多步规划命令端到端（::sdr causal / ::sdr plan）
+out=$(printf '::sdr causal init 4 3\n::sdr causal do 1 1 0101\n::sdr causal do 1 0 0000\n::sdr causal do 1 1 0101\n::sdr causal do 1 0 0000\n::sdr causal do 1 1 0101\n::sdr causal do 1 0 0000\n::sdr causal check 1 1 1\n::sdr causal stats\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'causal init nvar=4 nact=3'
+printf '%s\n' "$out" | grep -q 'causal check from=1 to=1 effect=1.000 causal=1'
+printf '%s\n' "$out" | grep -q 'causal nvar=4 nact=3 interventions=6'
+echo 'PASS sdr_cmd（::sdr causal 干预因果）'
+out=$(printf '::sdr plan init 8 4\n::sdr plan learn 0 0 0\n::sdr plan learn 0 1 2\n::sdr plan learn 0 2 4\n::sdr plan learn 0 3 18\n::sdr plan learn 1 0 1\n::sdr plan learn 1 1 3\n::sdr plan learn 1 2 5\n::sdr plan learn 1 3 19\n::sdr plan learn 2 0 13\n::sdr plan learn 2 1 2\n::sdr plan learn 2 2 6\n::sdr plan learn 2 3 a\n::sdr plan learn 3 0 13\n::sdr plan learn 3 1 3\n::sdr plan learn 3 2 7\n::sdr plan learn 3 3 b\n::sdr plan learn 4 0 4\n::sdr plan learn 4 1 6\n::sdr plan learn 4 2 4\n::sdr plan learn 4 3 1c\n::sdr plan learn 5 0 5\n::sdr plan learn 5 1 7\n::sdr plan learn 5 2 5\n::sdr plan learn 5 3 1d\n::sdr plan learn 6 0 7\n::sdr plan learn 6 1 6\n::sdr plan learn 6 2 6\n::sdr plan learn 6 3 e\n::sdr plan learn 7 0 7\n::sdr plan learn 7 1 7\n::sdr plan learn 7 2 7\n::sdr plan learn 7 3 f\n::sdr plan learn 8 0 8\n::sdr plan learn 8 1 a\n::sdr plan learn 8 2 c\n::sdr plan learn 8 3 18\n::sdr plan learn 9 0 9\n::sdr plan learn 9 1 b\n::sdr plan learn 9 2 d\n::sdr plan learn 9 3 19\n::sdr plan learn a 0 1b\n::sdr plan learn a 1 a\n::sdr plan learn a 2 e\n::sdr plan learn a 3 a\n::sdr plan learn b 0 1b\n::sdr plan learn b 1 b\n::sdr plan learn b 2 f\n::sdr plan learn b 3 b\n::sdr plan learn c 0 c\n::sdr plan learn c 1 e\n::sdr plan learn c 2 c\n::sdr plan learn c 3 1c\n::sdr plan learn d 0 d\n::sdr plan learn d 1 f\n::sdr plan learn d 2 d\n::sdr plan learn d 3 1d\n::sdr plan learn e 0 f\n::sdr plan learn e 1 e\n::sdr plan learn e 2 e\n::sdr plan learn e 3 e\n::sdr plan learn f 0 f\n::sdr plan learn f 1 f\n::sdr plan learn f 2 f\n::sdr plan learn f 3 f\n::sdr plan goal 0 9 9 10 0\n::sdr plan goal 0 9 9 10 0 greedy\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'plan init nbits=8 nact=4'
+printf '%s\n' "$out" | grep -q 'plan result found=1 mode=model'
+printf '%s\n' "$out" | grep -q 'plan result found=0 mode=greedy'
+echo 'PASS sdr_cmd（::sdr plan 模型规划 vs 贪心）'

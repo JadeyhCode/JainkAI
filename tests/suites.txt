@@ -624,3 +624,6 @@ sdr_derive_regress|sh tools/sdr_derive_regress_check.sh
 head_to_head2|sh tools/head_to_head2_check.sh
 sdr_causal|sh tools/sdr_causal_check.sh
 sdr_plan|sh tools/sdr_plan_check.sh
+sdr_loop|sh tools/sdr_loop_check.sh
+sdr_loop_eval|sh tools/sdr_loop_eval_check.sh
+sdr_causal_ablation|sh tools/sdr_causal_ablation_check.sh

@@ -13,6 +13,9 @@
 #include "sdr_discover.h"
 #include "sdr_concept2.h"
 #include "sdr_dynamics.h"
+#include "sdr_causal.h"
+#include "sdr_plan.h"
+#include "sdr_macro.h"
 
 typedef struct {
     Am mem;
@@ -26,6 +29,10 @@ typedef struct {
     SDStore disc;
     SConceptStore concepts2;
     SDyStore dyn;
+    CAStore causal;
+    PLMem plan;
+    MacroStore macro;
+    int causal_ready, plan_ready;
     int ready;
 } SdrCtx;
 
@@ -338,6 +345,108 @@ static inline void sdr_cmd(const char *arg) {
         printf("[sdr] dynamics 未知子命令：%s\n", sub);
         return;
     }
+
+    if (!strcmp(op, "causal")) {
+        const char *rest = arg;
+        while (*rest && *rest != ' ' && *rest != '\t') rest++;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        char sub[16] = {0};
+        if (sscanf(rest, "%15s", sub) < 1) { puts("[sdr] causal 用法：init <nvar> <nact> | observe <位向量> | do <act> <val> <位向量> | next | check <from> <act0/1> <to> | stats"); return; }
+        if (!strcmp(sub, "init")) {
+            int nv = 4, na = 3; sscanf(rest, "%*s %d %d", &nv, &na);
+            ca_init(&g_sdr.causal, nv, na);
+            g_sdr.causal_ready = 1;
+            printf("[sdr] causal init nvar=%d nact=%d\n", g_sdr.causal.nvar, g_sdr.causal.nact);
+            return;
+        }
+        if (!g_sdr.causal_ready) { puts("[sdr] causal not_init"); return; }
+        if (!strcmp(sub, "observe")) {
+            const char *w = rest; while (*w && *w != ' ' && *w != '\t') w++; while (*w == ' ' || *w == '\t') w++;
+            int st[CA_MAXVAR] = {0}, v = 0;
+            for (const char *p = w; *p && v < CA_MAXVAR; ) {
+                if (*p >= '0' && *p <= '1') { st[v++] = *p - '0'; p++; }
+                else if (!strncmp(p, "0b", 2)) { p += 2; int b = 0; while (*p == '0' || *p == '1') { b = (b << 1) | (*p - '0'); p++; } st[v++] = b & 1; }
+                else p++;
+            }
+            (void)v;
+            /* 支持两种格式：二进制串 0101 或空格分隔 0 1 0 1 */
+            if (strchr(w, ' ')) {
+                v = 0; int num = 0;
+                for (const char *p = w; *p; ++p) if (*p == ' ' || *p == '\t') { st[v++] = num; num = 0; } else num = (*p == '1');
+                st[v++] = num;
+            }
+            ca_observe(&g_sdr.causal, st);
+            printf("[sdr] causal observe count=%d\n", g_sdr.causal.passive_obs);
+            return;
+        }
+        if (!strcmp(sub, "do")) {
+            int target, val; char bits[64] = {0};
+            if (sscanf(rest, "%*s %d %d %63s", &target, &val, bits) < 3) { puts("[sdr] causal do 用法：do <target> <0|1> <位串如1010>"); return; }
+            int st[CA_MAXVAR] = {0}, v = 0;
+            for (const char *p = bits; *p && v < CA_MAXVAR; ++p) if (*p == '0' || *p == '1') st[v++] = *p - '0';
+            ca_record_do(&g_sdr.causal, target, 1, val, st, -1, 0);
+            printf("[sdr] causal do recorded trials=%d\n", g_sdr.causal.trials);
+            return;
+        }
+        if (!strcmp(sub, "next")) {
+            int a, v; ca_next_probe(&g_sdr.causal, &a, &v);
+            printf("[sdr] causal next probe_act=%d val=%d\n", a, v);
+            return;
+        }
+        if (!strcmp(sub, "check")) {
+            int from = 0, fa = 1, to = 0; sscanf(rest, "%*s %d %d %d", &from, &fa, &to);
+            double eff = ca_do_effect(&g_sdr.causal, from, fa, to, 1);
+            int c = ca_is_causal(&g_sdr.causal, from, fa, to, 1);
+            printf("[sdr] causal check from=%d to=%d effect=%.3f causal=%d\n", from, to, eff, c);
+            return;
+        }
+        if (!strcmp(sub, "stats")) {
+            printf("[sdr] causal nvar=%d nact=%d interventions=%d passive=%d\n",
+                   g_sdr.causal.nvar, g_sdr.causal.nact, g_sdr.causal.interventions_done, g_sdr.causal.passive_obs);
+            return;
+        }
+        return;
+    }
+    if (!strcmp(op, "plan")) {
+        const char *rest = arg;
+        while (*rest && *rest != ' ' && *rest != '\t') rest++;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        char sub[16] = {0};
+        if (sscanf(rest, "%15s", sub) < 1) { puts("[sdr] plan 用法：init <nbits> <nact> | learn <before_hex> <act> <after_hex> | goal <start_hex> <gm_hex> <gv_hex> <km_hex> <kv_hex> [greedy] | stats"); return; }
+        if (!strcmp(sub, "init")) {
+            int nb = 8, na = 5; sscanf(rest, "%*s %d %d", &nb, &na);
+            plm_init(&g_sdr.plan, nb, na); mc_init(&g_sdr.macro);
+            g_sdr.plan_ready = 1;
+            printf("[sdr] plan init nbits=%d nact=%d\n", nb, na);
+            return;
+        }
+        if (!g_sdr.plan_ready) { puts("[sdr] plan not_init"); return; }
+        if (!strcmp(sub, "learn")) {
+            unsigned bf = 0, af = 0; int a = 0;
+            if (sscanf(rest, "%*s %x %d %x", &bf, &a, &af) != 3) { puts("[sdr] plan learn parse error"); return; }
+            plm_observe(&g_sdr.plan, (uint32_t)bf, a, (uint32_t)af);
+            printf("[sdr] plan learn obs=%d rules=%d\n", g_sdr.plan.online_obs, g_sdr.plan.nrules);
+            return;
+        }
+        if (!strcmp(sub, "goal")) {
+            unsigned st = 0, gm = 0, gv = 0, km = 0, kv = 0; char mode[16] = "model";
+            int k = sscanf(rest, "%*s %x %x %x %x %x %15s", &st, &gm, &gv, &km, &kv, mode);
+            if (k < 5) { puts("[sdr] plan goal parse error"); return; }
+            PLResult r = (!strcmp(mode, "greedy"))
+                ? pl_run_greedy(&g_sdr.plan, st, gm, gv, km, kv, 8)
+                : pl_run_model(&g_sdr.plan, st, gm, gv, km, kv, 8, PL_DEFBUDGET);
+            printf("[sdr] plan result found=%d mode=%s steps=%d expanded=%d plan=", r.found, r.mode == PL_MODEL ? "model" : "greedy", r.nact, r.expanded);
+            for (int i = 0; i < r.nact; ++i) printf("%s%d", i ? "," : "", r.plan[i]);
+            printf("\n");
+            return;
+        }
+        if (!strcmp(sub, "stats")) {
+            printf("[sdr] plan obs=%d rules=%d\n", g_sdr.plan.online_obs, g_sdr.plan.nrules);
+            return;
+        }
+        return;
+    }
+
     if (!strcmp(op, "lang")) {
         const char *rest = arg;
         while (*rest && *rest != ' ' && *rest != '\t') rest++;
