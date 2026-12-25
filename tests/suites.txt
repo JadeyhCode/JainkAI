@@ -623,3 +623,4 @@ head_to_head|sh tools/head_to_head_check.sh
 sdr_derive_regress|sh tools/sdr_derive_regress_check.sh
 head_to_head2|sh tools/head_to_head2_check.sh
 sdr_causal|sh tools/sdr_causal_check.sh
+sdr_plan|sh tools/sdr_plan_check.sh
