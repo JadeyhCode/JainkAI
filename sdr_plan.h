@@ -68,6 +68,7 @@ typedef struct {
 typedef struct {
     uint32_t before, after;
     uint16_t act;
+    uint32_t hits;              /* 该 (act, before) 观察到的次数 */
 } PLExact;
 
 typedef struct {
@@ -82,8 +83,8 @@ typedef struct {
 
 static inline void plm_init(PLMem *m, int nbits, int nact) {
     memset(m, 0, sizeof *m);
-    m->nbits = nbits > PL_MAXBITS ? PL_MAXBITS : nbits;
-    m->nact = nact > PL_MAXACT ? nact : PL_MAXACT;
+    m->nbits = nbits > PL_MAXBITS ? PL_MAXBITS : (nbits > 0 ? nbits : 1);
+    m->nact = nact > PL_MAXACT ? PL_MAXACT : (nact > 0 ? nact : 1);
 }
 
 static inline uint32_t plm_fullmask(const PLMem *m) {
@@ -97,11 +98,11 @@ static inline void plm_rebuild_act(PLMem *m, int a) {
             uint32_t base_tot = 0, base_hit = 0;
             for (int i = 0; i < m->nex; ++i) {
                 if (m->ex[i].act != a) continue;
-                uint32_t bf = m->ex[i].before, af = m->ex[i].after;
+                uint32_t bf = m->ex[i].before, af = m->ex[i].after, w = m->ex[i].hits;
                 int relevant = target_val ? !((bf >> b) & 1) : ((bf >> b) & 1);
                 if (!relevant) continue;
-                base_tot++;
-                if ((int)((af >> b) & 1) == target_val) base_hit++;
+                base_tot += w;
+                if ((int)((af >> b) & 1) == target_val) base_hit += w;
             }
             if (base_tot < 4) continue;
             if ((double)base_hit / base_tot >= 0.85) {
@@ -110,7 +111,6 @@ static inline void plm_rebuild_act(PLMem *m, int a) {
                 r->add = target_val ? (1u << b) : 0; r->del = target_val ? 0 : (1u << b); r->count = base_tot;
                 continue;
             }
-            /* 找前置位 p：满足 P(effect | p=pv) >= 0.85 且 P(effect | p=1-pv) <= 0.3 */
             for (int p = 0; p < m->nbits; ++p) {
                 if (p == b) continue;
                 int found = 0;
@@ -118,14 +118,14 @@ static inline void plm_rebuild_act(PLMem *m, int a) {
                     uint32_t t = 0, h = 0, ti = 0, hi = 0;
                     for (int i = 0; i < m->nex; ++i) {
                         if (m->ex[i].act != a) continue;
-                        uint32_t bf = m->ex[i].before, af = m->ex[i].after;
+                        uint32_t bf = m->ex[i].before, af = m->ex[i].after, w = m->ex[i].hits;
                         int relevant = target_val ? !((bf >> b) & 1) : ((bf >> b) & 1);
                         if (!relevant) continue;
-                        int hit = ((int)((af >> b) & 1) == target_val) ? 1 : 0;
-                        if ((int)((bf >> p) & 1) == pv) { t++; h += (uint32_t)hit; }
-                        else { ti++; hi += (uint32_t)hit; }
+                        uint32_t hit = ((int)((af >> b) & 1) == target_val) ? w : 0;
+                        if ((int)((bf >> p) & 1) == pv) { t += w; h += hit; }
+                        else { ti += w; hi += hit; }
                     }
-                    if (t >= 3 && ti >= 3 && (double)h / t >= 0.85 && (double)hi / ti <= 0.30) {
+                    if (t >= 4 && ti >= 4 && (double)h / t >= 0.85 && (double)hi / ti <= 0.30) {
                         PLConj *r = &m->rule[a][m->nr[a]++];
                         r->pre_mask = (1u << p); r->pre_val = pv ? (1u << p) : 0;
                         r->add = target_val ? (1u << b) : 0; r->del = target_val ? 0 : (1u << b); r->count = t;
@@ -135,7 +135,7 @@ static inline void plm_rebuild_act(PLMem *m, int a) {
                 }
                 if (found) break;
             }
-            /* 双前置合取规则：若单前置未覆盖，搜索两个前置位的组合（p1<v1> & p2<v2>） */
+            /* 双前置合取 */
             for (int p1 = 0; p1 < m->nbits && m->nr[a] < PL_MAXCONJ; ++p1) {
                 if (p1 == b) continue;
                 int found2 = 0;
@@ -145,15 +145,14 @@ static inline void plm_rebuild_act(PLMem *m, int a) {
                         uint32_t t = 0, h = 0, ti = 0, hi = 0;
                         for (int i = 0; i < m->nex; ++i) {
                             if (m->ex[i].act != a) continue;
-                            uint32_t bf = m->ex[i].before, af = m->ex[i].after;
+                            uint32_t bf = m->ex[i].before, af = m->ex[i].after, w = m->ex[i].hits;
                             int relevant = target_val ? !((bf >> b) & 1) : ((bf >> b) & 1);
                             if (!relevant) continue;
-                            int hit = ((int)((af >> b) & 1) == target_val) ? 1 : 0;
+                            uint32_t hit = ((int)((af >> b) & 1) == target_val) ? w : 0;
                             int match = ((int)((bf >> p1) & 1) == v1) && ((int)((bf >> p2) & 1) == v2);
-                            if (match) { t++; h += (uint32_t)hit; }
-                            else { ti++; hi += (uint32_t)hit; }
+                            if (match) { t += w; h += hit; } else { ti += w; hi += hit; }
                         }
-                        if (t >= 3 && ti >= 3 && (double)h / t >= 0.85 && (double)hi / ti <= 0.30) {
+                        if (t >= 4 && ti >= 4 && (double)h / t >= 0.85 && (double)hi / ti <= 0.30) {
                             PLConj *r = &m->rule[a][m->nr[a]++];
                             r->pre_mask = (1u << p1) | (1u << p2);
                             r->pre_val = (v1 ? (1u << p1) : 0) | (v2 ? (1u << p2) : 0);
@@ -175,11 +174,19 @@ static inline void plm_observe(PLMem *m, uint32_t before, int act, uint32_t afte
     before &= plm_fullmask(m); after &= plm_fullmask(m);
     m->online_obs++;
     m->tot_obs[act]++;
+    /* 同一 (act, before) 若新观察到不同的 after，用最新真实观察覆盖（环境漂移自适应） */
     int found_ex = 0;
-    for (int i = 0; i < m->nex; ++i)
-        if (m->ex[i].act == act && m->ex[i].before == before) { found_ex = 1; break; }
+    for (int i = 0; i < m->nex; ++i) {
+        if (m->ex[i].act == act && m->ex[i].before == before) {
+            if (m->ex[i].hits < 100000u) m->ex[i].hits++;
+            m->ex[i].after = after;
+            found_ex = 1;
+            break;
+        }
+    }
     if (!found_ex && m->nex < PL_EXACT) {
-        m->ex[m->nex].before = before; m->ex[m->nex].after = after; m->ex[m->nex].act = (uint16_t)act; m->nex++;
+        m->ex[m->nex].before = before; m->ex[m->nex].after = after;
+        m->ex[m->nex].act = (uint16_t)act; m->ex[m->nex].hits = 1; m->nex++;
     }
     plm_rebuild_act(m, act);
     int tot_r = 0; for (int a = 0; a < m->nact; ++a) tot_r += m->nr[a];

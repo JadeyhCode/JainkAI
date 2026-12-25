@@ -195,4 +195,35 @@ static inline int mt_refine_rule(MTMeta *m, int rid, const uint32_t *hist_states
     return id;
 }
 
+/* 通用全状态预测台账：直接登记 (状态快照, 预测下一状态) 的完整预测，
+ * 反馈时计算预测与真实的失配位数（返回 1=完全一致，0=有偏差，-2=重复对账/无效）。 */
+static inline uint32_t mt_log_predict_full(MTMeta *m, uint32_t state, uint32_t pred_next) {
+    if (!m) return 0;
+    int lid = m->next_ledger++ % MT_MAXLEDGER;
+    MTLedger *L = &m->ledger[lid];
+    memset(L, 0, sizeof *L);
+    L->id = (uint32_t)(lid + 1);
+    L->rid = -1;
+    L->state = state;
+    L->predicted_val = pred_next;   /* 复用字段存完整预测状态（仅 full 接口使用） */
+    L->prediction_mask = 0;         /* 标记：0 表示 full 模式 */
+    L->status = 0;
+    L->time = ++m->clock;
+    m->total_predictions++;
+    m->total_unverified++;
+    return (uint32_t)(lid + 1);
+}
+
+static inline int mt_feedback_full(MTMeta *m, uint32_t lid, uint32_t real_next) {
+    if (!m || lid == 0) return -2;
+    int idx = (int)(lid - 1) % MT_MAXLEDGER;
+    MTLedger *L = &m->ledger[idx];
+    if (L->id != lid || L->status != 0 || L->prediction_mask != 0) return -2;
+    int ok = (L->predicted_val == real_next) ? 1 : 0;
+    L->status = ok ? 1 : 2;
+    m->total_unverified--;
+    if (ok) m->total_correct++; else m->total_wrong++;
+    return ok;
+}
+
 #endif /* AIP_SDR_META_H */

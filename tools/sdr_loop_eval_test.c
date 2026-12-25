@@ -28,6 +28,14 @@ static void check(int ok, const char *what) {
     printf("  [%s] %s\n", ok ? "OK" : "FAIL", what);
     if (!ok) fails++;
 }
+static long read_vmrss_kb(void) {
+    FILE *f = fopen("/proc/self/status", "r");
+    char line[128]; long kb = 0;
+    while (f && fgets(line, sizeof line, f))
+        if (!strncmp(line, "VmHWM:", 6)) { sscanf(line + 6, "%ld", &kb); break; }
+    if (f) fclose(f);
+    return kb;
+}
 static double now_ms(void) {
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
@@ -207,10 +215,10 @@ int main(void) {
            rand_ok, greedy_ok, model_ok);
     check(model_ok > rand_ok && model_ok > greedy_ok, "消融：随机/贪心均显著低于完整模型规划");
 
-    struct rusage ru; getrusage(RUSAGE_SELF, &ru);
+    (void)0;
     double t1 = now_ms();
-    printf("  resources: total_time=%.2fms maxrss=%ld KB\n", t1 - t0, ru.ru_maxrss);
-    check(ru.ru_maxrss < 50000, "峰值内存 < 50MB");
+    printf("  resources: total_time=%.2fms maxrss=%ld KB\n", t1 - t0, read_vmrss_kb());
+    check(read_vmrss_kb() < 50000, "峰值内存 < 50MB");
     printf("sdr_loop_eval: %s\n", fails ? "FAIL" : "PASS");
     return fails ? 1 : 0;
 }
