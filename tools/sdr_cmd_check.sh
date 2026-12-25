@@ -122,3 +122,12 @@ echo 'PASS sdr_cmd（::sdr mediate 完全中介分解）'
 out=$(printf '::sdr macro2 init 3 3\n::sdr macro2 traj 0,1,2,3,4,5\n::sdr macro2 traj 0,1,2,3,4,5\n::sdr macro2 traj 0,1,2,3,4,5\n::sdr macro2 stats\n::quit\n' | "$BIN" --model model.bin 2>&1)
 printf '%s\n' "$out" | grep -qE 'macro2 total=[1-9][0-9]* active=[1-9]'
 echo 'PASS sdr_cmd（::sdr macro2 自动归纳）'
+
+# 阶段 A/B 新模块命令面端到端：obj / drive / social / ref
+out=$(printf '::sdr obj init\n::sdr obj finalize\n::sdr drive init 7 3 1 7 40\n::sdr drive step 1 f0 f0\n::sdr social init 12 8\n::sdr social other 0 1 3\n::sdr social other 0 1 3\n::sdr social other 0 1 3\n::sdr social self 0 1 1\n::sdr social self 0 1 1\n::sdr social self 0 1 1\n::sdr social joint 2 1 0 1\n::sdr social jplan 1 1\n::sdr ref init\n::sdr ref stats\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q '\[sdr\] obj init ok'
+printf '%s\n' "$out" | grep -q 'drive step mode=0 goal_mask=0x7 goal_val=0x7'
+printf '%s\n' "$out" | grep -qE 'social obs .*other_ok=1 other_pred=0x3'
+printf '%s\n' "$out" | grep -q 'social jplan found=1'
+printf '%s\n' "$out" | grep -q '\[sdr\] ref init ok'
+echo 'PASS sdr_cmd（obj/drive/social/ref 命令面）'

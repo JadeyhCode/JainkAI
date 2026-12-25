@@ -634,3 +634,4 @@ sdr_macro2|sh tools/sdr_macro2_check.sh
 sdr_object|sh tools/sdr_object_check.sh
 sdr_drive|sh tools/sdr_drive_check.sh
 sdr_social|sh tools/sdr_social_check.sh
+sdr_ref|sh tools/sdr_ref_check.sh
