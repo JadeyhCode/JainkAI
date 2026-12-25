@@ -631,3 +631,6 @@ sdr_closed|sh tools/sdr_closed_check.sh
 sdr_multiseed|sh tools/sdr_multiseed_check.sh
 sdr_mediate|sh tools/sdr_mediate_check.sh
 sdr_macro2|sh tools/sdr_macro2_check.sh
+sdr_object|sh tools/sdr_object_check.sh
+sdr_drive|sh tools/sdr_drive_check.sh
+sdr_social|sh tools/sdr_social_check.sh
