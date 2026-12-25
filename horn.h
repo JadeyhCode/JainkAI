@@ -49,7 +49,14 @@ static inline int hn_atom(const char *text, HnAtom *a) {
     else if (buf[0] == '~') { a->neg = 1; memmove(buf, buf + 1, strlen(buf + 1) + 1); hn_trim(buf); }
     char *lp = strchr(buf, '(');
     if (!lp) { snprintf(a->pred, HN_LEN, "%s", buf); return a->pred[0] != 0; }
-    *lp = 0; snprintf(a->pred, HN_LEN, "%s", buf); hn_trim(a->pred);
+    *lp = 0;
+    /* 有界拷贝：buf 最长 255 字节，pred 只有 64；用 snprintf("%s") 会被
+     * -Werror=format-truncation 拦下（静态分析按最大长度算）。 */
+    {
+        size_t np = strlen(buf); if (np >= HN_LEN) np = HN_LEN - 1;
+        memcpy(a->pred, buf, np); a->pred[np] = 0;
+    }
+    hn_trim(a->pred);
     char *rp = strrchr(lp + 1, ')'); if (!rp) return 0; *rp = 0;
     char *s = lp + 1;
     while (*s && a->nargs < HN_ARGS) {
@@ -122,12 +129,12 @@ static inline int hn_match_arg(const char *pat, const char *fact, HnEnv *e) {
 static inline int hn_inst_arg(const char *pat, const HnEnv *e, char *out, size_t cap) {
     if (pat[0] == '?') {
         const char *v = hn_bind(e, pat);
-        snprintf(out, cap, "%s", v ? v : pat);
+        snprintf(out, cap, "%.*s", (int)(cap ? cap - 1 : 0), v ? v : pat);
         return 1;
     }
     if (strchr(pat, '(')) {
         char name[HN_LEN]; char args[HN_ARGS][HN_LEN]; int n = 0;
-        if (!hn_parts(pat, name, args, &n)) { snprintf(out, cap, "%s", pat); return 1; }
+        if (!hn_parts(pat, name, args, &n)) { snprintf(out, cap, "%.*s", (int)(cap ? cap - 1 : 0), pat); return 1; }
         size_t off = (size_t)snprintf(out, cap, "%s(", name);
         for (int i = 0; i < n && off < cap; ++i) {
             if (i) { out[off++] = ','; out[off] = 0; }
@@ -137,7 +144,7 @@ static inline int hn_inst_arg(const char *pat, const HnEnv *e, char *out, size_t
         if (off < cap - 1) { out[off++] = ')'; out[off] = 0; }
         return 1;
     }
-    snprintf(out, cap, "%s", pat); return 1;
+    snprintf(out, cap, "%.*s", (int)(cap ? cap - 1 : 0), pat); return 1;
 }
 
 static inline int hn_match(const HnAtom *pat, const HnAtom *fact, const HnEnv *in, HnEnv *out) {

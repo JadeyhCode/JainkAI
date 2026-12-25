@@ -1,0 +1,6 @@
+{"id": "A53-0001", "split": "dev", "prompt": "::emerge history", "expect": {"type": "contains", "value": ["history=0"]}, "judge": "contains_v1", "source": "emerge-history"}
+{"id": "A53-0002", "split": "dev", "prompt": "::emerge load tests/v15/golden.graph\n::emerge promote parent+\n::emerge history", "expect": {"type": "contains", "value": ["hist op=promote name=parent+"]}, "judge": "contains_v1", "source": "emerge-history"}
+{"id": "A53-0003", "split": "dev", "prompt": "::emerge load tests/v15/golden.graph\n::emerge promote parent+\n::emerge rollback parent+\n::emerge history", "expect": {"type": "contains", "value": ["hist op=rollback name=parent+"]}, "judge": "contains_v1", "source": "emerge-history"}
+{"id": "A53-0004", "split": "dev", "prompt": "::emerge load tests/v15/golden.graph\n::emerge rollback parent+\n::emerge history", "expect": {"type": "contains", "value": ["history=1"]}, "judge": "contains_v1", "source": "emerge-history"}
+{"id": "A53-0005", "split": "dev", "prompt": "::emerge induce parent(a,b); parent(b,c)\n::emerge promote parent+\n::emerge history", "expect": {"type": "contains", "value": ["history=0"]}, "judge": "contains_v1", "source": "emerge-history"}
+{"id": "A53-0006", "split": "holdout", "prompt": "::emerge history", "expect": {"type": "contains", "value": ["history=0"]}, "judge": "contains_v1", "source": "emerge-history"}

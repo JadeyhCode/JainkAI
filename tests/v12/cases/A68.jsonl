@@ -1,0 +1,8 @@
+{"id": "A68-0001", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify diff tests/v16/golden.graph", "expect": {"type": "contains", "value": ["same=1"]}, "judge": "contains_v1", "source": "ugraph-diff"}
+{"id": "A68-0002", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify hash", "expect": {"type": "contains", "value": ["nodes=10", "edges=6"]}, "judge": "contains_v1", "source": "ugraph-diff"}
+{"id": "A68-0003", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify add node term0 term \"cons(b,nil)\"\n::gunify diff tests/v16/golden.graph", "expect": {"type": "contains", "value": ["same=0"]}, "judge": "contains_v1", "source": "ugraph-diff"}
+{"id": "A68-0004", "split": "dev", "prompt": "::gunify clear", "expect": {"type": "contains", "value": ["nodes=0", "edges=0"]}, "judge": "contains_v1", "source": "ugraph-diff"}
+{"id": "A68-0005", "split": "dev", "prompt": "::gunify hash", "expect": {"type": "contains", "value": ["nodes=0"]}, "judge": "contains_v1", "source": "ugraph-diff"}
+{"id": "A68-0006", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify save _t/ug68.txt\n::gunify diff _t/ug68.txt", "expect": {"type": "contains", "value": ["same=1"]}, "judge": "contains_v1", "source": "ugraph-diff"}
+{"id": "A68-0007", "split": "dev", "prompt": "::gunify diff _t/no-ug68.txt", "expect": {"type": "contains", "value": ["error=missing"]}, "judge": "contains_v1", "source": "ugraph-diff"}
+{"id": "A68-0008", "split": "holdout", "prompt": "::gunify load tests/v16/golden.graph\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-diff"}

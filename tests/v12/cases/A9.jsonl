@@ -1,0 +1,18 @@
+{"id": "A9-0001", "split": "dev", "prompt": "把 2 和 3 相加", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "add", "result": 5}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0002", "split": "dev", "prompt": "把 10 和 -4 相加", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "add", "result": 6}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0003", "split": "dev", "prompt": "把 0 和 0 相加", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "add", "result": 0}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0004", "split": "dev", "prompt": "把 7 和 8 相加", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "add", "result": 15}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0005", "split": "dev", "prompt": "把 -2 和 -3 相加", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "add", "result": -5}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0006", "split": "dev", "prompt": "把 100 和 1 相加", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "add", "result": 101}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0007", "split": "dev", "prompt": "把 abc 转成大写", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "upper", "result": "ABC"}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0008", "split": "dev", "prompt": "把 hello 转成大写", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "upper", "result": "HELLO"}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0009", "split": "dev", "prompt": "把 Tlndb 转成大写", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "upper", "result": "TLNDB"}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0010", "split": "dev", "prompt": "把 x 转成大写", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "upper", "result": "X"}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0011", "split": "dev", "prompt": "把 2 相加", "expect": {"type": "toolcall", "value": {"status": "error", "reason": "need_two_numbers"}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0012", "split": "dev", "prompt": "帮我做点事", "expect": {"type": "toolcall", "value": {"status": "error", "reason": "unsupported_intent"}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0013", "split": "dev", "prompt": "把 转成大写", "expect": {"type": "toolcall", "value": {"status": "error", "reason": "need_string"}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0014", "split": "holdout", "prompt": "计算 3 加 4", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "add", "result": 7}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0015", "split": "holdout", "prompt": "计算 5 加 6", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "add", "result": 11}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0016", "split": "holdout", "prompt": "把 holdout 转成大写", "expect": {"type": "toolcall", "value": {"status": "ok", "tool": "upper", "result": "HOLDOUT"}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0017", "split": "holdout", "prompt": "把 upper 转成大写", "expect": {"type": "toolcall", "value": {"status": "error", "reason": "need_string"}}, "judge": "jsonschema_v1", "source": "v12nl"}
+{"id": "A9-0018", "split": "holdout", "prompt": "帮我做点事", "expect": {"type": "toolcall", "value": {"status": "error", "reason": "unsupported_intent"}}, "judge": "jsonschema_v1", "source": "v12nl"}

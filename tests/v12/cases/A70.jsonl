@@ -1,0 +1,5 @@
+{"id": "A70-0001", "split": "dev", "prompt": "::gunify proof prove Q(a) | P(a) ; ~P(?x) v Q(?x)\n::gunify show", "expect": {"type": "contains", "value": ["label=~Q(a)", "label=P(a)"]}, "judge": "contains_v1", "source": "ugraph-clause"}
+{"id": "A70-0002", "split": "dev", "prompt": "::gunify proof prove Q(a) | P(a) ; ~P(?x) v Q(?x)\n::gunify show", "expect": {"type": "contains", "value": ["label=~P(?x) v Q(?x)"]}, "judge": "contains_v1", "source": "ugraph-clause"}
+{"id": "A70-0003", "split": "dev", "prompt": "::gunify proof prove Q(a) | P(a) ; ~P(?x) v Q(?x)\n::gunify show", "expect": {"type": "contains", "value": ["kind=empty_clause", "label=[]"]}, "judge": "contains_v1", "source": "ugraph-clause"}
+{"id": "A70-0004", "split": "dev", "prompt": "::gunify proof prove Q(a) | P(a) ; ~P(?x) v Q(?x)\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-clause"}
+{"id": "A70-0005", "split": "holdout", "prompt": "::gunify proof prove Q(a) | P(a) ; ~P(?x) v Q(?x)\n::gunify show", "expect": {"type": "contains", "value": ["label=Q(a)"]}, "judge": "contains_v1", "source": "ugraph-clause"}

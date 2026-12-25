@@ -1,0 +1,24 @@
+{"id": "A15-0001", "split": "dev", "prompt": "::uprove prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0002", "split": "dev", "prompt": "::uprove prove Q(b) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0003", "split": "dev", "prompt": "::uprove prove R(a) | P(a) ; ~P(?x) v Q(?x) ; ~Q(?y) v R(?y)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0004", "split": "dev", "prompt": "::uprove prove P(b) | P(a) ; eq(a,b)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0005", "split": "dev", "prompt": "::uprove prove P(c) | P(a) ; eq(a,b)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0006", "split": "dev", "prompt": "::uprove prove P(a) | P(?x) v P(?y) ; ~P(a) v ~P(b)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0007", "split": "dev", "prompt": "::uprove prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0008", "split": "dev", "prompt": "::uprove prove Q(b) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0009", "split": "dev", "prompt": "::uprove prove N(succ(zero)) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0010", "split": "dev", "prompt": "::uprove prove N(succ(succ(zero))) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0011", "split": "dev", "prompt": "::uprove prove N(succ(succ(succ(zero)))) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0012", "split": "dev", "prompt": "::uprove prove N(succ(zero)) | N(succ(succ(zero))) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0013", "split": "dev", "prompt": "::uprove prove N(succ(zero)) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0014", "split": "dev", "prompt": "::uprove prove N(succ(zero)) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0015", "split": "dev", "prompt": "::uprove prove N(succ(zero)) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0016", "split": "dev", "prompt": "::uprove prove N(succ(zero)) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0017", "split": "holdout", "prompt": "::uprove prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0018", "split": "holdout", "prompt": "::uprove prove Q(b) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0019", "split": "holdout", "prompt": "::uprove prove R(a) | P(a) ; ~P(?x) v Q(?x) ; ~Q(?y) v R(?y)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0020", "split": "holdout", "prompt": "::uprove prove N(succ(succ(zero))) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0021", "split": "holdout", "prompt": "::uprove prove N(succ(succ(succ(zero)))) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0022", "split": "holdout", "prompt": "::uprove prove N(succ(zero)) | N(succ(succ(zero))) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0023", "split": "holdout", "prompt": "::uprove prove P(b) | P(a) ; eq(a,b)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "uprove"}
+{"id": "A15-0024", "split": "holdout", "prompt": "::uprove prove P(c) | P(a) ; eq(a,b)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "uprove"}

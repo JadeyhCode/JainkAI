@@ -1,0 +1,8 @@
+{"id": "A38-0001", "split": "dev", "prompt": "::gtransfer auto-rel p(?x,?y) || q(?x,?y)", "expect": {"type": "contains", "value": ["auto_map=p->q", "relation=1"]}, "judge": "contains_v1", "source": "gtransfer-rel"}
+{"id": "A38-0002", "split": "dev", "prompt": "::gtransfer auto-rel parent(?x,?y) || ancestor(?x,?y)", "expect": {"type": "contains", "value": ["auto_map=parent->ancestor"]}, "judge": "contains_v1", "source": "gtransfer-rel"}
+{"id": "A38-0003", "split": "dev", "prompt": "::gtransfer auto-rel p(?x,?y) || q(?x)", "expect": {"type": "contains", "value": ["auto_map=none", "reason=arity_or_shape"]}, "judge": "contains_v1", "source": "gtransfer-rel"}
+{"id": "A38-0004", "split": "dev", "prompt": "::gtransfer auto-rel p(?x,a) || q(b,?y)", "expect": {"type": "contains", "value": ["auto_map=none", "reason=var_positions"]}, "judge": "contains_v1", "source": "gtransfer-rel"}
+{"id": "A38-0005", "split": "dev", "prompt": "::gtransfer auto-rel p(a,b) || q(a,b)", "expect": {"type": "contains", "value": ["auto_map=p->q"]}, "judge": "contains_v1", "source": "gtransfer-rel"}
+{"id": "A38-0006", "split": "dev", "prompt": "::gtransfer auto-rel p(?x) || q(?x)", "expect": {"type": "contains", "value": ["auto_map=p->q"]}, "judge": "contains_v1", "source": "gtransfer-rel"}
+{"id": "A38-0007", "split": "holdout", "prompt": "::gtransfer auto-rel edge(?x,?y) || link(?x,?y)", "expect": {"type": "contains", "value": ["auto_map=edge->link"]}, "judge": "contains_v1", "source": "gtransfer-rel"}
+{"id": "A38-0008", "split": "holdout", "prompt": "::gtransfer auto-rel p(?x,?y,?z) || q(?x,?y)", "expect": {"type": "contains", "value": ["auto_map=none"]}, "judge": "contains_v1", "source": "gtransfer-rel"}

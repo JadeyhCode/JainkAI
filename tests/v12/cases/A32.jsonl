@@ -1,0 +1,12 @@
+{"id": "A32-0001", "split": "dev", "prompt": "::gmeta route ax^2+bx+c=0", "expect": {"type": "contains", "value": ["strategy=algebra", "confidence=0.95"]}, "judge": "contains_v1", "source": "gmeta"}
+{"id": "A32-0002", "split": "dev", "prompt": "::gmeta route 求根公式是什么", "expect": {"type": "contains", "value": ["strategy=algebra"]}, "judge": "contains_v1", "source": "gmeta"}
+{"id": "A32-0003", "split": "dev", "prompt": "::gmeta route prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "contains", "value": ["strategy=proof"]}, "judge": "contains_v1", "source": "gmeta"}
+{"id": "A32-0004", "split": "dev", "prompt": "::gmeta route Q(a) :- P(a), not R(a)", "expect": {"type": "contains", "value": ["strategy=proof"]}, "judge": "contains_v1", "source": "gmeta"}
+{"id": "A32-0005", "split": "dev", "prompt": "::gmeta route cons(a,nil)", "expect": {"type": "contains", "value": ["strategy=term"]}, "judge": "contains_v1", "source": "gmeta"}
+{"id": "A32-0006", "split": "dev", "prompt": "::gmeta route grammar(rule(S,NP))", "expect": {"type": "contains", "value": ["strategy=term"]}, "judge": "contains_v1", "source": "gmeta"}
+{"id": "A32-0007", "split": "dev", "prompt": "::gmeta route add 2 3 | mul $ 4", "expect": {"type": "contains", "value": ["strategy=toolchain"]}, "judge": "contains_v1", "source": "gmeta"}
+{"id": "A32-0008", "split": "dev", "prompt": "::gmeta route auto || Q | + a || R | + x", "expect": {"type": "contains", "value": ["strategy=transfer"]}, "judge": "contains_v1", "source": "gmeta"}
+{"id": "A32-0009", "split": "dev", "prompt": "::gmeta route 猫 是 动物", "expect": {"type": "contains", "value": ["strategy=unknown", "confidence=0.30"]}, "judge": "contains_v1", "source": "gmeta"}
+{"id": "A32-0010", "split": "holdout", "prompt": "::gmeta route discriminant d", "expect": {"type": "contains", "value": ["strategy=algebra"]}, "judge": "contains_v1", "source": "gmeta"}
+{"id": "A32-0011", "split": "holdout", "prompt": "::gmeta route program(rule(q0,a,q1))", "expect": {"type": "contains", "value": ["strategy=term"]}, "judge": "contains_v1", "source": "gmeta"}
+{"id": "A32-0012", "split": "holdout", "prompt": "::gmeta route prove N(succ(zero)) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "contains", "value": ["strategy=proof"]}, "judge": "contains_v1", "source": "gmeta"}

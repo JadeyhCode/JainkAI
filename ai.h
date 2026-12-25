@@ -2041,6 +2041,8 @@ static inline void ai_switches_init(AI *ai) {
      * 就落在它身上（问 `甲熊 会 冬眠 吗` ⇒ 「大概 —— 同类里 乙熊 也 会 冬眠（…；**类比**，不是直接知识）」）。
      * 措辞自带"大概 + 标明类比"，绝不装成确定；想回老行为：`AIP_RELANALOGY=0` 或 `::rel analogy off`。 */
     ai->rel_analogy = 1;             /* 类比兜底：默认**关** */
+    /* v0.12 安全档：开放谓词没有图证据时不许类比硬猜；只影响本进程。 */
+    { const char *vs = getenv("AIP_V12SAFE"); if (vs && vs[0] == '1') ai->rel_analogy = 0; }
     { const char *ra = getenv("AIP_RELANALOGY");
       if (ra && ra[0] == '1') ai->rel_analogy = 1;
       else if (ra && ra[0] == '0') ai->rel_analogy = 0;   /* 显式退回（两个方向都测得动） */ }

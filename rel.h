@@ -1986,6 +1986,8 @@ static inline void rel_set_sim_path_hook(float (*fn)(AI *, const Token *, const 
 
 static inline int rel_guess(AI *ai, const Token *a, RelId rid, const Token *b,
                             Proof *pf) {
+    const char *vs = getenv("AIP_V12SAFE");
+    if (vs && vs[0] == '1') return 0;   /* v0.12 安全档：不靠相似/兄弟猜开放谓词 */
     ai_embed_ensure(ai);                     /* §6.684 惰性：这一路要用 emb 余弦 */
     /* ⚠ 原来这里硬性要求 `a->emb && b->emb` ⇒ **对话里现学的新词没有 emb**（emb 只在装载/训练时
      * 构建）⇒ 联想引擎对新词直接罢工（症状：学了 `乙熊 属于 熊类`、`乙熊 会 冬眠` 之后，

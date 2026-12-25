@@ -1,0 +1,8 @@
+{"id": "A25-0001", "split": "dev", "prompt": "::gres prove Q(a) | P(a) ; R(a)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "soundness"}
+{"id": "A25-0002", "split": "dev", "prompt": "::gres prove Q(a) | P(a) ; ~R(?x) v Q(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "soundness"}
+{"id": "A25-0003", "split": "dev", "prompt": "::gres prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "soundness"}
+{"id": "A25-0004", "split": "dev", "prompt": "::gres prove Q(b) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "soundness"}
+{"id": "A25-0005", "split": "dev", "prompt": "::gres prove R(a) | P(a) ; ~R(?x) v Q(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "soundness"}
+{"id": "A25-0006", "split": "dev", "prompt": "::uprove prove Q(a) | P(a) ; R(a)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "soundness"}
+{"id": "A25-0007", "split": "dev", "prompt": "::uprove prove Q(a) | P(a) ; ~R(?x) v Q(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "soundness"}
+{"id": "A25-0008", "split": "dev", "prompt": "::uprove prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "soundness"}

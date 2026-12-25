@@ -1,0 +1,7 @@
+{"id": "A37-0001", "split": "dev", "prompt": "::gres prove Q(b) | eq(a,b) v Q(a) ; ~Q(b)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "paramod-sound"}
+{"id": "A37-0002", "split": "dev", "prompt": "::gres prove Q(b) | eq(a,b) v R(a) ; ~Q(b)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "paramod-sound"}
+{"id": "A37-0003", "split": "dev", "prompt": "::gres prove Q(b) | eq(a,b) v Q(c) ; ~Q(b)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "paramod-sound"}
+{"id": "A37-0004", "split": "dev", "prompt": "::gres prove P(b) | eq(a,b) v R(a) ; ~P(b)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "paramod-sound"}
+{"id": "A37-0005", "split": "dev", "prompt": "::gres prove Q(a) | eq(a,b) v Q(a) ; ~Q(a)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "paramod-sound"}
+{"id": "A37-0006", "split": "holdout", "prompt": "::uprove prove Q(b) | eq(a,b) v Q(a) ; ~Q(b)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "paramod-sound"}
+{"id": "A37-0007", "split": "holdout", "prompt": "::gres prove Q(c) | eq(a,b) v Q(c) ; ~Q(c)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "paramod-sound"}

@@ -164,7 +164,7 @@ static inline void sld_cmd(const char *arg) {
     char steps[SLD_STEPS][160]; int ns = 0;
     HnEnv env; memset(&env, 0, sizeof env);
     int ok = sld_prove(&goal, &env, depth, budget, steps, &ns);
-    printf("[gsld] status=%s steps=%d nodes=%d\n", ok ? "proved" : "unknown", ns, g_sld.nodes);
+    printf("[gsld] status=%s steps=%d nodes=%d source=sld confidence=%s\n", ok ? "proved" : "unknown", ns, g_sld.nodes, ok ? "0.95" : "0");
     for (int i = 0; i < ns && i < 8; ++i) printf("[gsld] step %d: %s\n", i + 1, steps[i]);
     if (ok) {
         GProof p; memset(&p, 0, sizeof p);

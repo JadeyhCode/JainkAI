@@ -1,0 +1,30 @@
+{"id": "A20-0001", "split": "dev", "prompt": "猫 属于 动物 吗", "expect": {"type": "answer_label", "value": "对"}, "judge": "answer_label_v1", "source": "v13e"}
+{"id": "A20-0002", "split": "dev", "prompt": "猫 属于 植物 吗", "expect": {"type": "answer_label", "value": "不对"}, "judge": "answer_label_v1", "source": "v13e"}
+{"id": "A20-0003", "split": "dev", "prompt": "鲸鱼 属于 动物 吗", "expect": {"type": "answer_label", "value": "不知道"}, "judge": "answer_label_v1", "source": "v13e"}
+{"id": "A20-0004", "split": "dev", "prompt": "狗 属于 生物 吗", "expect": {"type": "answer_label", "value": "对"}, "judge": "answer_label_v1", "source": "v13e"}
+{"id": "A20-0005", "split": "dev", "prompt": "苹果 属于 水果 吗", "expect": {"type": "answer_label", "value": "对"}, "judge": "answer_label_v1", "source": "v13e"}
+{"id": "A20-0006", "split": "dev", "prompt": "::gquad check 1 -3 2", "expect": {"type": "roots", "value": [2, 1]}, "judge": "roots_tol_1e-6", "source": "v13e"}
+{"id": "A20-0007", "split": "dev", "prompt": "::gquad derive", "expect": {"type": "derive", "value": "derived"}, "judge": "derive_v1", "source": "v13e"}
+{"id": "A20-0008", "split": "dev", "prompt": "::gquad check 2 5 -3", "expect": {"type": "roots", "value": [0.5, -3]}, "judge": "roots_tol_1e-6", "source": "v13e"}
+{"id": "A20-0009", "split": "dev", "prompt": "::gquad check 1 0 1", "expect": {"type": "unknown", "value": "discriminant_negative"}, "judge": "unknown_reason_v1", "source": "v13e"}
+{"id": "A20-0010", "split": "dev", "prompt": "::gquad check 0 2 1", "expect": {"type": "unknown", "value": "a_zero"}, "judge": "unknown_reason_v1", "source": "v13e"}
+{"id": "A20-0011", "split": "dev", "prompt": "::gres prove R(a) | P(a) ; ~P(?x) v Q(?x) ; ~Q(?y) v R(?y)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "v13e"}
+{"id": "A20-0012", "split": "dev", "prompt": "::gres prove Q(b) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "v13e"}
+{"id": "A20-0013", "split": "dev", "prompt": "::gsld prove N(succ(succ(zero))) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "v13e"}
+{"id": "A20-0014", "split": "dev", "prompt": "::gsld prove N(succ(zero)) | N(succ(succ(zero))) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "v13e"}
+{"id": "A20-0015", "split": "dev", "prompt": "::uprove prove N(succ(zero)) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "v13e"}
+{"id": "A20-0016", "split": "dev", "prompt": "::uterm encode list a b c", "expect": {"type": "contains", "value": ["term=cons(a,cons(b,cons(c,nil)))"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0017", "split": "dev", "prompt": "::uterm decode list cons(a,cons(b,nil))", "expect": {"type": "contains", "value": ["decode=2 a b"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0018", "split": "dev", "prompt": "::uterm roundtrip nat 3", "expect": {"type": "contains", "value": ["roundtrip=3"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0019", "split": "dev", "prompt": "::uterm kind cons(a,nil)", "expect": {"type": "contains", "value": ["kind=list"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0020", "split": "dev", "prompt": "::uterm decode list cons(a", "expect": {"type": "contains", "value": ["reason=bad_term"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0021", "split": "holdout", "prompt": "::gplan run add 2 3 | mul $ 4", "expect": {"type": "contains", "value": ["steps=2 result=20"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0022", "split": "holdout", "prompt": "::gplan run upper abc | reverse $", "expect": {"type": "contains", "value": ["steps=2 result=CBA"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0023", "split": "holdout", "prompt": "::gplan run div 1 0", "expect": {"type": "contains", "value": ["error=div_zero"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0024", "split": "holdout", "prompt": "::gplan run add 1 2", "expect": {"type": "contains", "value": ["steps=1 result=3"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0025", "split": "holdout", "prompt": "::gplan run nope 1 2", "expect": {"type": "contains", "value": ["error=unknown_tool"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0026", "split": "holdout", "prompt": "::gtransfer Q | + a,b ; + a,c ; - b || R | + a,b ; + a,c ; - b", "expect": {"type": "contains", "value": ["shape=1"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0027", "split": "holdout", "prompt": "::gtransfer Q | + a,b ; - b || R | + x,y ; - y", "expect": {"type": "contains", "value": ["shape=0"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0028", "split": "holdout", "prompt": "::gtransfer Q | + a ; - b || R | + a ; - b", "expect": {"type": "contains", "value": ["shape=1"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0029", "split": "holdout", "prompt": "::gtransfer Q | - b || R | + a ; - b", "expect": {"type": "contains", "value": ["domain1=no_positive"]}, "judge": "contains_v1", "source": "v13e"}
+{"id": "A20-0030", "split": "holdout", "prompt": "::gtransfer Q | + a ; - b || R | - b", "expect": {"type": "contains", "value": ["domain2=no_positive"]}, "judge": "contains_v1", "source": "v13e"}

@@ -1,0 +1,10 @@
+{"id": "A30-0001", "split": "dev", "prompt": "::uprove prove Q(a) | P(a) ; P(b) ; R(b) ; Q(?x) :- P(?x), not R(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "vnaf"}
+{"id": "A30-0002", "split": "dev", "prompt": "::uprove prove Q(b) | P(a) ; P(b) ; R(b) ; Q(?x) :- P(?x), not R(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "vnaf"}
+{"id": "A30-0003", "split": "dev", "prompt": "::uprove prove Q(a) | P(a) ; R(a) ; Q(?x) :- P(?x), not R(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "vnaf"}
+{"id": "A30-0004", "split": "dev", "prompt": "::uprove prove Q(a) | P(a) ; Q(?x) :- P(?x), not R(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "vnaf"}
+{"id": "A30-0005", "split": "dev", "prompt": "::uprove prove Q(b) | P(a) ; P(b) ; Q(?x) :- P(?x), not R(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "vnaf"}
+{"id": "A30-0006", "split": "dev", "prompt": "::uprove prove Q(a) | P(a) ; P(b) ; R(b) ; Q(?x) :- P(?x), not R(?x)", "expect": {"type": "contains", "value": ["engine=resolution-unified"]}, "judge": "contains_v1", "source": "vnaf"}
+{"id": "A30-0007", "split": "dev", "prompt": "::uprove prove Q(a) | P(a) ; Q(?x) :- P(f(?x)), not R(?x)", "expect": {"type": "contains", "value": ["engine=sld"]}, "judge": "contains_v1", "source": "vnaf"}
+{"id": "A30-0008", "split": "holdout", "prompt": "::uprove prove Q(b) | P(a) ; P(b) ; R(a) ; Q(?x) :- P(?x), not R(?x)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "vnaf"}
+{"id": "A30-0009", "split": "holdout", "prompt": "::uprove prove Q(b) | P(a) ; P(b) ; R(b) ; Q(?x) :- P(?x), not R(?x)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "vnaf"}
+{"id": "A30-0010", "split": "holdout", "prompt": "::uprove prove Q(a) | P(a) ; P(b) ; R(b) ; Q(?x) :- P(?x), not R(?x)", "expect": {"type": "contains", "value": ["engine=resolution-unified"]}, "judge": "contains_v1", "source": "vnaf"}

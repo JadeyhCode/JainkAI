@@ -1,0 +1,5 @@
+{"id": "A77-0001", "split": "dev", "prompt": "::gunify sld prove Q(a) | P(a) ; Q(?x) :- P(?x)", "expect": {"type": "contains", "value": ["status=proved", "facts=1", "rules=1"]}, "judge": "contains_v1", "source": "ugraph-sld"}
+{"id": "A77-0002", "split": "dev", "prompt": "::gunify sld prove Q(a) | P(a) ; Q(?x) :- P(?x)\n::gunify show", "expect": {"type": "contains", "value": ["kind=sld_run", "kind=fact", "kind=sld_rule"]}, "judge": "contains_v1", "source": "ugraph-sld"}
+{"id": "A77-0003", "split": "dev", "prompt": "::gunify sld prove Q(b) | P(a) ; Q(?x) :- P(?x)", "expect": {"type": "contains", "value": ["status=unknown"]}, "judge": "contains_v1", "source": "ugraph-sld"}
+{"id": "A77-0004", "split": "dev", "prompt": "::gunify sld prove Q(a) | P(a) ; Q(?x) :- P(?x)\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-sld"}
+{"id": "A77-0005", "split": "holdout", "prompt": "::gunify sld prove Q(a) | P(a) ; Q(?x) :- P(?x)\n::gunify show", "expect": {"type": "contains", "value": ["label=P(a)"]}, "judge": "contains_v1", "source": "ugraph-sld"}

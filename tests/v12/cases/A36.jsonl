@@ -1,0 +1,9 @@
+{"id": "A36-0001", "split": "dev", "prompt": "::gmeta run algebra", "expect": {"type": "contains", "value": ["exec=algebra", "status=derived"]}, "judge": "contains_v1", "source": "gmeta-run"}
+{"id": "A36-0002", "split": "dev", "prompt": "::gmeta run term cons(a,nil)", "expect": {"type": "contains", "value": ["exec=term", "type=list valid=1"]}, "judge": "contains_v1", "source": "gmeta-run"}
+{"id": "A36-0003", "split": "dev", "prompt": "::gmeta run term succ(zero)", "expect": {"type": "contains", "value": ["type=nat valid=1"]}, "judge": "contains_v1", "source": "gmeta-run"}
+{"id": "A36-0004", "split": "dev", "prompt": "::gmeta run prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "contains", "value": ["exec=proof", "status=proved"]}, "judge": "contains_v1", "source": "gmeta-run"}
+{"id": "A36-0005", "split": "dev", "prompt": "::gmeta run tool add 2 3 | mul $ 4", "expect": {"type": "contains", "value": ["exec=toolchain", "result=20"]}, "judge": "contains_v1", "source": "gmeta-run"}
+{"id": "A36-0006", "split": "dev", "prompt": "::gmeta run transfer auto || Q | + a,b ; - b || R | + x,y ; - y", "expect": {"type": "contains", "value": ["exec=transfer", "auto_map=a->x"]}, "judge": "contains_v1", "source": "gmeta-run"}
+{"id": "A36-0007", "split": "dev", "prompt": "::gmeta run blah", "expect": {"type": "contains", "value": ["exec=unknown"]}, "judge": "contains_v1", "source": "gmeta-run"}
+{"id": "A36-0008", "split": "holdout", "prompt": "::gmeta run term graph(edge(a,r,b))", "expect": {"type": "contains", "value": ["type=graph valid=1"]}, "judge": "contains_v1", "source": "gmeta-run"}
+{"id": "A36-0009", "split": "holdout", "prompt": "::gmeta run tool add 1 2", "expect": {"type": "contains", "value": ["result=3"]}, "judge": "contains_v1", "source": "gmeta-run"}

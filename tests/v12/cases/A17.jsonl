@@ -1,0 +1,13 @@
+{"id": "A17-0001", "split": "dev", "prompt": "::gres prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "dag", "value": ["dag nodes=", "dag empty <-"]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0002", "split": "dev", "prompt": "::gres prove R(a) | P(a) ; ~P(?x) v Q(?x) ; ~Q(?y) v R(?y)", "expect": {"type": "dag", "value": ["dag nodes=", "dag empty <-"]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0003", "split": "dev", "prompt": "::gres prove P(b) | P(a) ; eq(a,b)", "expect": {"type": "dag", "value": ["dag nodes=", "dag empty <-"]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0004", "split": "dev", "prompt": "::gres prove P(a) | P(?x) v P(?y) ; ~P(a) v ~P(b)", "expect": {"type": "dag", "value": ["dag nodes=", "dag empty <-"]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0005", "split": "dev", "prompt": "::uprove prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "dag", "value": ["dag nodes=", "dag empty <-"]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0006", "split": "dev", "prompt": "::uprove prove N(succ(zero)) | N(zero) ; N(succ(?x)) :- N(?x)", "expect": {"type": "dag", "value": ["dag nodes=", "dag empty <-"]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0007", "split": "dev", "prompt": "::gres prove Q(b) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "nodag", "value": ["dag nodes="]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0008", "split": "dev", "prompt": "::gres prove P(c) | P(a) ; eq(a,b)", "expect": {"type": "nodag", "value": ["dag nodes="]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0009", "split": "dev", "prompt": "::uprove prove Q(b) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "nodag", "value": ["dag nodes="]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0010", "split": "holdout", "prompt": "::gres prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "dag", "value": ["dag empty <-"]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0011", "split": "holdout", "prompt": "::gres prove R(a) | P(a) ; ~P(?x) v Q(?x) ; ~Q(?y) v R(?y)", "expect": {"type": "dag", "value": ["dag empty <-"]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0012", "split": "holdout", "prompt": "::gres prove Q(b) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "nodag", "value": ["dag nodes="]}, "judge": "dag_v1", "source": "res"}
+{"id": "A17-0013", "split": "holdout", "prompt": "::uprove prove Q(b) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "nodag", "value": ["dag nodes="]}, "judge": "dag_v1", "source": "res"}

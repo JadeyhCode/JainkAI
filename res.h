@@ -17,8 +17,8 @@
 #define RS_STEPS 24
 
 typedef struct { HnAtom a; int neg; } RsLit;
-typedef struct { RsLit l[RS_LIT]; int n; } RsClause;
-typedef struct { RsClause c[RS_MAX]; int n; int steps; char step[RS_STEPS][160]; } RsStore;
+typedef struct { RsLit l[RS_LIT]; int n; int id, p1, p2; } RsClause;
+typedef struct { RsClause c[RS_MAX]; int n; int steps; int next_id; int paramods; int paramod_vars; int empty_p1, empty_p2; char step[RS_STEPS][160]; } RsStore;
 static RsStore g_res;
 
 static inline int res_enabled(void) {
@@ -70,7 +70,9 @@ static inline int rs_add(const RsClause *c) {
     if (c->n == 0) return 1;
     for (int i = 0; i < g_res.n; ++i) if (rs_clause_same(&g_res.c[i], c)) return 0;
     if (g_res.n >= RS_MAX) return 0;
-    g_res.c[g_res.n++] = *c; return 1;
+    RsClause cp = *c;
+    cp.id = g_res.next_id++;
+    g_res.c[g_res.n++] = cp; return 1;
 }
 
 
@@ -93,7 +95,7 @@ static inline void res_cmd(const char *arg) {
     *bar = 0;
     memset(&g_res, 0, sizeof g_res);
     HnAtom goal; if (!hn_atom(buf, &goal)) { printf("[gres] goal 无法解析\n"); return; }
-    RsClause ng; memset(&ng, 0, sizeof ng); ng.n = 1; ng.l[0].a = goal; ng.l[0].neg = 1;
+    RsClause ng; memset(&ng, 0, sizeof ng); ng.n = 1; ng.l[0].a = goal; ng.l[0].neg = 1; ng.p1 = ng.p2 = -1;
     rs_add(&ng);
     char *s = bar + 1;
     while (s && *s) {
@@ -101,7 +103,7 @@ static inline void res_cmd(const char *arg) {
         size_t n = semi ? (size_t)(semi - s) : strlen(s);
         if (n >= sizeof item) break;
         memcpy(item, s, n); item[n] = 0; rs_trim(item);
-        if (item[0]) { RsClause c; if (rs_parse_clause(item, &c)) rs_add(&c); }
+        if (item[0]) { RsClause c; if (rs_parse_clause(item, &c)) { c.p1 = c.p2 = -1; rs_add(&c); } }
         if (!semi) break;
         s = semi + 1;
     }
@@ -134,7 +136,7 @@ static inline void res_cmd(const char *arg) {
                     for (int k = 0; k < A.l[x].a.nargs && ok; ++k)
                         if (!hn_match_arg(A.l[x].a.arg[k], A.l[y].a.arg[k], &env)) ok = 0;
                     if (!ok) continue;
-                    RsClause F; memset(&F, 0, sizeof F);
+                    RsClause F; memset(&F, 0, sizeof F); F.p1 = A.id; F.p2 = -1;
                     for (int k = 0; k < A.n; ++k) {
                         if (k == y) continue;
                         RsLit l = A.l[k]; hn_inst(&l.a, &env, &l.a);
@@ -147,6 +149,74 @@ static inline void res_cmd(const char *arg) {
                     }
                 }
         }
+        /* 变量 paramodulation：eq(?x,t) 与 B 的参数合一后把 t 写回 */
+        for (int i = 0; i < base && !proved; ++i) {
+            RsClause A = g_res.c[i];
+            for (int x = 0; x < A.n; ++x) {
+                if (A.l[x].neg || strcmp(A.l[x].a.pred, "eq") != 0 || A.l[x].a.nargs != 2) continue;
+                for (int dir = 0; dir < 2; ++dir) {
+                    const char *from = A.l[x].a.arg[dir ? 1 : 0];
+                    const char *to = A.l[x].a.arg[dir ? 0 : 1];
+                    if (!strchr(from, '?') && !strchr(to, '?')) continue;
+                    for (int j = 0; j < base; ++j) {
+                        RsClause B = g_res.c[j];
+                        for (int q = 0; q < B.n; ++q) {
+                            if (strcmp(B.l[q].a.pred, "eq") == 0) continue;
+                            for (int a = 0; a < B.l[q].a.nargs; ++a) {
+                                HnEnv env; memset(&env, 0, sizeof env);
+                                if (!hn_match_arg(from, B.l[q].a.arg[a], &env)) continue;
+                                char nv[HN_LEN]; hn_inst_arg(to, &env, nv, sizeof nv);
+                                RsClause R = B; R.p1 = A.id; R.p2 = B.id;
+                                snprintf(R.l[q].a.arg[a], HN_LEN, "%.63s", nv);
+                                for (int z = 0; z < R.n; ++z) hn_inst(&R.l[z].a, &env, &R.l[z].a);
+                                for (int k = 0; k < A.n && R.n < RS_LIT; ++k) {
+                                    if (k == x) continue;
+                                    RsLit l = A.l[k]; hn_inst(&l.a, &env, &l.a);
+                                    if (!rs_has_lit(&R, &l)) R.l[R.n++] = l;
+                                }
+                                if (rs_add(&R)) {
+                                    added = 1; g_res.paramods++; g_res.paramod_vars++;
+                                    if (g_res.steps < RS_STEPS) snprintf(g_res.step[g_res.steps], 160, "paramod* C%d,C%d", i, j);
+                                    g_res.steps++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        /* ground paramodulation：A 里正等式 eq(a,b) 改写 B 的参数 a->b */
+        for (int i = 0; i < base && !proved; ++i) {
+            RsClause A = g_res.c[i];
+            for (int x = 0; x < A.n; ++x) {
+                if (A.l[x].neg || strcmp(A.l[x].a.pred, "eq") != 0 || A.l[x].a.nargs != 2) continue;
+                const char *from = A.l[x].a.arg[0], *to = A.l[x].a.arg[1];
+                if (from[0] == '?' || to[0] == '?') continue;
+                for (int j = 0; j < base; ++j) {
+                    RsClause R = g_res.c[j]; int changed = 0;
+                    for (int q = 0; q < R.n; ++q) {
+                        if (strcmp(R.l[q].a.pred, "eq") == 0) continue;
+                        for (int a = 0; a < R.l[q].a.nargs; ++a)
+                            if (strcmp(R.l[q].a.arg[a], from) == 0) {
+                                snprintf(R.l[q].a.arg[a], HN_LEN, "%.63s", to); changed = 1;
+                            }
+                    }
+                    if (changed) {
+                        for (int k = 0; k < A.n && R.n < RS_LIT; ++k) {
+                            if (k == x) continue;
+                            RsLit l = A.l[k];
+                            if (!rs_has_lit(&R, &l)) R.l[R.n++] = l;
+                        }
+                        R.p1 = A.id; R.p2 = g_res.c[j].id;
+                        if (rs_add(&R)) {
+                            added = 1; g_res.paramods++;
+                            if (g_res.steps < RS_STEPS) snprintf(g_res.step[g_res.steps], 160, "paramod C%d,C%d", i, j);
+                            g_res.steps++;
+                        }
+                    }
+                }
+            }
+        }
         for (int i = 0; i < base && !proved; ++i)
             for (int j = 0; j < base && !proved; ++j) {
                 RsClause A = g_res.c[i], B = g_res.c[j];
@@ -157,12 +227,13 @@ static inline void res_cmd(const char *arg) {
                 for (int x = 0; x < A.n && !proved; ++x)
                     for (int y = 0; y < B.n; ++y) {
                         if (A.l[x].neg == B.l[y].neg) continue;
+                        if (strcmp(A.l[x].a.pred, B.l[y].a.pred) != 0) continue;
                         HnEnv env; memset(&env, 0, sizeof env);
                         int ok = 1;
                         for (int k = 0; k < A.l[x].a.nargs && ok; ++k)
                             if (!hn_match_arg(A.l[x].a.arg[k], B.l[y].a.arg[k], &env)) ok = 0;
                         if (!ok || A.l[x].a.nargs != B.l[y].a.nargs) continue;
-                        RsClause R; memset(&R, 0, sizeof R);
+                        RsClause R; memset(&R, 0, sizeof R); R.p1 = A.id; R.p2 = B.id;
                         for (int k = 0; k < A.n; ++k) {
                             if (k == x) continue;
                             RsLit l = A.l[k]; hn_inst(&l.a, &env, &l.a);
@@ -180,16 +251,23 @@ static inline void res_cmd(const char *arg) {
                         if (taut) continue;
                         if (R.n == 0) {
                             if (g_res.steps < RS_STEPS) snprintf(g_res.step[g_res.steps], 160, "C%d + C%d -> []", i, j);
+                            g_res.empty_p1 = A.id; g_res.empty_p2 = B.id;
                             g_res.steps++; proved = 1; break;
                         }
                         if (rs_add(&R)) { added = 1; g_res.steps++; }
                     }
             }
         if (!proved && !added) break;
-        if (!proved && g_res.n >= RS_MAX) { printf("[gres] status=unknown clauses=%d steps=%d reason=budget\n", g_res.n, g_res.steps); return; }
+        if (!proved && g_res.n >= RS_MAX) { printf("[gres] status=unknown clauses=%d steps=%d reason=budget source=resolution confidence=0\n", g_res.n, g_res.steps); return; }
     }
-    printf("[gres] status=%s clauses=%d steps=%d\n", proved ? "proved" : "unknown", g_res.n, g_res.steps);
+    printf("[gres] status=%s clauses=%d steps=%d paramod=%d paramod_var=%d source=resolution confidence=%s\n", proved ? "proved" : "unknown", g_res.n, g_res.steps, g_res.paramods, g_res.paramod_vars, proved ? "0.95" : "0");
     if (proved) {
+        printf("[gres] dag nodes=%d\n", g_res.n);
+        for (int i = 0; i < g_res.n; ++i)
+            if (g_res.c[i].p1 >= 0)
+                printf("[gres] dag %d <- %d,%d\n", g_res.c[i].id, g_res.c[i].p1, g_res.c[i].p2);
+        if (g_res.empty_p1 >= 0)
+            printf("[gres] dag empty <- %d,%d\n", g_res.empty_p1, g_res.empty_p2);
         GProof p; memset(&p, 0, sizeof p);
         snprintf(p.goal, sizeof p.goal, "%s", goal.pred);
         for (int i = 0; i < g_res.steps && i < PROOF_MAX_STEPS; ++i)

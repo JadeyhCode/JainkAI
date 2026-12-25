@@ -1,0 +1,8 @@
+{"id": "A67-0001", "split": "dev", "prompt": "::gunify term cons(a,nil)", "expect": {"type": "contains", "value": ["type=list", "valid=1"]}, "judge": "contains_v1", "source": "ugraph-term"}
+{"id": "A67-0002", "split": "dev", "prompt": "::gunify term cons(a)", "expect": {"type": "contains", "value": ["type=list", "valid=0"]}, "judge": "contains_v1", "source": "ugraph-term"}
+{"id": "A67-0003", "split": "dev", "prompt": "::gunify term grammar(rule(S,NP))", "expect": {"type": "contains", "value": ["type=grammar", "valid=1"]}, "judge": "contains_v1", "source": "ugraph-term"}
+{"id": "A67-0004", "split": "dev", "prompt": "::gunify term succ(zero)\n::gunify show", "expect": {"type": "contains", "value": ["kind=term", "kind=type", "has_type"]}, "judge": "contains_v1", "source": "ugraph-term"}
+{"id": "A67-0005", "split": "dev", "prompt": "::emerge load tests/v15/golden.graph\n::gunify emerge\n::gunify show", "expect": {"type": "contains", "value": ["kind=relation", "kind=symbol", "kind=from"]}, "judge": "contains_v1", "source": "ugraph-term"}
+{"id": "A67-0006", "split": "dev", "prompt": "::emerge load tests/v15/golden.graph\n::gunify emerge\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-term"}
+{"id": "A67-0007", "split": "dev", "prompt": "::gunify term cons(a,nil)\n::gunify save _t/ug67.txt\n::gunify load _t/ug67.txt\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-term"}
+{"id": "A67-0008", "split": "holdout", "prompt": "::gunify term graph(edge(a,r,b))", "expect": {"type": "contains", "value": ["type=graph", "valid=1"]}, "judge": "contains_v1", "source": "ugraph-term"}

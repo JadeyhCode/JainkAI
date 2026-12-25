@@ -46,6 +46,7 @@
 #include "list.h"         /* v0.11a：列表 cons/nil 编码 */
 #include "grammar.h"      /* v0.11a：CFG 识别 */
 #include "nat.h"          /* v0.11a：自然数 succ/zero */
+#include "uterm.h"         /* v0.13a：统一 term 门面 */
 #include "termsearch.h"   /* v0.11a：函数项重写搜索 */
 #include "anytime.h"      /* v0.11f：anytime 预算-质量 */
 #include "release11.h"    /* v0.11g：发布门槛 */
@@ -53,7 +54,14 @@
 #include "horn.h"         /* v0.11b：一阶 Horn 前向链 */
 #include "sld.h"          /* v0.11b：反向 SLD */
 #include "res.h"          /* v0.11b：一阶二元归结 */
+#include "uprove.h"       /* v0.13b：统一证明入口 */
 #include "learn.h"        /* v0.11c：布尔规则归纳 */
+#include "gtransfer.h"  /* v0.13c：跨域归纳一致性 */
+#include "emerge.h"     /* v0.15b：关系涌现 */
+#include "v13plan.h"    /* v0.13d：多步工具链（ugraph 计划适配器需要） */
+#include "ugraph.h"     /* v0.16a：统一 typed graph */
+#include "learnbridge.h" /* v0.16c：学习结果 → Horn 事实/规则 + 图节点 */
+#include "ulab.h"       /* v0.17a：代码实验室 IR */
 #include "irhook.h"     /* v0.10：IR 桥接钩子 */
 #include "gbridge.h"    /* v0.10 迁移：生产问答的并行统一图路径 */
 #include "gmigrate.h"   /* v0.10 迁移：旧图盘点/校验 */
@@ -2876,6 +2884,8 @@ static inline int agent_guess_answer(AI *ai, Token *A, RelId rid, Token *B, int 
                                      int kinds,
                                      Derivation *d, char *line, size_t linecap,
                                      char *resp, size_t respcap, float *out_conf) {
+    const char *vs = getenv("AIP_V12SAFE");
+    if (vs && vs[0] == '1') return 0;   /* v0.12 安全档：开放谓词无证据时不猜 */
     if (!ai || !A || !B || rid == 0 || !d || !resp || respcap == 0) return 0;
     if (!(kinds & (AGENT_GUESS_NEIGHBOR | AGENT_GUESS_SIBLING))) return 0;
     if (ai->q_ellipsis) return 0;   /* §6.981 「那X呢」只答图上直接有的，不拿相似度猜 */

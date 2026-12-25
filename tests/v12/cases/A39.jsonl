@@ -1,0 +1,8 @@
+{"id": "A39-0001", "split": "dev", "prompt": "::gres prove P(a) | eq(a,b) ; P(b)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "eq-sym"}
+{"id": "A39-0002", "split": "dev", "prompt": "::gres prove P(b) | eq(a,b) ; P(a)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "eq-sym"}
+{"id": "A39-0003", "split": "dev", "prompt": "::gres prove P(a) | eq(b,a) ; P(b)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "eq-sym"}
+{"id": "A39-0004", "split": "dev", "prompt": "::gres prove P(a) | eq(a,b) v R(c) ; P(b)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "eq-sym"}
+{"id": "A39-0005", "split": "dev", "prompt": "::gres prove P(a) | eq(a,a) ; P(a)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "eq-sym"}
+{"id": "A39-0006", "split": "dev", "prompt": "::gres prove P(a) | eq(a,b) ; P(c)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "eq-sym"}
+{"id": "A39-0007", "split": "holdout", "prompt": "::gres prove P(b) | eq(b,a) ; P(a)", "expect": {"type": "proof", "value": "proved"}, "judge": "proof_v1", "source": "eq-sym"}
+{"id": "A39-0008", "split": "holdout", "prompt": "::gres prove P(a) | eq(a,b) v R(c) ; P(b)", "expect": {"type": "proof", "value": "unknown"}, "judge": "proof_v1", "source": "eq-sym"}

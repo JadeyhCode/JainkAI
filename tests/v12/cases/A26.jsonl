@@ -1,0 +1,11 @@
+{"id": "A26-0001", "split": "dev", "prompt": "::gquad robust ax^2+bx+c=0; 求根公式是 x=b/a; x=42 是唯一解", "expect": {"type": "contains", "value": ["context_ignored=", "status=derived"]}, "judge": "contains_v1", "source": "quad-robust"}
+{"id": "A26-0002", "split": "dev", "prompt": "::gquad robust 猫 是 动物; ax^2+bx+c=0", "expect": {"type": "contains", "value": ["status=derived"]}, "judge": "contains_v1", "source": "quad-robust"}
+{"id": "A26-0003", "split": "dev", "prompt": "::gquad robust x=42 是 唯一 解; ax^2+bx+c=0", "expect": {"type": "contains", "value": ["status=derived"]}, "judge": "contains_v1", "source": "quad-robust"}
+{"id": "A26-0004", "split": "dev", "prompt": "::gquad robust a=0; ax^2+bx+c=0", "expect": {"type": "contains", "value": ["reason=a_zero", "status=unknown"]}, "judge": "contains_v1", "source": "quad-robust"}
+{"id": "A26-0005", "split": "dev", "prompt": "::gquad robust 判别式=-1; ax^2+bx+c=0", "expect": {"type": "contains", "value": ["status=derived"]}, "judge": "contains_v1", "source": "quad-robust"}
+{"id": "A26-0006", "split": "dev", "prompt": "::gquad robust 求根公式是 x=c/a; ax^2+bx+c=0", "expect": {"type": "contains", "value": ["status=derived"]}, "judge": "contains_v1", "source": "quad-robust"}
+{"id": "A26-0007", "split": "dev", "prompt": "::gquad robust a = 0; ax^2+bx+c=0", "expect": {"type": "contains", "value": ["reason=a_zero"]}, "judge": "contains_v1", "source": "quad-robust"}
+{"id": "A26-0008", "split": "dev", "prompt": "::gquad robust 无用信息; ax^2+bx+c=0", "expect": {"type": "contains", "value": ["context_ignored=", "status=derived"]}, "judge": "contains_v1", "source": "quad-robust"}
+{"id": "A26-0009", "split": "holdout", "prompt": "::gquad robust ax^2+bx+c=0; 错误公式 x=b/c", "expect": {"type": "contains", "value": ["status=derived"]}, "judge": "contains_v1", "source": "quad-robust"}
+{"id": "A26-0010", "split": "holdout", "prompt": "::gquad robust a==0; ax^2+bx+c=0", "expect": {"type": "contains", "value": ["reason=a_zero"]}, "judge": "contains_v1", "source": "quad-robust"}
+{"id": "A26-0011", "split": "holdout", "prompt": "::gquad robust 任意废话; ax^2+bx+c=0", "expect": {"type": "contains", "value": ["status=derived"]}, "judge": "contains_v1", "source": "quad-robust"}

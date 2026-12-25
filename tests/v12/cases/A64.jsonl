@@ -1,0 +1,8 @@
+{"id": "A64-0001", "split": "dev", "prompt": "::gunify add node t1 term \"x\"\n::gunify add node r1 rule \"P(x)\"\n::gunify add edge r1 t1 has_term\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph"}
+{"id": "A64-0002", "split": "dev", "prompt": "::gunify add edge missing t1 has_term", "expect": {"type": "contains", "value": ["ok=0"]}, "judge": "contains_v1", "source": "ugraph"}
+{"id": "A64-0003", "split": "dev", "prompt": "::gunify add node r1 rule \"Q(x)\"\n::gunify show", "expect": {"type": "contains", "value": ["node=r1 kind=rule label=\"Q(x)\""]}, "judge": "contains_v1", "source": "ugraph"}
+{"id": "A64-0004", "split": "dev", "prompt": "::gunify add node a term x\n::gunify add node b rule y\n::gunify add edge a b uses\n::gunify show", "expect": {"type": "contains", "value": ["edge=a->b kind=uses"]}, "judge": "contains_v1", "source": "ugraph"}
+{"id": "A64-0005", "split": "dev", "prompt": "::gunify save _t/ug64.txt\n::gunify load _t/ug64.txt", "expect": {"type": "contains", "value": ["nodes=0"]}, "judge": "contains_v1", "source": "ugraph"}
+{"id": "A64-0006", "split": "dev", "prompt": "::gunify load _t/no-ug64.txt", "expect": {"type": "contains", "value": ["error=missing"]}, "judge": "contains_v1", "source": "ugraph"}
+{"id": "A64-0007", "split": "dev", "prompt": "::gunify stats", "expect": {"type": "contains", "value": ["nodes=0"]}, "judge": "contains_v1", "source": "ugraph"}
+{"id": "A64-0008", "split": "holdout", "prompt": "::gunify add node a term x\n::gunify add node b rule y\n::gunify add edge a b uses\n::gunify audit", "expect": {"type": "contains", "value": ["bad=0"]}, "judge": "contains_v1", "source": "ugraph"}

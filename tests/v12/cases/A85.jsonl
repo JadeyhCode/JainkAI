@@ -1,0 +1,4 @@
+{"id": "A85-0001", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify match parent", "expect": {"type": "contains", "value": ["match=parent node=rel_parent+", "count=1"]}, "judge": "contains_v1", "source": "ugraph-match"}
+{"id": "A85-0002", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify match nope", "expect": {"type": "contains", "value": ["count=0"]}, "judge": "contains_v1", "source": "ugraph-match"}
+{"id": "A85-0003", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify match list", "expect": {"type": "contains", "value": ["node=type_list"]}, "judge": "contains_v1", "source": "ugraph-match"}
+{"id": "A85-0004", "split": "holdout", "prompt": "::gunify load tests/v16/golden.graph\n::gunify match run0", "expect": {"type": "contains", "value": ["node=run0"]}, "judge": "contains_v1", "source": "ugraph-match"}

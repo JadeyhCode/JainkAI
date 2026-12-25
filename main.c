@@ -26,11 +26,15 @@
 #include "paper.h"      /* §6.638/§6.678 读论文：::paper（纯文本 + PDF） */
 #include "net.h"        /* §6.680 联网检索（默认关）：::net */
 #include "tool.h"       /* 外部工具（本地大模型，默认关）：::tool —— 只显示/只记账，不进图 */
+#include "v12tool.h"     /* v0.12a：本地结构化工具协议（A4） */
+#include "v12constraint.h" /* v0.12a：结构化约束变换（A5） */
+#include "v13plan.h"     /* v0.13d：多步工具链 */
 #include "web.h"        /* 网页搜索（默认关，复用 ::net 的门）：::web —— 只抽标题/链接/摘要，一律待证 */
 #include "english.h"    /* 英语问 ⇒ 英语答（只做是非问；中文不碰） */
 #include "symtool.h"    /* §6.988 自省/自修改：::sym */
 #include "effect.h"      /* §7.074 P1 效果执行器（schema post 数据） */
 #include "induce.h"      /* §7.085 P3 行为归纳（只建议 + 待证） */
+#include "sdr_cmd.h"     /* v0.17pre：SDR + 联想记忆 */
 #include "cmp.h"        /* §7.088 P1 比较/时间线（::cmp） */
 #include "path.h"       /* §7.090 类型化路径相似（::pathsim/::pathsig） */
 #include "ir.h"         /* §7.097 P4 IR 边界（::ir，只读） */
@@ -621,6 +625,15 @@ typedef enum {
     CMD_INTROSPECT,
     CMD_GNEED,
     CMD_GQUAD,
+    CMD_V12TOOL,
+    CMD_V12CON,
+    CMD_UTERM,
+    CMD_UPROVE,
+    CMD_GPLAN,
+    CMD_GTRANSFER,
+    CMD_GEMERGE,
+    CMD_GUNIFY,
+    CMD_ULAB,
     CMD_GTERM,
     CMD_GSELF,
     CMD_GIMPROVE,
@@ -636,6 +649,7 @@ typedef enum {
     CMD_GSLD,
     CMD_GRES,
     CMD_GLEARN,
+    CMD_GSDR,
     CMD_GBRIDGE,
     CMD_RELEASECHECK,
     CMD_OLDMODEL,
@@ -915,7 +929,9 @@ static const CmdDef CMDS[] = {
     { "episode", "set <id> <项...>|show <id>|stats", 1, "基本",
       "episode（v0.09h §13.1）：::episode set e1 猫 鱼；[集:..]/[集项:..] 普通标记；show/stats；只读记录、不压缩；AIP_NOEPISODE=1 消融", CMD_EPISODE },
     { "glearn", NULL, 1, "基本",
-      "v0.11c 规则归纳：induce <谓词> | + f1,f2 ; - f1；无一致假设返回 unknown；AIP_NOLEARN=1 消融", CMD_GLEARN },
+      "v0.11c/v0.16c 规则归纳与主动学习：induce|curve|cv|tohorn|revise <谓词> | + f1,f2 ; - f1 [|| 留出]；active new|compose|name|head|derive|extract|teach|ask|plan|discover|invent|predict|auto|cautious|adapt|compare|transfer|save|load|drop|export；无一致假设返回 unknown；AIP_NOLEARN=1 消融", CMD_GLEARN },
+    { "sdr", NULL, 1, "基本",
+      "v0.17pre 稀疏分布式联想记忆：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | logic <rule|fact|derive|findall|induce|check|list|stats> | logicsave|logicload <文件> | entail <learn|derive|list|stats> | discover <observe|build|verify|list|concepts|stats> | dynamics <learn|predict|stats> | causal <init|observe|do|next|check|stats> | plan <init|learn|goal|stats> | lang <teach|list|say> | decay | stats；逻辑为核心、语言为输出层；无神经网络", CMD_GSDR },
     { "gres", NULL, 1, "基本",
       "v0.11b 一阶二元归结：prove <goal> | <clause> ; ...；AIP_NORES=1 消融", CMD_GRES },
     { "gsld", NULL, 1, "基本",
@@ -944,6 +960,24 @@ static const CmdDef CMDS[] = {
       "v0.11a 行为库自描述：把宏读成 behavior(...) 项；AIP_NOSELF=1 消融", CMD_GSELF },
     { "gterm", NULL, 1, "基本",
       "v0.11a 函数符号/嵌套项：parse <term>；unify <a> = <b>（occurs check）；AIP_NOTERM=1 消融", CMD_GTERM },
+    { "gtransfer", NULL, 1, "基本",
+      "v0.13c 跨域归纳一致性：P1 | examples || P2 | examples；只比较规则形状，不做特征迁移", CMD_GTRANSFER },
+    { "emerge", "<induce|name> ...", 1, "基本",
+      "v0.15b 关系涌现：induce rel(a,b);... 从两步路径提出 rel+ 候选；name rel+ new", CMD_GEMERGE },
+    { "gunify", "<add|show|audit|save|load>", 1, "基本",
+      "v0.16a 统一 typed graph：add node/edge、show、audit、save/load", CMD_GUNIFY },
+    { "lab", "<task|code|test|run|failure|patch>", 1, "基本",
+      "v0.17a 代码实验室图 IR：task/code/test/run/failure/patch", CMD_ULAB },
+    { "gplan", NULL, 1, "基本",
+      "v0.13d 多步工具链：run add 2 3 | mul $ 4；$ 为上一步结果；AIP_NOGPLAN=1 消融", CMD_GPLAN },
+    { "uprove", NULL, 1, "基本",
+      "v0.13b 统一证明入口：prove <goal> | <clauses/rules>；含 :- 走 SLD，否则归结", CMD_UPROVE },
+    { "uterm", NULL, 1, "基本",
+      "v0.13a 统一 term 门面：encode|decode|kind|roundtrip list|nat；AIP_NOUTERM=1 消融", CMD_UTERM },
+    { "v12con", NULL, 1, "基本",
+      "v0.12a 结构化约束变换：apply {text,prefix,suffix,max_chars,must_include} | check；A5，不是 NL 生成", CMD_V12CON },
+    { "v12tool", NULL, 1, "基本",
+      "v0.12a 本地结构化工具：list | call add {\"a\":2,\"b\":3} | upper {\"s\":\"abc\"}；不接外部模型", CMD_V12TOOL },
     { "gquad", NULL, 1, "基本",
       "v0.11pre 二次求根符号推导：derive | check a b c；不预置公式；AIP_NOQUAD=1 消融", CMD_GQUAD },
     { "gneed", NULL, 1, "基本",
@@ -7012,7 +7046,15 @@ int main(int argc, char **argv) {
             case CMD_GLEARN: {
                 const char *arg = strchr(cmd, ' ');
                 if (arg) while (*arg == ' ') arg++;
+                ilb_install();
+                il_sdr_install(sdr_active_hook);
                 learn_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_GSDR: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                sdr_cmd(arg ? arg : "");
                 continue;
             }
             case CMD_GRES: {
@@ -7099,6 +7141,60 @@ int main(int argc, char **argv) {
                 term_cmd(arg ? arg : "");
                 continue;
             }
+            case CMD_GTRANSFER: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                gtransfer_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_ULAB: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                lab_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_GUNIFY: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                ug_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_GEMERGE: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                emerge_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_GPLAN: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                gplan_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_UPROVE: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                uprove_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_UTERM: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                uterm_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_V12CON: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                v12con_cmd(arg ? arg : "");
+                continue;
+            }
+            case CMD_V12TOOL: {
+                const char *arg = strchr(cmd, ' ');
+                if (arg) while (*arg == ' ') arg++;
+                v12tool_cmd(arg ? arg : "");
+                continue;
+            }
             case CMD_GQUAD: {
                 const char *arg = strchr(cmd, ' ');
                 if (arg) while (*arg == ' ') arg++;
@@ -7154,7 +7250,20 @@ int main(int argc, char **argv) {
             case CMD_GMETA: {
                 const char *arg = strchr(cmd, ' ');
                 if (arg) while (*arg == ' ') arg++;
-                meta_cmd(arg ? arg : "");
+                if (arg && strncmp(arg, "run ", 4) == 0) {
+                    const char *p = arg + 4;
+                    if (strncmp(p, "algebra", 7) == 0) { printf("[gmeta] exec=algebra source=gmeta\n"); quad_cmd("derive"); }
+                    else if (strncmp(p, "term ", 5) == 0) {
+                        char sub[600]; snprintf(sub, sizeof sub, "typecheck %s", p + 5);
+                        printf("[gmeta] exec=term source=gmeta\n"); uterm_cmd(sub);
+                    } else if (strncmp(p, "prove ", 6) == 0) { printf("[gmeta] exec=proof source=gmeta\n"); uprove_cmd(p); }
+                    else if (strncmp(p, "tool ", 5) == 0) {
+                        char sub[1024]; snprintf(sub, sizeof sub, "run %s", p + 5);
+                        printf("[gmeta] exec=toolchain source=gmeta\n"); gplan_cmd(sub);
+                    } else if (strncmp(p, "transfer ", 9) == 0) { printf("[gmeta] exec=transfer source=gmeta\n"); gtransfer_cmd(p + 9); }
+                    else if (strncmp(p, "emerge ", 7) == 0) { printf("[gmeta] exec=emerge source=gmeta\n"); emerge_cmd(p + 7); }
+                    else printf("[gmeta] exec=unknown reason=no_route source=gmeta\n");
+                } else meta_cmd(arg ? arg : "");
                 continue;
             }
             case CMD_GSCALE: {

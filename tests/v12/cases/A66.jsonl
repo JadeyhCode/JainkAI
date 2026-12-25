@@ -1,0 +1,8 @@
+{"id": "A66-0001", "split": "dev", "prompt": "::gunify plan add 2 3 | mul $ 4\n::gunify show", "expect": {"type": "contains", "value": ["kind=task", "kind=step", "kind=tool"]}, "judge": "contains_v1", "source": "ugraph-plan"}
+{"id": "A66-0002", "split": "dev", "prompt": "::gunify plan add 2 3 | mul $ 4\n::gunify plan-replay plan0", "expect": {"type": "contains", "value": ["steps=2", "tools=2", "next=1"]}, "judge": "contains_v1", "source": "ugraph-plan"}
+{"id": "A66-0003", "split": "dev", "prompt": "::gunify plan add 2 3 | mul $ 4\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-plan"}
+{"id": "A66-0004", "split": "dev", "prompt": "::gunify plan add 2 3 | mul $ 4", "expect": {"type": "contains", "value": ["plan_run=0", "steps=2"]}, "judge": "contains_v1", "source": "ugraph-plan"}
+{"id": "A66-0005", "split": "dev", "prompt": "::gunify plan add 1", "expect": {"type": "contains", "value": ["steps=1"]}, "judge": "contains_v1", "source": "ugraph-plan"}
+{"id": "A66-0006", "split": "dev", "prompt": "::gunify plan-replay nope", "expect": {"type": "contains", "value": ["status=missing"]}, "judge": "contains_v1", "source": "ugraph-plan"}
+{"id": "A66-0007", "split": "dev", "prompt": "::gunify plan add 2 3\n::gunify plan mul 4 5", "expect": {"type": "contains", "value": ["plan_run=1"]}, "judge": "contains_v1", "source": "ugraph-plan"}
+{"id": "A66-0008", "split": "holdout", "prompt": "::gunify plan add 2 3 | mul $ 4\n::gunify plan-replay plan0\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-plan"}

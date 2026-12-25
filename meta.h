@@ -50,6 +50,15 @@ static inline int gm_selftest(void) {
     return ok;
 }
 
+static inline const char *meta_route_name(const char *t, const char **why, double *conf) {
+    if (strstr(t, "ax^2") || strstr(t, "求根") || strstr(t, "discriminant")) { *why="quadratic_signature"; *conf=0.95; return "algebra"; }
+    if (strstr(t, "||")) { *why="two_domain_separator"; *conf=0.90; return "transfer"; }
+    if (strstr(t, ":-") || strstr(t, "~") || strstr(t, " v ")) { *why="clause_or_rule"; *conf=0.95; return "proof"; }
+    if (strstr(t, "cons(") || strstr(t, "nil") || strstr(t, "succ(") || strstr(t, "grammar(") || strstr(t, "program(") || strstr(t, "graph(")) { *why="term_constructor"; *conf=0.90; return "term"; }
+    if (strstr(t, " | ")) { *why="pipe_chain"; *conf=0.85; return "toolchain"; }
+    *why="no_signature"; *conf=0.30; return "unknown";
+}
+
 static inline void meta_cmd(const char *arg) {
     if (!meta_enabled()) { printf("[gmeta] 关（AIP_NOMETA=1）\n"); return; }
     if (!arg || !*arg) {
@@ -61,6 +70,12 @@ static inline void meta_cmd(const char *arg) {
         if (sscanf(arg + 7, "%d %d", &d, &c) != 2) { printf("[gmeta] 用法：choose d c\n"); return; }
         GMetaChoice ch = gm_choose(d, c);
         printf("[gmeta] strategy=%s budget=%d difficulty=%d confidence=%d\n", gm_name(ch.s), ch.budget, d, c);
+        return;
+    }
+    if (strncmp(arg, "route ", 6) == 0) {
+        const char *why = NULL; double conf = 0;
+        const char *strategy = meta_route_name(arg + 6, &why, &conf);
+        printf("[gmeta] route strategy=%s why=%s confidence=%.2f source=gmeta\n", strategy, why, conf);
         return;
     }
     if (strcmp(arg, "selftest") == 0) {

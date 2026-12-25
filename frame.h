@@ -862,6 +862,8 @@ static inline int fr_match_ask(const Frame *fr, const FrTemplates *T, size_t ti,
 static inline char *fr_generate_one(AI *ai, FrameSet *fs, Token *const *words, size_t n,
                                     int *used_relay, const int *origin,
                                     char **fall_out, FrTrace *tr) {
+    const char *vs = getenv("AIP_V12SAFE");
+    if (vs && vs[0] == '1') return NULL;   /* v0.12 安全档：不用帧模板补开放谓词 */
     if (!ai || !fs || !words || n == 0) return NULL;
     for (size_t i = 0; i < fs->n_fr; ++i) {
         Frame *fr = &fs->fr[i];

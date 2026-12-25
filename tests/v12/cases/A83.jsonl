@@ -1,0 +1,4 @@
+{"id": "A83-0001", "split": "dev", "prompt": "::gunify task demo\n::gunify step task0 add\n::gunify task-replay task0", "expect": {"type": "contains", "value": ["steps=1", "tools=1"]}, "judge": "contains_v1", "source": "ugraph-task-replay"}
+{"id": "A83-0002", "split": "dev", "prompt": "::gunify task-replay nope", "expect": {"type": "contains", "value": ["status=missing"]}, "judge": "contains_v1", "source": "ugraph-task-replay"}
+{"id": "A83-0003", "split": "dev", "prompt": "::gunify task demo\n::gunify step task0 add\n::gunify step task0 mul\n::gunify task-replay task0", "expect": {"type": "contains", "value": ["steps=2"]}, "judge": "contains_v1", "source": "ugraph-task-replay"}
+{"id": "A83-0004", "split": "holdout", "prompt": "::gunify task demo\n::gunify task-replay task0", "expect": {"type": "contains", "value": ["steps=0"]}, "judge": "contains_v1", "source": "ugraph-task-replay"}

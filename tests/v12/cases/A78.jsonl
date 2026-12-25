@@ -1,0 +1,5 @@
+{"id": "A78-0001", "split": "dev", "prompt": "::gunify task demo\n::gunify step task0 add\n::gunify show", "expect": {"type": "contains", "value": ["kind=task", "kind=step", "kind=tool"]}, "judge": "contains_v1", "source": "ugraph-task"}
+{"id": "A78-0002", "split": "dev", "prompt": "::gunify task demo\n::gunify step task0 add\n::gunify neighbors task0", "expect": {"type": "contains", "value": ["out=step1", "count=1"]}, "judge": "contains_v1", "source": "ugraph-task"}
+{"id": "A78-0003", "split": "dev", "prompt": "::gunify step t0 add", "expect": {"type": "contains", "value": ["status=missing_task"]}, "judge": "contains_v1", "source": "ugraph-task"}
+{"id": "A78-0004", "split": "dev", "prompt": "::gunify task demo\n::gunify step task0 add\n::gunify audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "ugraph-task"}
+{"id": "A78-0005", "split": "holdout", "prompt": "::gunify task demo\n::gunify step task0 mul\n::gunify find step", "expect": {"type": "contains", "value": ["find=step count=1"]}, "judge": "contains_v1", "source": "ugraph-task"}

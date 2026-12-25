@@ -1,0 +1,5 @@
+{"id": "A59-0001", "split": "dev", "prompt": "::gmeta run emerge induce parent(a,b); parent(b,c)", "expect": {"type": "contains", "value": ["exec=emerge", "candidate=parent+(a,c)"]}, "judge": "contains_v1", "source": "gmeta-emerge"}
+{"id": "A59-0002", "split": "dev", "prompt": "::gmeta run emerge induce parent(a,b); parent(b,c)\n::gmeta run emerge validate parent+", "expect": {"type": "contains", "value": ["exec=emerge", "valid=1"]}, "judge": "contains_v1", "source": "gmeta-emerge"}
+{"id": "A59-0003", "split": "dev", "prompt": "::gmeta run emerge load tests/v15/golden.graph\n::gmeta run emerge audit", "expect": {"type": "contains", "value": ["audit=pass"]}, "judge": "contains_v1", "source": "gmeta-emerge"}
+{"id": "A59-0004", "split": "dev", "prompt": "::gmeta run emerge nope", "expect": {"type": "contains", "value": ["未知子命令"]}, "judge": "contains_v1", "source": "gmeta-emerge"}
+{"id": "A59-0005", "split": "holdout", "prompt": "::gmeta run emerge induce link(a,b); link(b,c)", "expect": {"type": "contains", "value": ["candidate=link+(a,c)"]}, "judge": "contains_v1", "source": "gmeta-emerge"}

@@ -1,0 +1,12 @@
+{"id": "A28-0001", "split": "dev", "prompt": "::gquad refute 求根公式是 x=b/a", "expect": {"type": "contains", "value": ["status=refuted", "evidence="]}, "judge": "contains_v1", "source": "quad-refute"}
+{"id": "A28-0002", "split": "dev", "prompt": "::gquad refute 求根公式是 (-b+sqrt(b*b-4*a*c))/(2*a)", "expect": {"type": "contains", "value": ["status=accepted"]}, "judge": "contains_v1", "source": "quad-refute"}
+{"id": "A28-0003", "split": "dev", "prompt": "::gquad refute 求根公式是 -b/(2*a)", "expect": {"type": "contains", "value": ["status=refuted"]}, "judge": "contains_v1", "source": "quad-refute"}
+{"id": "A28-0004", "split": "dev", "prompt": "::gquad refute x=42 是唯一解", "expect": {"type": "contains", "value": ["status=refuted"]}, "judge": "contains_v1", "source": "quad-refute"}
+{"id": "A28-0005", "split": "dev", "prompt": "::gquad refute a=0", "expect": {"type": "contains", "value": ["status=rejected", "invalid_premise"]}, "judge": "contains_v1", "source": "quad-refute"}
+{"id": "A28-0006", "split": "dev", "prompt": "::gquad refute 判别式=-1", "expect": {"type": "contains", "value": ["status=refuted"]}, "judge": "contains_v1", "source": "quad-refute"}
+{"id": "A28-0007", "split": "dev", "prompt": "::gquad refute 猫 是 动物", "expect": {"type": "contains", "value": ["context accepted=0 refuted=0 rejected=0 ignored=1"]}, "judge": "contains_v1", "source": "quad-refute"}
+{"id": "A28-0008", "split": "dev", "prompt": "::gquad refute 求根公式是 x=b/a; 猫 是 动物", "expect": {"type": "contains", "value": ["refuted=1", "ignored=1"]}, "judge": "contains_v1", "source": "quad-refute"}
+{"id": "A28-0009", "split": "holdout", "prompt": "::gquad refute 求根公式是 (-b-sqrt(b*b-4*a*c))/(2*a)", "expect": {"type": "contains", "value": ["status=accepted"]}, "judge": "contains_v1", "source": "quad-refute"}
+{"id": "A28-0010", "split": "holdout", "prompt": "::gquad refute a = 0", "expect": {"type": "contains", "value": ["status=rejected"]}, "judge": "contains_v1", "source": "quad-refute"}
+{"id": "A28-0011", "split": "holdout", "prompt": "::gquad refute 求根公式是 x=c/a", "expect": {"type": "contains", "value": ["status=refuted"]}, "judge": "contains_v1", "source": "quad-refute"}
+{"id": "A28-0012", "split": "holdout", "prompt": "::gquad refute 废话; 求根公式是 x=b/a", "expect": {"type": "contains", "value": ["ignored=1", "refuted=1"]}, "judge": "contains_v1", "source": "quad-refute"}

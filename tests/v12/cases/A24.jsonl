@@ -1,0 +1,11 @@
+{"id": "A24-0001", "split": "dev", "prompt": "::uterm encode program q0,a,q1;q1,b,q2", "expect": {"type": "contains", "value": ["term=program(rule(q0,a,q1),rule(q1,b,q2))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A24-0002", "split": "dev", "prompt": "::uterm encode program q0,x,q1", "expect": {"type": "contains", "value": ["term=program(rule(q0,x,q1))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A24-0003", "split": "dev", "prompt": "::uterm decode program program(rule(q0,a,q1),rule(q1,b,q2))", "expect": {"type": "contains", "value": ["rules=q0,a,q1;q1,b,q2"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A24-0004", "split": "dev", "prompt": "::uterm decode program program(rule(q0,a,q1))", "expect": {"type": "contains", "value": ["rules=q0,a,q1"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A24-0005", "split": "dev", "prompt": "::uterm kind rule(q0,a,q1)", "expect": {"type": "contains", "value": ["kind=program"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A24-0006", "split": "dev", "prompt": "::uterm kind program(rule(q0,a,q1))", "expect": {"type": "contains", "value": ["kind=program"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A24-0007", "split": "dev", "prompt": "::uterm encode program bad", "expect": {"type": "contains", "value": ["reason=bad_program"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A24-0008", "split": "dev", "prompt": "::uterm decode program nope", "expect": {"type": "contains", "value": ["reason=bad_term"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A24-0009", "split": "holdout", "prompt": "::uterm encode program q0,z,q1", "expect": {"type": "contains", "value": ["term=program(rule(q0,z,q1))"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A24-0010", "split": "holdout", "prompt": "::uterm decode program program(rule(q1,a,q2))", "expect": {"type": "contains", "value": ["rules=q1,a,q2"]}, "judge": "contains_v1", "source": "uterm"}
+{"id": "A24-0011", "split": "holdout", "prompt": "::uterm kind rule(a,b,c)", "expect": {"type": "contains", "value": ["kind=program"]}, "judge": "contains_v1", "source": "uterm"}

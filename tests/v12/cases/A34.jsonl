@@ -1,0 +1,8 @@
+{"id": "A34-0001", "split": "dev", "prompt": "::gres prove Q(b) | eq(a,b) v Q(a) ; ~Q(b)", "expect": {"type": "contains", "value": ["paramod=4"]}, "judge": "contains_v1", "source": "paramod"}
+{"id": "A34-0002", "split": "dev", "prompt": "::gres prove Q(b) | ~Q(b) ; eq(a,b) v Q(a)", "expect": {"type": "contains", "value": ["paramod=4"]}, "judge": "contains_v1", "source": "paramod"}
+{"id": "A34-0003", "split": "dev", "prompt": "::gres prove Q(a) | P(a) ; ~P(?x) v Q(?x)", "expect": {"type": "contains", "value": ["paramod=0"]}, "judge": "contains_v1", "source": "paramod"}
+{"id": "A34-0004", "split": "dev", "prompt": "::gres prove Q(b) | eq(a,b) v Q(a) ; ~Q(b)", "expect": {"type": "contains", "value": ["status=unknown"]}, "judge": "contains_v1", "source": "paramod"}
+{"id": "A34-0005", "split": "dev", "prompt": "::uprove prove Q(b) | eq(a,b) v Q(a) ; ~Q(b)", "expect": {"type": "contains", "value": ["paramod=4"]}, "judge": "contains_v1", "source": "paramod"}
+{"id": "A34-0006", "split": "dev", "prompt": "::gres prove P(b) | eq(a,b) v P(a) ; ~P(b)", "expect": {"type": "contains", "value": ["paramod=4"]}, "judge": "contains_v1", "source": "paramod"}
+{"id": "A34-0007", "split": "holdout", "prompt": "::gres prove Q(c) | eq(a,b) v Q(c) ; ~Q(c)", "expect": {"type": "contains", "value": ["paramod=0"]}, "judge": "contains_v1", "source": "paramod"}
+{"id": "A34-0008", "split": "holdout", "prompt": "::gres prove Q(b) | eq(a,b) v Q(a) ; ~Q(b) ; P(x)", "expect": {"type": "contains", "value": ["paramod=4"]}, "judge": "contains_v1", "source": "paramod"}

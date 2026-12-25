@@ -1,0 +1,6 @@
+{"id": "A72-0001", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify find term", "expect": {"type": "contains", "value": ["find=term node=term0", "count=1"]}, "judge": "contains_v1", "source": "ugraph-query"}
+{"id": "A72-0002", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify find strategy", "expect": {"type": "contains", "value": ["count=0"]}, "judge": "contains_v1", "source": "ugraph-query"}
+{"id": "A72-0003", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify neighbors run0", "expect": {"type": "contains", "value": ["out=c0_0", "count=1"]}, "judge": "contains_v1", "source": "ugraph-query"}
+{"id": "A72-0004", "split": "dev", "prompt": "::gunify neighbors nope", "expect": {"type": "contains", "value": ["status=missing"]}, "judge": "contains_v1", "source": "ugraph-query"}
+{"id": "A72-0005", "split": "dev", "prompt": "::gunify load tests/v16/golden.graph\n::gunify neighbors sym_a", "expect": {"type": "contains", "value": ["in=rel_parent+", "count=1"]}, "judge": "contains_v1", "source": "ugraph-query"}
+{"id": "A72-0006", "split": "holdout", "prompt": "::gunify load tests/v16/golden.graph\n::gunify find relation", "expect": {"type": "contains", "value": ["find=relation node=rel_parent+"]}, "judge": "contains_v1", "source": "ugraph-query"}
