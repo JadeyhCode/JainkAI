@@ -13,9 +13,10 @@ static void check(int ok, const char *what) {
 }
 
 /* 固定数据生成器：训练 n 窗 + 留出 12 正例 + 6 显式反例 + 6 断链。 */
-static void gen(SDStore *s, int ntrain, uint64_t seed) {
+static void gen_range(SDStore *s, int begin, int end, int ntrain, uint64_t seed) {
+    /* 按与原生成器相同的随机序列步进，但只输出 [begin, end) 的窗口 */
     uint64_t st = seed;
-    for (int i = 0; i < ntrain + 24; ++i) {
+    for (int i = 0; i < end; ++i) {
         uint64_t ids[3];
         for (int k = 0; k < 3; ++k) {
             st = sdr_mix(st + k * 0x9e3779b97f4a7c15ull);
@@ -41,8 +42,12 @@ static void gen(SDStore *s, int ntrain, uint64_t seed) {
                      (unsigned long long)ids[0], (unsigned long long)ids[1],
                      (unsigned long long)ids[1], (unsigned long long)ids[2],
                      (unsigned long long)ids[0], (unsigned long long)ids[2]);
-        sd_observe(s, buf);
+        if (i >= begin) sd_observe(s, buf);
     }
+}
+
+static void gen(SDStore *s, int ntrain, uint64_t seed) {
+    gen_range(s, 0, ntrain + 24, ntrain, seed);
 }
 
 static SDHyp *target(SDStore *s) {
@@ -54,12 +59,14 @@ static SDHyp *target(SDStore *s) {
 
 int main(void) {
     SDStore full; sd_init(&full);
-    gen(&full, 12, 0x51a7e103u);
+    /* 严格先训练后留出：只把前 12 个窗口喂给 sd_build，留出 24 个窗口在 build 之后才观察 */
+    gen_range(&full, 0, 12, 12, 0x51a7e103u);
     sd_build(&full);
     SDHyp *h = target(&full);
     check(h != NULL, "完整系统发现目标结构");
     if (!h) { printf("sdr_ablation: FAIL\n"); return 1; }
     uint64_t from = full.w[11].id;
+    gen_range(&full, 12, 36, 12, 0x51a7e103u);
     sd_verify(&full, from);
     int sup_full = (int)h->support, con_full = (int)h->contradiction;
     printf("  full: sup=%d contra=%d preds=%u\n", sup_full, con_full, h->predictions);
