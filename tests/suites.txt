@@ -629,3 +629,4 @@ sdr_loop_eval|sh tools/sdr_loop_eval_check.sh
 sdr_causal_ablation|sh tools/sdr_causal_ablation_check.sh
 sdr_closed|sh tools/sdr_closed_check.sh
 sdr_multiseed|sh tools/sdr_multiseed_check.sh
+sdr_mediate|sh tools/sdr_mediate_check.sh
