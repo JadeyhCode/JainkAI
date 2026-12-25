@@ -114,3 +114,11 @@ printf '%s\n' "$out" | grep -q 'plan init nbits=8 nact=4'
 printf '%s\n' "$out" | grep -q 'plan result found=1 mode=model'
 printf '%s\n' "$out" | grep -q 'plan result found=0 mode=greedy'
 echo 'PASS sdr_cmd（::sdr plan 模型规划 vs 贪心）'
+
+# 多跳中介分解与宏概念自动归纳端到端
+out=$(printf '::sdr mediate init 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 0 0 0\n::sdr mediate learn 0 0 0\n::sdr mediate learn 0 0 0\n::sdr mediate learn 0 0 0\n::sdr mediate learn 0 0 0\n::sdr mediate learn 0 0 0\n::sdr mediate nested 0 1 1 1\n::sdr mediate nested 0 1 1 1\n::sdr mediate nested 0 1 0 0\n::sdr mediate nested 0 1 0 0\n::sdr mediate nested 0 0 1 1\n::sdr mediate nested 0 0 1 1\n::sdr mediate nested 0 0 0 0\n::sdr mediate nested 0 0 0 0\n::sdr mediate decomp 0\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'mediate decomp type=2 best_m=0 TE=1.000 DE=0.000 IE=1.000'
+echo 'PASS sdr_cmd（::sdr mediate 完全中介分解）'
+out=$(printf '::sdr macro2 init 3 3\n::sdr macro2 traj 0,1,2,3,4,5\n::sdr macro2 traj 0,1,2,3,4,5\n::sdr macro2 traj 0,1,2,3,4,5\n::sdr macro2 stats\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -qE 'macro2 total=[1-9][0-9]* active=[1-9]'
+echo 'PASS sdr_cmd（::sdr macro2 自动归纳）'

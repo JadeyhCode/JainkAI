@@ -16,6 +16,8 @@
 #include "sdr_causal.h"
 #include "sdr_plan.h"
 #include "sdr_macro.h"
+#include "sdr_mediate.h"
+#include "sdr_macro2.h"
 
 typedef struct {
     Am mem;
@@ -32,6 +34,9 @@ typedef struct {
     CAStore causal;
     PLMem plan;
     MacroStore macro;
+    MDStore mediate;
+    Macro2Store macro2;
+    int mediate_ready, macro2_ready;
     int causal_ready, plan_ready;
     int ready;
 } SdrCtx;
@@ -442,6 +447,101 @@ static inline void sdr_cmd(const char *arg) {
         }
         if (!strcmp(sub, "stats")) {
             printf("[sdr] plan obs=%d rules=%d\n", g_sdr.plan.online_obs, g_sdr.plan.nrules);
+            return;
+        }
+        return;
+    }
+
+
+    if (!strcmp(op, "mediate")) {
+        const char *rest = arg;
+        while (*rest && *rest != ' ' && *rest != '\t') rest++;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        char sub[16] = {0};
+        if (sscanf(rest, "%15s", sub) < 1) { puts("[sdr] mediate 用法：init <nm> <ny> | learn <x> <m串> <y串> | nested <m> <x> <mv> <y串> | decomp <y> | stats"); return; }
+        if (!strcmp(sub, "init")) {
+            int nm = 1, ny = 1; sscanf(rest, "%*s %d %d", &nm, &ny);
+            md_init(&g_sdr.mediate, nm, ny); g_sdr.mediate_ready = 1;
+            printf("[sdr] mediate init nm=%d ny=%d\n", g_sdr.mediate.nm, g_sdr.mediate.ny);
+            return;
+        }
+        if (!g_sdr.mediate_ready) { puts("[sdr] mediate not_init"); return; }
+        if (!strcmp(sub, "learn")) {
+            int x = 0; char ms[32] = {0}, ys[32] = {0};
+            if (sscanf(rest, "%*s %d %31s %31s", &x, ms, ys) < 3) { puts("[sdr] mediate learn parse error"); return; }
+            int mv[MD_MAXM] = {0}, yv[MD_MAXY] = {0};
+            for (int i = 0; ms[i] && i < MD_MAXM; ++i) mv[i] = ms[i] == '1';
+            for (int i = 0; ys[i] && i < MD_MAXY; ++i) yv[i] = ys[i] == '1';
+            md_record(&g_sdr.mediate, x, mv, yv);
+            printf("[sdr] mediate learn records=%u\n", g_sdr.mediate.total_records);
+            return;
+        }
+        if (!strcmp(sub, "nested")) {
+            int m, x, mv, pos = 0; char ys[32] = {0};
+            if (sscanf(rest, "%*s %d %d %d %31s", &m, &x, &mv, ys) < 4) { puts("[sdr] mediate nested parse error"); return; }
+            (void)pos;
+            int yv[MD_MAXY] = {0};
+            for (int i = 0; ys[i] && i < MD_MAXY; ++i) yv[i] = ys[i] == '1';
+            md_record_nested(&g_sdr.mediate, m, x, mv, yv);
+            printf("[sdr] mediate nested records=%u\n", g_sdr.mediate.total_nested);
+            return;
+        }
+        if (!strcmp(sub, "decomp")) {
+            int y = 0; sscanf(rest, "%*s %d", &y);
+            MDDecomp d = md_decompose(&g_sdr.mediate, y);
+            printf("[sdr] mediate decomp type=%d best_m=%d TE=%.3f DE=%.3f IE=%.3f\n",
+                   (int)d.type, d.best_m, d.te, d.de, d.ie);
+            return;
+        }
+        if (!strcmp(sub, "stats")) {
+            printf("[sdr] mediate records=%u nested=%u\n", g_sdr.mediate.total_records, g_sdr.mediate.total_nested);
+            return;
+        }
+        return;
+    }
+    if (!strcmp(op, "macro2")) {
+        const char *rest = arg;
+        while (*rest && *rest != ' ' && *rest != '\t') rest++;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        char sub[16] = {0};
+        if (sscanf(rest, "%15s", sub) < 1) { puts("[sdr] macro2 用法：init <min_len> <min_freq> | traj <act1,act2,...> | prune <min_util> | goal <start_hex> <gm> <gv> <depth> | stats"); return; }
+        if (!strcmp(sub, "init")) {
+            int ml = 3, mf = 3; sscanf(rest, "%*s %d %d", &ml, &mf);
+            m2_init(&g_sdr.macro2, ml, (uint32_t)mf); g_sdr.macro2_ready = 1;
+            printf("[sdr] macro2 init min_len=%d min_freq=%d\n", g_sdr.macro2.min_len, (int)g_sdr.macro2.min_freq);
+            return;
+        }
+        if (!g_sdr.macro2_ready) { puts("[sdr] macro2 not_init"); return; }
+        if (!strcmp(sub, "traj")) {
+            const char *t = rest; while (*t && *t != ' ' && *t != '\t') t++; while (*t == ' ' || *t == '\t') t++;
+            int seq[512], n = 0;
+            for (const char *p = t; *p && n < 512; ) {
+                if (*p >= '0' && *p <= '9') { int v = 0; while (*p >= '0' && *p <= '9') { v = v * 10 + (*p - '0'); p++; } seq[n++] = v; }
+                else p++;
+            }
+            int added = m2_learn_traj(&g_sdr.macro2, seq, n);
+            int act = 0; for (int i = 0; i < g_sdr.macro2.nm; ++i) if (g_sdr.macro2.m[i].active) act++;
+            printf("[sdr] macro2 traj n=%d added=%d active=%d total=%d\n", n, added, act, g_sdr.macro2.nm);
+            return;
+        }
+        if (!strcmp(sub, "prune")) {
+            double mu = 2.0; sscanf(rest, "%*s %lf", &mu);
+            int pr = m2_prune(&g_sdr.macro2, mu);
+            printf("[sdr] macro2 prune removed=%d total_pruned=%d\n", pr, g_sdr.macro2.pruned_total);
+            return;
+        }
+        if (!strcmp(sub, "goal")) {
+            unsigned st = 0, gm = 0, gv = 0; int depth = 3, usem = 1;
+            sscanf(rest, "%*s %x %x %x %d %d", &st, &gm, &gv, &depth, &usem);
+            if (!g_sdr.plan_ready) { puts("[sdr] macro2 goal needs ::sdr plan init/learn first"); return; }
+            Macro2Result r = m2_plan(&g_sdr.macro2, &g_sdr.plan, st, gm, gv, 0, 0, depth, 12000, usem);
+            printf("[sdr] macro2 goal found=%d steps=%d macros_used=%d sim=%d\n",
+                   r.found, r.nact, r.macros_used, r.simulated);
+            return;
+        }
+        if (!strcmp(sub, "stats")) {
+            int act = 0; for (int i = 0; i < g_sdr.macro2.nm; ++i) if (g_sdr.macro2.m[i].active) act++;
+            printf("[sdr] macro2 total=%d active=%d pruned=%d\n", g_sdr.macro2.nm, act, g_sdr.macro2.pruned_total);
             return;
         }
         return;
