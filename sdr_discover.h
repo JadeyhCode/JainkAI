@@ -344,11 +344,12 @@ static inline int sd_build(SDStore *s) {
     c->store = s;
     /* 同构条件：即使精确对象拓扑不同，只要「变量共享拓扑」相同，
      * 就归为同一结构假设。用变量化后的规则（而非具体对象 ID）作二次聚类。 */
-    char proto[SD_GRP][512];
-    int pn[SD_GRP], pwid[SD_GRP][SD_GRPMAX];
+    char (*proto)[512] = (char (*)[512])calloc((size_t)SD_GRP, sizeof *proto);
+    int *pn = (int *)calloc((size_t)SD_GRP, sizeof *pn);
+    int (*pwid)[SD_GRPMAX] = (int (*)[SD_GRPMAX])calloc((size_t)SD_GRP * SD_GRPMAX, sizeof **pwid);
+    if (!proto || !pn || !pwid) { free(cp); free(proto); free(pn); free(pwid); return 0; }
     int nproto = 0;
-    memset(pn, 0, sizeof pn);
-    memset(pwid, 0, sizeof pwid);
+
     /* 先把所有窗口的极小结构样本按「结构原型」聚类，再按原型分组做反合一。
      * 这样同一结构在不同对象 ID 下会汇总到同一组，而不是被具体对象签名拆散。 */
     for (int i = 0; i < s->nw; ++i) {
@@ -398,6 +399,7 @@ static inline int sd_build(SDStore *s) {
         }
     }
     free(cp);
+    free(proto); free(pn); free(pwid);
     return created;
 }
 

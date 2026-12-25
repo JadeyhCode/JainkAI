@@ -206,6 +206,16 @@ int main(void) {
         }
         (void)pass16_a; (void)pass16_sa;
     }
+    /* 验证生产接口 lr_derive 修复：单前提规则对 4 位事实可直接推出 */
+    {
+        LrStore chk; memset(&chk, 0, sizeof chk);
+        lr_learn(&chk, "b0(?x) => out(?x)");
+        LAtom pre[4];
+        lr_parse_atom("b0(o5)", &pre[0]); lr_parse_atom("b1(o5)", &pre[1]);
+        lr_parse_atom("~b2(o5)", &pre[2]); lr_parse_atom("~b3(o5)", &pre[3]);
+        LAtom out; int rid = -1;
+        if (!lr_derive(&chk, pre, 4, &out, &rid, NULL) || strcmp(out.pred, "out")) return 1;
+    }
     if (pass16_f == 32 && pass16_sf == 32) {
         printf("PASS head_to_head（同任务集同预算对照完成；预算16时两侧均 32/32）\n");
         return 0;

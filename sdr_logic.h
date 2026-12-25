@@ -335,7 +335,7 @@ static inline int lr_inst_con(const LRule *r, const LBind *b, LAtom *out) {
 
 /* 前提与规则前提的排列一致化（合取可交换）。 */
 static inline int lr_unify_rec(const LRule *r, const LAtom *pre, int np, int k, int used, LBind *b) {
-    if (k == np) return 1;
+    if (k == r->np) return 1;   /* 规则前提全部绑定完毕；np 是查询事实数（可多于规则前提） */
     for (int i = 0; i < np; ++i) {
         if (used & (1 << i)) continue;
         LBind nb = *b;
@@ -350,21 +350,18 @@ static inline int lr_unify_rec(const LRule *r, const LAtom *pre, int np, int k, 
 
 /* 联想检索：用前提结构的 SDR 找最相似的规则，合一成功后实例化结论。
  * 返回 1=推出，0=没有规则匹配（不猜测）。 */
-static inline int lr_derive(LrStore *st, const LAtom *pre, int np, LAtom *out,
-                            int *rid, double *simout) {
-    if (!st || !out || np <= 0 || np > LR_MAXP) return 0;
-    Sdr q0, q1;
-    lr_schema(pre, np, 1, &q0);   /* 纯结构 */
-    lr_schema(pre, np, 0, &q1);   /* 保留常量 */
-    int cand[LR_MAX];
-    double sc[LR_MAX];
+/* 候选收集：把可尝试的前提数限制在 want_np（0 表示全部 <= np）。 */
+static inline int lr_collect_cand(LrStore *st, const Sdr *q0, const Sdr *q1, int np,
+                                  int want_np, int *cand, double *sc) {
     int nc = 0;
     for (int i = 0; i < st->n; ++i) {
-        if (st->r[i].np != np) continue;
-        double s0 = sdr_sim(&q0, &st->r[i].lhs_struct);
-        double s1 = sdr_sim(&q1, &st->r[i].lhs);
+        int rnp = st->r[i].np;
+        if (rnp <= 0 || rnp > np) continue;
+        if (want_np > 0 && rnp != want_np) continue;
+        double s0 = sdr_sim(q0, &st->r[i].lhs_struct);
+        double s1 = sdr_sim(q1, &st->r[i].lhs);
         double s = s0 > s1 ? s0 : s1;
-        if (s < LR_THRESH) continue;
+
         int j = nc;
         while (j > 0 && sc[j - 1] < s) {
             sc[j] = sc[j - 1];
@@ -375,6 +372,12 @@ static inline int lr_derive(LrStore *st, const LAtom *pre, int np, LAtom *out,
         cand[j] = i;
         nc++;
     }
+    return nc;
+}
+
+static inline int lr_try_cand(LrStore *st, const int *cand, int nc, const double *sc,
+                              const LAtom *pre, int np, LAtom *out, int *rid,
+                              double *simout) {
     for (int k = 0; k < nc; ++k) {
         const LRule *r = &st->r[cand[k]];
         LBind b;
@@ -386,6 +389,30 @@ static inline int lr_derive(LrStore *st, const LAtom *pre, int np, LAtom *out,
         if (rid) *rid = cand[k];
         if (simout) *simout = sc[k];
         return 1;
+    }
+    return 0;
+}
+
+/* 规则检索 + 合一推导：
+ *  1) 先用前提数完全相等的候选做精确结构匹配（只按 SDR 相似度排序，
+ *     不用 LR_THRESH 硬截断，避免正确结构在检索阶段被误拒）；
+ *  2) 若前提数相等仍无合一成功，再回退到「规则前提数是查询子集」（r->np < np），
+ *     允许查询携带额外上下文事实。
+ * 匹配合一由确定性 lr_unify_rec 决定，不成立不返回。 */
+static inline int lr_derive(LrStore *st, const LAtom *pre, int np, LAtom *out,
+                            int *rid, double *simout) {
+    if (!st || !out || np <= 0 || np > LR_MAXP) return 0;
+    Sdr q0, q1;
+    lr_schema(pre, np, 1, &q0);
+    lr_schema(pre, np, 0, &q1);
+    int cand[LR_MAX];
+    double sc[LR_MAX];
+    int nc = lr_collect_cand(st, &q0, &q1, np, np, cand, sc);
+    if (nc > 0 && lr_try_cand(st, cand, nc, sc, pre, np, out, rid, simout)) return 1;
+    /* 子集回退按前提数从多到少（np-1, np-2, ...）逐层尝试，优先利用更多上下文 */
+    for (int want = np - 1; want >= 1; --want) {
+        nc = lr_collect_cand(st, &q0, &q1, np, want, cand, sc);
+        if (nc > 0 && lr_try_cand(st, cand, nc, sc, pre, np, out, rid, simout)) return 1;
     }
     return 0;
 }
