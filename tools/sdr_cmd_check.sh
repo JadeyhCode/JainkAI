@@ -150,3 +150,10 @@ printf '%s\n' "$out" | grep -q 'sym demo learned_rules=[1-9]'
 printf '%s\n' "$out" | grep -q 'sym demo plan found=1'
 printf '%s\n' "$out" | grep -q 'sym demo done ok=1'
 echo 'PASS sdr_cmd（::sdr sym 自主归纳规则与符号规划演示）'
+# 阶段 A/B/C 新命令面
+for sub in exp xfer ongoing; do
+    out=$(printf '::sdr sym %s\n::quit\n' "$sub" | "$BIN" --model model.bin 2>&1)
+    printf '%s\n' "$out" | grep -q "sym $sub done ok=1"
+done
+echo 'PASS sdr_cmd（::sdr sym exp/xfer/ongoing 阶段 A/B/C 命令面）'
+
