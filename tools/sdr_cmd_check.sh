@@ -143,3 +143,10 @@ out=$(printf '::sdr drift run 257\n::sdr drift ablate 257\n::quit\n' | "$BIN" --
 printf '%s\n' "$out" | grep -qE 'drift run done alive=1 steps=[0-9]+ charge_recover=[1-9][0-9]+ doors_reopen=[2-9]'
 printf '%s\n' "$out" | grep -qE 'drift ablate done alive=1 steps=[0-9]+ charge_recover=0 doors_reopen=0 coop_rebind=0'
 echo 'PASS sdr_cmd（::sdr drift 环境漂移适应与消融）'
+
+# 经典符号逻辑学习命令 ::sdr sym demo 端到端
+out=$(printf '::sdr sym demo\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'sym demo learned_rules=[1-9]'
+printf '%s\n' "$out" | grep -q 'sym demo plan found=1'
+printf '%s\n' "$out" | grep -q 'sym demo done ok=1'
+echo 'PASS sdr_cmd（::sdr sym 自主归纳规则与符号规划演示）'

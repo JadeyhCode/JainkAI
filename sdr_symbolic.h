@@ -756,4 +756,71 @@ static inline void sy_format_action(int act, int narg, const uint32_t *args, con
     else snprintf(out, cap, "%s(%s)", an, ab);
 }
 
+
+/* 内建自包含演示（用于命令行验证「学习 → 规则可读输出 → 陌生构型规划 → 步骤可读输出」全流程，全部使用整数谓词/对象 ID） */
+static inline int sy_demo_blocks_cli(void) {
+    SYNAMES nm; memset(&nm, 0, sizeof nm);
+    /* 谓词：1=on, 2=holding, 3=clear, 4=handempty；对象：积木 1..3（学习用），31..33（测试用未见 ID），桌面 900 */
+    nm.pred_names[1] = "on"; nm.pred_names[2] = "holding"; nm.pred_names[3] = "clear"; nm.pred_names[4] = "handempty";
+    nm.obj_names[900] = "Table"; nm.obj_names[31] = "X"; nm.obj_names[32] = "Y"; nm.obj_names[33] = "Z";
+    nm.act_names[0] = "PickUp"; nm.act_names[1] = "PutDown"; nm.act_names[2] = "Stack"; nm.act_names[3] = "Unstack";
+
+    SYBrain *b = (SYBrain *)calloc(1, sizeof(SYBrain));
+    /* 在线随机交互学习（内部直接用 STRIPS 真值生成 after，不预写规则给学习器） */
+    unsigned r = 12345u;
+    for (int t = 0; t < 1600; ++t) {
+        r = (r * 1664525u + 1013904223u);
+        int n = 3, objs[3] = {1, 2, 3};
+        int below[3] = {900, 900, 900}, above[3] = {-1, -1, -1}, held = -1;
+        if (t % 3 == 0) { below[1] = 0; above[0] = 1; below[2] = 1; above[1] = 2; }
+        if (t % 7 == 0) { below[2] = 0; above[0] = 2; }
+        int act = (int)(r % 4u), x = (int)((r >> 8) % 3u), y = (int)((r >> 16) % 3u);
+        SYSet bef, aft; sy_set_init(&bef);
+        if (held == -1) sy_set_add(&bef, sy_f(4, 0, 0, 0, 0)); else sy_set_add(&bef, sy_f(2, 1, (uint32_t)objs[held], 0, 0));
+        for (int i = 0; i < 3; ++i) {
+            int is_c = (above[i] == -1 && held != i);
+            if (held != i && below[i] != -1) sy_set_add(&bef, sy_f(1, 2, (uint32_t)objs[i], (uint32_t)(below[i] == 900 ? 900 : objs[below[i]]), 0));
+            if (is_c) sy_set_add(&bef, sy_f(3, 1, (uint32_t)objs[i], 0, 0));
+        }
+        (void)n;
+        /* 执行真值动作 */
+        int clear_x = (above[x] == -1 && held != x);
+        if (act == 0 && held == -1 && below[x] == 900 && clear_x) { below[x] = -1; held = x; }
+        else if (act == 1 && held == x) { held = -1; below[x] = 900; }
+        else if (act == 2 && held == x && y != x && above[y] == -1) { held = -1; below[x] = y; above[y] = x; }
+        else if (act == 3 && held == -1 && below[x] == y && y != 900 && clear_x && y != -1) { above[y] = -1; held = x; below[x] = -1; }
+        sy_set_init(&aft);
+        if (held == -1) sy_set_add(&aft, sy_f(4, 0, 0, 0, 0)); else sy_set_add(&aft, sy_f(2, 1, (uint32_t)objs[held], 0, 0));
+        for (int i = 0; i < 3; ++i) {
+            int is_c = (above[i] == -1 && held != i);
+            if (held != i && below[i] != -1) sy_set_add(&aft, sy_f(1, 2, (uint32_t)objs[i], (uint32_t)(below[i] == 900 ? 900 : objs[below[i]]), 0));
+            if (is_c) sy_set_add(&aft, sy_f(3, 1, (uint32_t)objs[i], 0, 0));
+        }
+        uint32_t args[2] = {(uint32_t)objs[x], (uint32_t)objs[y]};
+        sy_observe(b, act, (act == 0 || act == 1) ? 1 : 2, args, &bef, &aft);
+    }
+    sy_rebuild_all(b);
+    printf("[sdr] sym demo learned_rules=%d\n", b->nr);
+    for (int i = 0; i < b->nr; ++i) {
+        char buf[512]; sy_format_rule(&b->rules[i], &nm, buf, sizeof buf);
+        printf("[sdr] rule %d: %s\n", i, buf);
+    }
+    /* 在新对象 X, Y, Z 上测试目标：Z 在 Y 上、Y 在 X 上、X 在桌上 */
+    SYSet start; sy_set_init(&start);
+    sy_set_add(&start, sy_f(4, 0, 0, 0, 0));   /* handempty */
+    sy_set_add(&start, sy_f(1, 2, 31, 900, 0)); sy_set_add(&start, sy_f(1, 2, 32, 31, 0)); sy_set_add(&start, sy_f(1, 2, 33, 32, 0));
+    sy_set_add(&start, sy_f(3, 1, 33, 0, 0));    /* Z clear */
+    SYGoal goal; goal.n = 3;
+    goal.f[0] = sy_f(1, 2, 33, 32, 0); goal.f[1] = sy_f(1, 2, 32, 31, 0); goal.f[2] = sy_f(1, 2, 31, 900, 0);
+    uint32_t o[3] = {31, 32, 33}, ex[1] = {900};
+    SYPlan p = sy_plan(b, &start, &goal, o, 3, ex, 1, 10);
+    printf("[sdr] sym demo plan found=%d steps=%d\n", p.found, p.nact);
+    for (int k = 0; k < p.nact; ++k) {
+        char buf[256]; sy_format_action(p.act[k], p.narg[k], p.args[k], &nm, buf, sizeof buf);
+        printf("[sdr] step %d: %s\n", k + 1, buf);
+    }
+    free(b);
+    return p.found;
+}
+
 #endif /* AIP_SDR_SYMBOLIC_H */

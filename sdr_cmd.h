@@ -22,6 +22,7 @@
 #include "sdr_drive.h"
 #include "sdr_social.h"
 #include "sdr_ref.h"
+#include "sdr_symbolic.h"
 #include "sdr_autonomous.h"
 
 typedef struct {
@@ -733,6 +734,18 @@ static inline void sdr_cmd(const char *arg) {
         printf("[sdr] drift %s done alive=%d steps=%u charge_recover=%u doors_reopen=%u coop_rebind=%d\n",
                ab ? "ablate" : "run", !a->w.shutdown, a->step_count, charge_ok, doors_re, coop2);
         au_free(a); free(a);
+        return;
+    }
+
+
+    if (!strcmp(op, "sym")) {
+        const char *rest = arg;
+        while (*rest && *rest != ' ' && *rest != '\t') rest++;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        char sub[16] = {0};
+        if (sscanf(rest, "%15s", sub) < 1 || strcmp(sub, "demo") != 0) { puts("[sdr] sym 用法：demo（在未见对象上演示自主归纳规则与规划）"); return; }
+        int ok = sy_demo_blocks_cli();
+        printf("[sdr] sym demo done ok=%d\n", ok);
         return;
     }
 
