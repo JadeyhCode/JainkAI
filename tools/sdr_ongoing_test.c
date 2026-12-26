@@ -1,0 +1,253 @@
+/* 阶段 C：在看不全、会变化的世界持续学习（纯 C11、无神经网络）。
+ * 匿名世界：谓词 1=P(x), 2=Q(x), 3=Done(x)；动作 0=Act(x) 成功条件会按 A→B→A 变化。
+ */
+#include "../sdr.h"
+#include "../sdr_symbolic.h"
+#include "../sdr_ongoing.h"
+#include <stdio.h>
+
+static int fails = 0;
+static void check(int ok, const char *what) {
+    printf("  [%s] %s\n", ok ? "OK" : "FAIL", what);
+    if (!ok) fails++;
+}
+
+/* 真实世界：对象 1..6；初始 P={1,2,3}，Q={1,2}，Done=空；Act(x) 成功条件由 phase 决定：
+ * phase A: P(x)&&Q(x)；phase B: P(x)（Q 不再必要）；phase A 恢复。 */
+typedef struct {
+    unsigned char p[8], q[8], done[8];
+    int phase;   /* 0=A, 1=B */
+} World;
+
+static void world_facts(const World *w, SYSet *out) {
+    sy_set_init(out);
+    for (int i = 1; i <= 6; ++i) {
+        if (w->p[i]) sy_set_add(out, sy_f(1, 1, (uint32_t)i, 0, 0));
+        if (w->q[i]) sy_set_add(out, sy_f(2, 1, (uint32_t)i, 0, 0));
+        if (w->done[i]) sy_set_add(out, sy_f(3, 1, (uint32_t)i, 0, 0));
+    }
+}
+static int world_act(World *w, int x, SYSet *after) {
+    int ok = 0;
+    if (w->phase == 0) ok = (w->p[x] && w->q[x]);
+    else ok = w->p[x];
+    if (ok) w->done[x] = 1;
+    world_facts(w, after);
+    return ok;
+}
+
+static void visible_all(const World *w, OCObs *o) {
+    memset(o, 0, sizeof *o);
+    world_facts(w, &o->facts);
+    o->nvisible = 0;
+    for (int i = 1; i <= 6; ++i) o->visible[o->nvisible++] = (uint32_t)i;
+    o->complete = 1;
+}
+static void visible_only(const World *w, OCObs *o, const uint32_t *vis, int nvis) {
+    memset(o, 0, sizeof *o);
+    for (int k = 0; k < nvis; ++k) o->visible[o->nvisible++] = vis[k];
+    o->complete = 0;
+    SYSet full;
+    world_facts(w, &full);
+    oc_project(&full, o, &o->facts);
+}
+
+/* 构造 A 阶段的规则版本：Act(x) 需要 P(x)&&Q(x)，效果 Done(x) */
+static void build_rule_a(OCEngine *e) {
+    SYRule r;
+    memset(&r, 0, sizeof r);
+    r.act = 0; r.narg = 1;
+    r.np = 2;
+    r.pos[0] = sy_f(1, 1, SY_VAR_BASE, 0, 0);
+    r.pos[1] = sy_f(2, 1, SY_VAR_BASE, 0, 0);
+    r.na = 1;
+    r.add[0] = sy_f(3, 1, SY_VAR_BASE, 0, 0);
+    r.active = 1;
+    r.support = 1;
+    int idx = oc_add_version(e, &r, -1);
+    e->current_ver = idx;
+}
+
+/* ===== 1. A→B→A 条件变化：版本分裂与旧情境恢复 ===== */
+static void test_change_aba(void) {
+    OCEngine *ep = (OCEngine *)calloc(1, sizeof(OCEngine));
+    SYBrain *bp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    if (!ep || !bp) { printf("alloc fail\n"); exit(1); }
+    OCEngine *e = ep;
+    sy_brain_init(bp);
+    e->brain = bp;
+    build_rule_a(e);
+
+    World w;
+    memset(&w, 0, sizeof w);
+    w.p[1] = 1; w.q[1] = 1; w.p[2] = 1; w.q[2] = 1;
+    w.p[3] = 1;              /* 仅 P：A 阶段 Act(3) 失败，B 阶段成功 */
+    w.phase = 0;
+
+    int correct_a = 0, correct_b = 0, correct_a2 = 0;
+    /* A 阶段：全部一致 */
+    for (int rep = 0; rep < 5; ++rep) {
+        w.done[3] = 0;
+        OCObs ob;
+        visible_all(&w, &ob);
+        uint32_t args[1] = { 3 };
+        SYSet aft;
+        world_act(&w, 3, &aft);
+        /* 动作失败：after 与 before 相同 */
+        if (oc_observe(e, 0, 1, args, &ob, &aft, 2) == 1) correct_a++;
+    }
+    check(correct_a == 5, "A 阶段旧规则预测全部一致");
+    check(e->nver == 1, "A 阶段没有多余版本");
+
+    /* B 阶段：Act(3) 成功（仅需 P），与旧规则矛盾 -> 连续矛盾后分裂新版本 */
+    w.phase = 1;
+    int first_obs = -1;
+    for (int rep = 0; rep < 4; ++rep) {
+        w.done[3] = 0;
+        OCObs ob;
+        visible_all(&w, &ob);
+        uint32_t args[1] = { 3 };
+        SYSet aft;
+        int ok = world_act(&w, 3, &aft);
+        int r = oc_observe(e, 0, 1, args, &ob, &aft, 2);
+        if (rep == 0) first_obs = r;
+        (void)ok;
+    }
+    check(first_obs == 0, "B 阶段观察到矛盾");
+    check(e->nver == 2, "重复矛盾后分裂出新版本");
+    check(e->ver[0].superseded && !e->ver[0].active, "旧版本保留但不再作为当前版本");
+    check(e->ver[0].support >= 5, "旧版本保留其历史支持证据");
+    /* 新版本应在 B 阶段预测成功 */
+    int ok_b = 0;
+    for (int rep = 0; rep < 3; ++rep) {
+        w.done[3] = 0;
+        OCObs ob;
+        visible_all(&w, &ob);
+        uint32_t args[1] = { 3 };
+        SYSet aft;
+        world_act(&w, 3, &aft);
+        if (oc_observe(e, 0, 1, args, &ob, &aft, 2) == 1) ok_b++;
+    }
+    check(ok_b == 3, "B 阶段新版本预测一致");
+    correct_b = ok_b;
+
+    /* 回到 A：新版本与观察矛盾，恢复旧版本（低成本确认） */
+    w.phase = 0;
+    int restored = -1;
+    for (int rep = 0; rep < 4 && restored < 0; ++rep) {
+        w.done[3] = 0;
+        OCObs ob;
+        visible_all(&w, &ob);
+        uint32_t args[1] = { 3 };
+        SYSet aft;
+        world_act(&w, 3, &aft);
+        oc_observe(e, 0, 1, args, &ob, &aft, 2);
+        restored = oc_try_restore(e, 0, 1, args, &ob, &aft);
+    }
+    check(restored == 0 && e->current_ver == 0, "回到 A 时恢复旧版本");
+    for (int rep = 0; rep < 3; ++rep) {
+        w.done[3] = 0;
+        OCObs ob;
+        visible_all(&w, &ob);
+        uint32_t args[1] = { 3 };
+        SYSet aft;
+        world_act(&w, 3, &aft);
+        if (oc_observe(e, 0, 1, args, &ob, &aft, 2) == 1) correct_a2++;
+    }
+    check(correct_a2 == 3, "恢复后旧规则重新预测一致");
+    printf("  [info] A ok=%d, B ok=%d, A-again ok=%d, versions=%d\n",
+           correct_a, correct_b, correct_a2, e->nver);
+}
+
+/* ===== 2. 仅遮挡观察：未看见不等于假，不改变规则 ===== */
+static void test_partial_observation(void) {
+    OCEngine *ep = (OCEngine *)calloc(1, sizeof(OCEngine));
+    SYBrain *bp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    if (!ep || !bp) { printf("alloc fail\n"); exit(1); }
+    OCEngine *e = ep;
+    sy_brain_init(bp);
+    e->brain = bp;
+    build_rule_a(e);
+
+    World w;
+    memset(&w, 0, sizeof w);
+    w.p[1] = 1; w.q[1] = 1; w.p[2] = 1; w.q[2] = 1; w.p[3] = 1;
+    w.phase = 0;
+
+    /* 只看对象 1,2（看不到 3）：规则预测在可见投影下应与观察一致，不应误判矛盾 */
+    uint32_t vis[2] = { 1, 2 };
+    int matches = 0, nver_before = e->nver;
+    for (int rep = 0; rep < 10; ++rep) {
+        OCObs ob;
+        visible_only(&w, &ob, vis, 2);
+        uint32_t args[1] = { 3 };
+        SYSet aft;
+        w.done[3] = 0;
+        world_act(&w, 3, &aft);
+        OCObs aft_vis;
+        visible_only(&w, &aft_vis, vis, 2);
+        (void)aft;
+        int r = oc_observe(e, 0, 1, args, &ob, &aft_vis.facts, 2);
+        if (r == 1) matches++;
+    }
+    check(matches == 10, "遮挡观察下规则预测与可见事实一致，不误报矛盾");
+    check(e->nver == nver_before, "遮挡观察不会制造新版本");
+    check(e->ver[0].contradiction == 0, "未看见的事实没有被写成否定");
+
+    /* 信念过滤：保留与可见观察一致的隐藏状态，不删除不可见事实 */
+    OCBellef bel;
+    memset(&bel, 0, sizeof bel);
+    bel.n = 2;
+    world_facts(&w, &bel.hidden[0]);
+    /* 另一个可能的隐藏状态：对象 3 的 Q 为真（当前不可见） */
+    bel.hidden[1] = bel.hidden[0];
+    sy_set_add(&bel.hidden[1], sy_f(2, 1, 3, 0, 0));
+    OCObs ob;
+    visible_only(&w, &ob, vis, 2);
+    oc_belief_filter(&bel, &ob, &ob.facts);
+    check(bel.n == 2, "遮挡时两个隐藏状态都保留，不武断删除");
+    int worst = 0;
+    int ng = oc_choose_observation(&bel, bp, 0, 1, (uint32_t[]){3}, &ob, &worst);
+    check(ng >= 1 && worst <= 2, "可以按可见结果对隐藏状态分组（有限信念）");
+}
+
+/* ===== 3. 单次异常不推翻：阈值以下只记录矛盾 ===== */
+static void test_single_anomaly(void) {
+    OCEngine *ep = (OCEngine *)calloc(1, sizeof(OCEngine));
+    SYBrain *bp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    if (!ep || !bp) { printf("alloc fail\n"); exit(1); }
+    OCEngine *e = ep;
+    sy_brain_init(bp);
+    e->brain = bp;
+    build_rule_a(e);
+    World w;
+    memset(&w, 0, sizeof w);
+    w.p[3] = 1; w.phase = 1;   /* 规则要求 P&&Q，真实只需 P：矛盾 */
+    OCObs ob;
+    visible_all(&w, &ob);
+    uint32_t args[1] = { 3 };
+    SYSet aft;
+    world_act(&w, 3, &aft);
+    int r = oc_observe(e, 0, 1, args, &ob, &aft, 3);
+    check(r == 0 && e->ver[0].contradiction == 1, "单次矛盾被记录");
+    check(e->nver == 1 && e->current_ver == 0, "单次异常不分裂版本、不推翻旧规则");
+    check(!oc_needs_revision(e, 3), "阈值未到不要求改版");
+    for (int i = 0; i < 2; ++i) {
+        w.done[3] = 0;
+        OCObs ob2;
+        visible_all(&w, &ob2);
+        world_act(&w, 3, &aft);
+        oc_observe(e, 0, 1, args, &ob2, &aft, 3);
+    }
+    check(e->nver == 2, "连续达到阈值后分裂版本");
+}
+
+int main(void) {
+    printf("== 阶段 C：部分可观测与变化环境 ==\n");
+    test_change_aba();
+    test_partial_observation();
+    test_single_anomaly();
+    if (fails) { printf("FAIL sdr_ongoing (%d)\n", fails); return 1; }
+    printf("PASS sdr_ongoing\n");
+    return 0;
+}

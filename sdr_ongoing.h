@@ -1,0 +1,402 @@
+/* sdr_ongoing.h — v0.17pre 阶段 C：在看不全、会变化的世界持续学习（纯 C11、无神经网络）。
+ *
+ * 关键语义：
+ *   - 观察接口显式携带「可见范围」：只看到部分对象的事实；未看见不等于假，离开视野不等于删除。
+ *   - 信念集：保留有限个与当前可见观察一致的隐藏状态；优先选择能区分这些状态的观测动作。
+ *   - 规则版本：单次异常先不推翻；重复出现可复验的矛盾才分裂新版本（补条件或收窄适用范围），
+ *     旧版本及其适用证据保留；旧情境回来时先低成本确认再恢复旧技能。
+ *
+ * 无神经网络、无梯度；谓词/对象/动作都是整数 ID，语言不在推理路径中。
+ */
+#ifndef AIP_SDR_ONGOING_H
+#define AIP_SDR_ONGOING_H
+
+#include "sdr.h"
+#include "sdr_symbolic.h"
+
+#define OC_MAXBELIEF   64
+#define OC_MAXVER      16
+#define OC_MAXCOND     8
+#define OC_MAXLOG      64
+#define OC_MAXVAL      32
+#define OC_MAXRECENT   64
+
+typedef struct {
+    SYRule rule;
+    int version;
+    int parent;
+    int active;
+    int superseded;
+    uint32_t support;
+    uint32_t contradiction;
+    int first_seen_round;
+    int last_support_round;
+} OCRuleVer;
+
+typedef struct {
+    int round;
+    int act, narg;
+    uint32_t args[SY_MAXARGS];
+    int visible_ok;
+    int matched_ver;
+    int new_ver;
+} OCLog;
+
+typedef struct {
+    SYBrain *brain;
+    OCRuleVer ver[OC_MAXVER];
+    int nver;
+    OCLog log[OC_MAXLOG];
+    int nlog;
+    int round;
+    int current_ver;          /* 当前首选版本（-1 无） */
+    int changed;              /* 本步是否发生了版本分裂 */
+    SYObs recent[OC_MAXRECENT]; /* 最近完整观测，供版本分裂时在局部数据上重学 */
+    int nrecent;
+    int recent_start;         /* 当前版本段起点 */
+} OCEngine;
+
+/* 可见观察：facts 只含可见对象的事实；visible_mask 标出可见对象（对象 ID 集合） */
+typedef struct {
+    SYSet facts;
+    uint32_t visible[OC_MAXVAL];
+    int nvisible;
+    int complete;             /* 是否看到了完整状态（不完整观测不触发改版） */
+} OCObs;
+
+typedef struct {
+    SYSet hidden[OC_MAXBELIEF];   /* 可能的完整隐藏状态（只对智能体内部推理用，来自其自身假设） */
+    int n;
+    int rounds;
+} OCBellef;
+
+static inline int oc_is_visible(const OCObs *o, uint32_t obj) {
+    for (int i = 0; i < o->nvisible; ++i) if (o->visible[i] == obj) return 1;
+    return 0;
+}
+
+/* 过滤完整状态为可见事实：只保留参数全在可见集合中的事实 */
+static inline void oc_project(const SYSet *full, const OCObs *o, SYSet *out) {
+    sy_set_init(out);
+    for (int i = 0; i < full->n; ++i) {
+        int vis = 1;
+        for (int q = 0; q < full->f[i].nargs; ++q)
+            if (!oc_is_visible(o, full->f[i].a[q])) { vis = 0; break; }
+        if (vis) sy_set_add(out, full->f[i]);
+    }
+}
+
+/* 观测只更新与可见事实一致的信念；未看见的事实保持原样，不当作否定 */
+static inline void oc_belief_filter(OCBellef *b, const OCObs *o, const SYSet *observed) {
+    int w = 0;
+    for (int i = 0; i < b->n; ++i) {
+        SYSet proj;
+        oc_project(&b->hidden[i], o, &proj);
+        if (sy_set_eq(&proj, observed)) b->hidden[w++] = b->hidden[i];
+    }
+    b->n = w;
+}
+
+/* 选择观测动作：对每个候选动作，按各可能状态下的可见结果分组，选最坏组最小的动作。
+ * 返回该动作在候选状态上的预测分组数（1 = 无法区分）。 */
+static inline int oc_choose_observation(const OCBellef *b, const SYBrain *br, int act, int narg,
+                                        const uint32_t *args, const OCObs *o, int *out_worst) {
+    int ng = 0;
+    SYSet groups[OC_MAXBELIEF];
+    int ngrp = 0;
+    for (int i = 0; i < b->n; ++i) {
+        SYSet nx;
+        SYBind sb;
+        sy_bind_init(&sb);
+        for (int q = 0; q < narg; ++q) sy_bind_set(&sb, q, args[q]);
+        int applied = 0;
+        for (int ri = 0; ri < br->nr; ++ri) {
+            if (!br->rules[ri].active || br->rules[ri].act != act || br->rules[ri].narg != narg) continue;
+            if (sy_apply_rule(&br->rules[ri], &b->hidden[i], &sb, &nx)) { applied = 1; break; }
+        }
+        if (!applied) nx = b->hidden[i];
+        SYSet proj;
+        oc_project(&nx, o, &proj);
+        int g = -1;
+        for (int k = 0; k < ngrp; ++k) if (sy_set_eq(&groups[k], &proj)) { g = k; break; }
+        if (g < 0) { g = ngrp; groups[ngrp++] = proj; }
+    }
+    ng = ngrp;
+    int worst = 0;
+    for (int k = 0; k < ngrp; ++k) {
+        int sz = 0;
+        for (int i = 0; i < b->n; ++i) {
+            SYSet nx;
+            SYBind sb;
+            sy_bind_init(&sb);
+            for (int q = 0; q < narg; ++q) sy_bind_set(&sb, q, args[q]);
+            int applied = 0;
+            for (int ri = 0; ri < br->nr; ++ri) {
+                if (!br->rules[ri].active || br->rules[ri].act != act || br->rules[ri].narg != narg) continue;
+                if (sy_apply_rule(&br->rules[ri], &b->hidden[i], &sb, &nx)) { applied = 1; break; }
+            }
+            if (!applied) nx = b->hidden[i];
+            SYSet proj;
+            oc_project(&nx, o, &proj);
+            if (sy_set_eq(&proj, &groups[k])) sz++;
+        }
+        if (sz > worst) worst = sz;
+    }
+    if (out_worst) *out_worst = worst;
+    return ng;
+}
+
+/* 版本：登记一条新规则版本（不删除旧版本） */
+static inline int oc_add_version(OCEngine *e, const SYRule *r, int parent) {
+    if (!e || !r || e->nver >= OC_MAXVER) return -1;
+    OCRuleVer *v = &e->ver[e->nver];
+    memset(v, 0, sizeof *v);
+    v->rule = *r;
+    v->version = e->nver + 1;
+    v->parent = parent;
+    v->active = 1;
+    v->first_seen_round = e->round;
+    return e->nver++;
+}
+
+/* 从矛盾中收窄：在旧规则前置基础上增加一条候选条件（在矛盾样本上不成立、在支持样本上成立），
+ * 生成新版本；旧版本保留但不删除证据。返回新版本下标（无可用收窄则 -1）。 */
+static inline int oc_narrow(OCEngine *e, const SYFact *extra_cond) {
+    if (!e || !extra_cond || e->current_ver < 0) return -1;
+    const OCRuleVer *old = &e->ver[e->current_ver];
+    if (old->rule.np >= SY_MAXPRE) return -1;
+    SYRule r = old->rule;
+    for (int i = 0; i < r.np; ++i) if (sy_f_eq(&r.pos[i], extra_cond)) return -1;
+    r.pos[r.np++] = *extra_cond;
+    int idx = oc_add_version(e, &r, e->current_ver);
+    if (idx < 0) return -1;
+    e->ver[e->current_ver].active = 0;
+    e->ver[e->current_ver].superseded = 1;
+    e->current_ver = idx;
+    e->changed = 1;
+    return idx;
+}
+
+static inline void oc_recent_push(OCEngine *e, int act, int narg, const uint32_t *args,
+                                   const SYSet *before, const SYSet *after) {
+    if (e->nrecent >= OC_MAXRECENT) {
+        /* 丢弃最旧的一半，保留最近的观测 */
+        int keep = OC_MAXRECENT / 2;
+        memmove(&e->recent[0], &e->recent[OC_MAXRECENT - keep], sizeof(SYObs) * (size_t)keep);
+        e->nrecent = keep;
+        if (e->recent_start > keep) e->recent_start = keep;
+    }
+    SYObs *o = &e->recent[e->nrecent++];
+    memset(o, 0, sizeof *o);
+    o->act = (uint16_t)act;
+    o->narg = (uint8_t)narg;
+    for (int q = 0; q < narg; ++q) o->args[q] = args[q];
+    o->before = *before;
+    o->after = *after;
+}
+
+/* 版本分裂：用当前版本段内的最近完整观测，在局部数据上重学该动作的规则。 */
+static inline int oc_relearn(OCEngine *e, int act, int narg) {
+    (void)narg;
+    SYBrain *tmp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    if (!tmp) return -1;
+    sy_brain_init(tmp);
+    for (int i = e->recent_start; i < e->nrecent && tmp->nobs < SY_MAXOBS; ++i) {
+        if (e->recent[i].act != act) continue;
+        tmp->obs[tmp->nobs++] = e->recent[i];
+    }
+    sy_learn_act(tmp, act);
+    int best = -1;
+    for (int i = 0; i < tmp->nr; ++i) {
+        if (tmp->rules[i].act != act) continue;
+        if (best < 0 || tmp->rules[i].support > tmp->rules[best].support) best = i;
+    }
+    int idx = -1;
+    if (best >= 0) {
+        int parent = e->current_ver;
+        if (parent >= 0) {
+            e->ver[parent].active = 0;
+            e->ver[parent].superseded = 1;
+        }
+        idx = oc_add_version(e, &tmp->rules[best], parent);
+        if (idx >= 0) {
+            e->current_ver = idx;
+            e->changed = 1;
+            e->recent_start = e->nrecent;   /* 新版本段从此刻开始 */
+        }
+    }
+    free(tmp);
+    return idx;
+}
+
+/* 观察一条真实转移（可见范围）。返回：
+ *   1 = 当前版本预测与观察一致；
+ *   0 = 不一致（记录矛盾，连续矛盾才分裂版本，单次异常不推翻）；
+ *  -1 = 当前没有版本。 */
+static inline int oc_observe(OCEngine *e, int act, int narg, const uint32_t *args,
+                             const OCObs *before, const SYSet *after_visible, int threshold) {
+    if (!e) return -1;
+    e->round++;
+    e->changed = 0;
+    OCLog *lg = &e->log[e->nlog < OC_MAXLOG ? e->nlog : OC_MAXLOG - 1];
+    memset(lg, 0, sizeof *lg);
+    lg->round = e->round;
+    lg->act = act; lg->narg = narg;
+    for (int q = 0; q < 3; ++q) lg->args[q] = q < narg ? args[q] : 0;
+    lg->matched_ver = -1;
+    lg->new_ver = -1;
+    if (e->nlog < OC_MAXLOG) e->nlog++;
+    if (e->current_ver < 0) { lg->visible_ok = -1; return -1; }
+    OCRuleVer *v = &e->ver[e->current_ver];
+    SYBind sb;
+    sy_bind_init(&sb);
+    for (int q = 0; q < narg; ++q) sy_bind_set(&sb, q, args[q]);
+    SYSet full_pred;
+    sy_set_init(&full_pred);
+    int fired = 0;
+    if (v->rule.act == act && v->rule.narg == narg) {
+        SYPre pre = { v->rule.pos, v->rule.np, v->rule.neg, v->rule.nn };
+        if (sy_pre_match(&pre, &before->facts, &sb, NULL)) {
+            sy_apply_rule(&v->rule, &before->facts, &sb, &full_pred);
+            fired = 1;
+        }
+    }
+    if (!fired) full_pred = before->facts;
+    int match = sy_set_eq(&full_pred, after_visible);
+    lg->visible_ok = match;
+    if (before->complete) oc_recent_push(e, act, narg, args, &before->facts, after_visible);
+    if (match) {
+        v->support++;
+        v->last_support_round = e->round;
+        lg->matched_ver = v->version;
+        return 1;
+    }
+    if (!before->complete) return 0;   /* 观察不完整：先记为可见预测偏差，不据此改版 */
+    v->contradiction++;
+    if ((int)v->contradiction >= threshold && e->nver < OC_MAXVER) {
+        int idx = oc_relearn(e, act, narg);
+        if (idx >= 0) {
+            lg->new_ver = e->ver[idx].version;
+            e->ver[idx].support = 1;
+        } else {
+            /* 重学不出新规则时，尝试收窄（补充一条在矛盾样本上缺失的前置） */
+            SYFact cand[16];
+            int nc = 0;
+            for (int i = 0; i < before->facts.n && nc < 16; ++i) {
+                int dup = 0;
+                for (int k = 0; k < v->rule.np; ++k) if (sy_f_eq(&v->rule.pos[k], &before->facts.f[i])) dup = 1;
+                if (!dup) cand[nc++] = before->facts.f[i];
+            }
+            for (int i = 0; i < nc; ++i) {
+                int narrowed = oc_narrow(e, &cand[i]);
+                if (narrowed >= 0) {
+                    lg->new_ver = e->ver[narrowed].version;
+                    e->ver[narrowed].support = 1;
+                    break;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+/* 判断是否需要版本分裂（连续矛盾达到阈值且尚无新版本） */
+static inline int oc_needs_revision(const OCEngine *e, int threshold) {
+    if (!e || e->current_ver < 0) return 0;
+    return (int)e->ver[e->current_ver].contradiction >= threshold && !e->changed;
+}
+
+/* 旧情境回归：检查所有被取代版本中是否有一条与当前观察一致，若有则恢复它（保留新版本）。 */
+static inline int oc_try_restore(OCEngine *e, int act, int narg, const uint32_t *args,
+                                 const OCObs *before, const SYSet *after_visible) {
+    if (!e) return -1;
+    for (int i = 0; i < e->nver; ++i) {
+        if (i == e->current_ver) continue;
+        OCRuleVer *v = &e->ver[i];
+        if (v->rule.act != act || v->rule.narg != narg) continue;
+        SYBind sb;
+        sy_bind_init(&sb);
+        for (int q = 0; q < narg; ++q) sy_bind_set(&sb, q, args[q]);
+        SYSet full_pred;
+        sy_set_init(&full_pred);
+        SYPre pre = { v->rule.pos, v->rule.np, v->rule.neg, v->rule.nn };
+        int fired = sy_pre_match(&pre, &before->facts, &sb, NULL);
+        if (fired) sy_apply_rule(&v->rule, &before->facts, &sb, &full_pred);
+        else full_pred = before->facts;
+        if (sy_set_eq(&full_pred, after_visible)) {
+            if (e->current_ver >= 0) {
+                e->ver[e->current_ver].active = 0;
+                e->ver[e->current_ver].superseded = 1;
+            }
+            v->active = 1;
+            v->superseded = 0;
+            v->support++;
+            e->current_ver = i;
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* 内建演示：A→B→A 条件变化（版本分裂与旧情境恢复）与仅遮挡观察（不误报矛盾）。 */
+static inline int sy_demo_ongoing_cli(void) {
+    SYBrain *bp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    OCEngine *e = (OCEngine *)calloc(1, sizeof(OCEngine));
+    if (!bp || !e) { free(bp); free(e); return 0; }
+    sy_brain_init(bp);
+    e->brain = bp;
+    SYRule r;
+    memset(&r, 0, sizeof r);
+    r.act = 0; r.narg = 1; r.np = 2;
+    r.pos[0] = sy_f(1, 1, SY_VAR_BASE, 0, 0);
+    r.pos[1] = sy_f(2, 1, SY_VAR_BASE, 0, 0);
+    r.na = 1; r.add[0] = sy_f(3, 1, SY_VAR_BASE, 0, 0);
+    r.active = 1; r.support = 1;
+    int idx = oc_add_version(e, &r, -1);
+    e->current_ver = idx;
+    unsigned char p[8] = {0}, q[8] = {0}, done[8] = {0};
+    p[1] = 1; q[1] = 1; p[2] = 1; q[2] = 1; p[3] = 1;
+    int phase = 0;
+    int ok_a = 0, ok_b = 0, ok_a2 = 0;
+    for (int t = 0; t < 12; ++t) {
+        if (t == 4) phase = 1;
+        if (t == 8) phase = 0;
+        done[3] = 0;
+        SYSet bef;
+        sy_set_init(&bef);
+        for (int i = 1; i <= 6; ++i) {
+            if (p[i]) sy_set_add(&bef, sy_f(1, 1, (uint32_t)i, 0, 0));
+            if (q[i]) sy_set_add(&bef, sy_f(2, 1, (uint32_t)i, 0, 0));
+            if (done[i]) sy_set_add(&bef, sy_f(3, 1, (uint32_t)i, 0, 0));
+        }
+        OCObs ob;
+        memset(&ob, 0, sizeof ob);
+        ob.facts = bef;
+        for (int i = 1; i <= 6; ++i) ob.visible[ob.nvisible++] = (uint32_t)i;
+        ob.complete = 1;
+        int real_ok = phase ? p[3] : (p[3] && q[3]);
+        if (real_ok) done[3] = 1;
+        SYSet aft;
+        sy_set_init(&aft);
+        for (int i = 1; i <= 6; ++i) {
+            if (p[i]) sy_set_add(&aft, sy_f(1, 1, (uint32_t)i, 0, 0));
+            if (q[i]) sy_set_add(&aft, sy_f(2, 1, (uint32_t)i, 0, 0));
+            if (done[i]) sy_set_add(&aft, sy_f(3, 1, (uint32_t)i, 0, 0));
+        }
+        uint32_t args[1] = { 3 };
+        int rr = oc_observe(e, 0, 1, args, &ob, &aft, 2);
+        if (phase == 0 && e->current_ver == 0) { if (rr == 1) ok_a++; }
+        if (phase == 1 && e->current_ver == 1) { if (rr == 1) ok_b++; }
+        if (phase == 0 && t >= 8 && e->current_ver == 0) { if (rr == 1) ok_a2++; }
+        if (phase == 1) oc_try_restore(e, 0, 1, args, &ob, &aft);
+        if (phase == 0 && t >= 8) oc_try_restore(e, 0, 1, args, &ob, &aft);
+    }
+    printf("[sdr] ongoing demo versions=%d current=%d a_ok=%d b_ok=%d a2_ok=%d\n",
+           e->nver, e->current_ver, ok_a, ok_b, ok_a2);
+    printf("[sdr] ongoing demo done ok=%d\n", e->nver >= 2 && e->current_ver == 0);
+    free(bp);
+    free(e);
+    return e->nver >= 2;
+}
+
+#endif /* AIP_SDR_ONGOING_H */
