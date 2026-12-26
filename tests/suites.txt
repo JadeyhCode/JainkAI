@@ -639,3 +639,4 @@ sdr_autonomous|sh tools/sdr_autonomous_check.sh
 sdr_drift|sh tools/sdr_drift_check.sh
 sdr_symbolic|sh tools/sdr_symbolic_check.sh
 sdr_experiment|sh tools/sdr_experiment_check.sh
+sdr_transfer|sh tools/sdr_transfer_check.sh

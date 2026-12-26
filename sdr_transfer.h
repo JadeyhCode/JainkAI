@@ -1,0 +1,521 @@
+/* sdr_transfer.h — v0.17pre 阶段 B：从复用对象变量到复用关系结构（纯 C11、无神经网络）。
+ *
+ * 从已学到的参数化规则中抽取「关系结构技能」：保留谓词元数、变量共享结构、角色方向、
+ * 必要条件和副作用，去掉具体对象编号。新世界用不同谓词/动作编号时：
+ *   1. 用观测差分的结构签名（SDR）从技能库召回相似技能；
+ *   2. 枚举「旧谓词角色 → 新世界谓词」的单射映射与候选动作；
+ *   3. 用新世界的少量真实观测校验映射，只接受零矛盾且确实触发的映射；
+ *   4. 把验证通过的技能实例化为新世界规则供规划器使用；无一致映射时不安装错误规则，
+ *      旧世界技能库保持原样。
+ *
+ * 无梯度、无反向传播；谓词/动作编号只是整数 ID，语言不在推理路径中。
+ */
+#ifndef AIP_SDR_TRANSFER_H
+#define AIP_SDR_TRANSFER_H
+
+#include "sdr.h"
+#include "sdr_symbolic.h"
+
+#define TR_MAXSKILL   32
+#define TR_MAXPRED    16
+#define TR_MAXOBS     512
+#define TR_MAXMAP     4096
+
+typedef struct {
+    int npred;
+    uint16_t preds[TR_MAXPRED];   /* 角色号 -> 旧世界谓词 ID */
+    int npos, nneg, nadd, ndel;
+    SYFact pos[SY_MAXPRE], neg[SY_MAXPRE], add[SY_MAXADD], del[SY_MAXDEL];
+    uint16_t act;
+    int narg;
+    Sdr eff_sig;
+    Sdr full_sig;
+} TRSkill;
+
+typedef struct {
+    TRSkill sk[TR_MAXSKILL];
+    int nsk;
+    int source_world;
+} TRLibrary;
+
+typedef struct {
+    int act, narg;
+    uint32_t map[TR_MAXPRED];     /* 角色号 -> 新谓词 ID（0 表示未映射） */
+    int nfire, ncons, nobs;
+} TRMapCand;
+
+typedef struct {
+    int installed;
+    int act;
+    int narg;
+    uint32_t map[TR_MAXPRED];
+    int npred;
+    int nfire;
+    int ncons;
+    int nobs;
+} TRTransfer;
+
+/* —— 结构签名：忽略具体谓词 ID，只保留效果/前置的元数与变量共享形状 —— */
+static inline int tr_token(char *buf, size_t cap, char kind, int nargs, const uint32_t *a) {
+    int n = snprintf(buf, cap, "%c|%d|", kind, nargs);
+    for (int i = 0; i < nargs; ++i) {
+        char t[24];
+        if (sy_is_var(a[i]) && sy_var_id(a[i]) < SY_SLOT_VARS)
+            snprintf(t, sizeof t, "s%d,", sy_var_id(a[i]));
+        else if (sy_is_var(a[i]))
+            snprintf(t, sizeof t, "e,");
+        else
+            snprintf(t, sizeof t, "c,");
+        n += snprintf(buf + n, cap - (size_t)n, "%s", t);
+        if (n >= (int)cap - 1) break;
+    }
+    return n;
+}
+
+/* 把原子按「变量首次出现顺序」规范化为结构 token，排序后编码为 SDR。
+ * 使用组合编码（字符共享给出部分相似），使元数与变量共享形状不同的结构得到不同签名。 */
+static inline void tr_atom_sig(const SYFact *f, int nf, char kind, Sdr *out) {
+    char toks[TR_MAXPRED][64];
+    int nt = 0;
+    int var_map[64];
+    for (int i = 0; i < 64; ++i) var_map[i] = -1;
+    int next_var = 0;
+    for (int i = 0; i < nf && nt < TR_MAXPRED; ++i) {
+        uint32_t a[3] = { 0, 0, 0 };
+        for (int q = 0; q < f[i].nargs; ++q) {
+            uint32_t v = f[i].a[q];
+            if (sy_is_var(v) && sy_var_id(v) < SY_SLOT_VARS) { a[q] = v; continue; }
+            if (sy_is_var(v)) {
+                int id = sy_var_id(v);
+                if (id >= 0 && id < 64) {
+                    if (var_map[id] < 0) var_map[id] = next_var++;
+                    a[q] = SY_VAR_BASE + (uint32_t)(SY_SLOT_VARS + var_map[id]);
+                } else a[q] = SY_VAR_BASE + (uint32_t)SY_SLOT_VARS;
+            } else a[q] = 0;
+        }
+        tr_token(toks[nt], sizeof toks[nt], kind, f[i].nargs, a);
+        nt++;
+    }
+    for (int i = 0; i < nt; ++i)
+        for (int j = i + 1; j < nt; ++j)
+            if (strcmp(toks[j], toks[i]) < 0) {
+                char tmp[64]; memcpy(tmp, toks[i], sizeof tmp);
+                memcpy(toks[i], toks[j], sizeof tmp);
+                memcpy(toks[j], tmp, sizeof tmp);
+            }
+    char joined[TR_MAXPRED * 68];
+    joined[0] = 0;
+    for (int i = 0; i < nt; ++i) {
+        if (i > 0) strncat(joined, ";", sizeof joined - strlen(joined) - 1);
+        strncat(joined, toks[i], sizeof joined - strlen(joined) - 1);
+    }
+    if (nt == 0) sdr_clear(out);
+    else sdr_encode_comp(joined, out);
+}
+
+/* 由 add/del（以及可选的正/负前置）构造结构签名 */
+static inline void tr_combine_sig(const SYFact *a, int na, const SYFact *d, int nd,
+                                  const SYFact *p, int np, const SYFact *n, int nn, Sdr *out) {
+    char joined[TR_MAXPRED * 4 * 68];
+    joined[0] = 0;
+    const SYFact *arrs[4] = { p, n, a, d };
+    int cnts[4] = { np, nn, na, nd };
+    char kinds[4] = { 'P', 'N', 'A', 'D' };
+    char toks[TR_MAXPRED * 4][64];
+    int nt = 0;
+    for (int pass = 0; pass < 4; ++pass) {
+        for (int i = 0; i < cnts[pass] && nt < TR_MAXPRED * 4; ++i) {
+            tr_token(toks[nt], sizeof toks[nt], kinds[pass], arrs[pass][i].nargs, arrs[pass][i].a);
+            nt++;
+        }
+    }
+    for (int i = 0; i < nt; ++i)
+        for (int j = i + 1; j < nt; ++j)
+            if (strcmp(toks[j], toks[i]) < 0) {
+                char tmp[64]; memcpy(tmp, toks[i], sizeof tmp);
+                memcpy(toks[i], toks[j], sizeof tmp);
+                memcpy(toks[j], tmp, sizeof tmp);
+            }
+    for (int i = 0; i < nt; ++i) {
+        if (i > 0) strncat(joined, ";", sizeof joined - strlen(joined) - 1);
+        strncat(joined, toks[i], sizeof joined - strlen(joined) - 1);
+    }
+    if (nt == 0) sdr_clear(out);
+    else sdr_encode_comp(joined, out);
+}
+
+static inline void tr_skill_sigs(TRSkill *sk) {
+    tr_combine_sig(sk->add, sk->nadd, sk->del, sk->ndel, NULL, 0, NULL, 0, &sk->eff_sig);
+    tr_combine_sig(sk->add, sk->nadd, sk->del, sk->ndel, sk->pos, sk->npos, sk->neg, sk->nneg, &sk->full_sig);
+}
+
+static inline int tr_skill_add_rule(TRLibrary *lib, const SYRule *r) {
+    if (!lib || !r || lib->nsk >= TR_MAXSKILL) return -1;
+    TRSkill *sk = &lib->sk[lib->nsk];
+    memset(sk, 0, sizeof *sk);
+    sk->act = r->act;
+    sk->narg = r->narg;
+    sk->npos = r->np > SY_MAXPRE ? SY_MAXPRE : r->np;
+    sk->nneg = r->nn > SY_MAXPRE ? SY_MAXPRE : r->nn;
+    sk->nadd = r->na > SY_MAXADD ? SY_MAXADD : r->na;
+    sk->ndel = r->nd > SY_MAXDEL ? SY_MAXDEL : r->nd;
+    for (int i = 0; i < sk->npos; ++i) sk->pos[i] = r->pos[i];
+    for (int i = 0; i < sk->nneg; ++i) sk->neg[i] = r->neg[i];
+    for (int i = 0; i < sk->nadd; ++i) sk->add[i] = r->add[i];
+    for (int i = 0; i < sk->ndel; ++i) sk->del[i] = r->del[i];
+    /* 谓词角色：按正前置、负前置、效果中首次出现顺序编号 */
+    int np = 0;
+    for (int pass = 0; pass < 4; ++pass) {
+        const SYFact *arr = pass == 0 ? sk->pos : (pass == 1 ? sk->neg : (pass == 2 ? sk->add : sk->del));
+        int cnt = pass == 0 ? sk->npos : (pass == 1 ? sk->nneg : (pass == 2 ? sk->nadd : sk->ndel));
+        for (int i = 0; i < cnt; ++i) {
+            int found = 0;
+            for (int k = 0; k < np; ++k) if (sk->preds[k] == arr[i].pred) found = 1;
+            if (!found && np < TR_MAXPRED) sk->preds[np++] = arr[i].pred;
+        }
+    }
+    sk->npred = np;
+    tr_skill_sigs(sk);
+    lib->nsk++;
+    return lib->nsk - 1;
+}
+
+static inline int tr_skill_role(const TRSkill *sk, int pred) {
+    for (int i = 0; i < sk->npred; ++i) if (sk->preds[i] == pred) return i;
+    return -1;
+}
+
+/* 从新世界观测中取某动作一个非空效果样本，生成结构签名（用于 SDR 召回） */
+static inline int tr_obs_effect_sig(const SYBrain *b, int act, int narg, Sdr *out) {
+    for (int i = 0; i < b->nobs; ++i) {
+        const SYObs *o = &b->obs[i];
+        if (o->act != act || o->narg != narg) continue;
+        SYFact ad[SY_MAXADD], dl[SY_MAXDEL];
+        int na = 0, nd = 0;
+        sy_eff_template(b, o, ad, &na, dl, &nd);
+        if (na == 0 && nd == 0) continue;
+        sy_canon_eff(ad, &na, dl, &nd);
+        Sdr sa, sd, u;
+        tr_atom_sig(ad, na, 'A', &sa);
+        tr_atom_sig(dl, nd, 'D', &sd);
+        sdr_union(&sa, &sd, &u);
+        sdr_thin(&u, out);
+        return 1;
+    }
+    sdr_clear(out);
+    return 0;
+}
+
+/* SDR 召回：返回与查询效果签名最相似的技能下标（无候选时 -1） */
+static inline int tr_recall(const TRLibrary *lib, const Sdr *query, double *best_sim) {
+    int best = -1;
+    double bs = 0.0;
+    for (int i = 0; i < lib->nsk; ++i) {
+        double s = sdr_sim(query, &lib->sk[i].eff_sig);
+        if (s > bs) { bs = s; best = i; }
+    }
+    if (best_sim) *best_sim = bs;
+    return best;
+}
+
+/* 收集新世界观测中出现的谓词（按元数分组） */
+static inline int tr_collect_preds(const SYBrain *b, int nargs, uint32_t *out, int max) {
+    int n = 0;
+    for (int i = 0; i < b->nobs; ++i) {
+        const SYObs *o = &b->obs[i];
+        for (int pass = 0; pass < 2; ++pass) {
+            const SYSet *s = pass ? &o->after : &o->before;
+            for (int j = 0; j < s->n; ++j) {
+                if (s->f[j].nargs != nargs) continue;
+                int found = 0;
+                for (int k = 0; k < n; ++k) if (out[k] == s->f[j].pred) found = 1;
+                if (!found && n < max) out[n++] = s->f[j].pred;
+            }
+        }
+    }
+    return n;
+}
+
+static inline int tr_collect_acts(const SYBrain *b, int narg, int *out, int max) {
+    int n = 0;
+    for (int i = 0; i < b->nobs; ++i) {
+        if (b->obs[i].narg != narg) continue;
+        int found = 0;
+        for (int k = 0; k < n; ++k) if (out[k] == b->obs[i].act) found = 1;
+        if (!found && n < max) out[n++] = b->obs[i].act;
+    }
+    return n;
+}
+
+/* 用映射实例化技能为规则；映射不完整时返回 0 */
+static inline int tr_instantiate(const TRSkill *sk, const uint32_t *map, SYRule *out) {
+    memset(out, 0, sizeof *out);
+    out->act = sk->act;
+    out->narg = (uint8_t)sk->narg;
+    out->np = sk->npos;
+    out->nn = sk->nneg;
+    out->na = sk->nadd;
+    out->nd = sk->ndel;
+    out->support = 1;
+    out->active = 1;
+    for (int pass = 0; pass < 4; ++pass) {
+        const SYFact *arr = pass == 0 ? sk->pos : (pass == 1 ? sk->neg : (pass == 2 ? sk->add : sk->del));
+        int cnt = pass == 0 ? sk->npos : (pass == 1 ? sk->nneg : (pass == 2 ? sk->nadd : sk->ndel));
+        SYFact *dst = pass == 0 ? out->pos : (pass == 1 ? out->neg : (pass == 2 ? out->add : out->del));
+        for (int i = 0; i < cnt; ++i) {
+            int role = tr_skill_role(sk, arr[i].pred);
+            if (role < 0 || map[role] == 0) return 0;
+            dst[i] = arr[i];
+            dst[i].pred = (uint16_t)map[role];
+        }
+    }
+    return 1;
+}
+
+/* 校验映射：在动作 act 的全部观测上，规则预测与真实结果必须零矛盾且至少触发一次 */
+static inline int tr_validate(const TRSkill *sk, const uint32_t *map, const SYBrain *b,
+                              int act, int *out_nfire, int *out_ncons, int *out_nobs) {
+    SYRule r;
+    if (!tr_instantiate(sk, map, &r)) return 0;
+    r.act = (uint16_t)act;
+    int nfire = 0, ncons = 0, nobs = 0;
+    for (int i = 0; i < b->nobs; ++i) {
+        const SYObs *o = &b->obs[i];
+        if (o->act != act || o->narg != sk->narg) continue;
+        nobs++;
+        SYBind sb;
+        sy_bind_init(&sb);
+        for (int q = 0; q < o->narg; ++q) sy_bind_set(&sb, q, o->args[q]);
+        SYPre pre = { r.pos, r.np, r.neg, r.nn };
+        SYSet pred;
+        sy_set_init(&pred);
+        if (sy_pre_match(&pre, &o->before, &sb, NULL)) {
+            nfire++;
+            sy_apply_rule(&r, &o->before, &sb, &pred);
+        } else {
+            pred = o->before;
+        }
+        if (sy_set_eq(&pred, &o->after)) ncons++;
+    }
+    if (out_nfire) *out_nfire = nfire;
+    if (out_ncons) *out_ncons = ncons;
+    if (out_nobs) *out_nobs = nobs;
+    return nobs > 0 && ncons == nobs && nfire > 0;
+}
+
+typedef struct {
+    TRSkill *sk;
+    uint32_t map[TR_MAXPRED];
+    int n;
+    int act;
+    int narg;
+    int used[TR_MAXPRED];
+    uint32_t cand[TR_MAXPRED][TR_MAXPRED];
+    int ncand[TR_MAXPRED];
+    TRMapCand *out;
+    int nout;
+    int maxout;
+} TRSearch;
+
+static inline void tr_search_rec(TRSearch *s, int role, const SYBrain *b) {
+    if (s->nout >= s->maxout) return;
+    if (role == s->sk->npred) {
+        if (!tr_validate(s->sk, s->map, b, s->act, &s->out[s->nout].nfire,
+                         &s->out[s->nout].ncons, &s->out[s->nout].nobs)) return;
+        TRMapCand *c = &s->out[s->nout++];
+        c->act = s->act;
+        c->narg = s->narg;
+        for (int i = 0; i < s->sk->npred; ++i) c->map[i] = s->map[i];
+        return;
+    }
+    /* 角色 role 的旧谓词元数 */
+    int arity = -1;
+    for (int pass = 0; pass < 4 && arity < 0; ++pass) {
+        const SYFact *arr = pass == 0 ? s->sk->pos : (pass == 1 ? s->sk->neg : (pass == 2 ? s->sk->add : s->sk->del));
+        int cnt = pass == 0 ? s->sk->npos : (pass == 1 ? s->sk->nneg : (pass == 2 ? s->sk->nadd : s->sk->ndel));
+        for (int i = 0; i < cnt; ++i)
+            if (arr[i].pred == s->sk->preds[role]) { arity = arr[i].nargs; break; }
+    }
+    if (arity < 0) return;
+    for (int k = 0; k < s->ncand[role]; ++k) {
+        uint32_t p = s->cand[role][k];
+        int used = 0;
+        for (int r2 = 0; r2 < role; ++r2) if (s->map[r2] == p) used = 1;
+        if (used) continue;
+        s->map[role] = p;
+        tr_search_rec(s, role + 1, b);
+        s->map[role] = 0;
+    }
+}
+
+/* 尝试把技能库中的技能迁移到新世界的某个动作；成功则安装规则并返回 1 */
+static inline int tr_transfer_one(TRLibrary *lib, int skill_idx, SYBrain *nb,
+                                  int act, TRTransfer *res) {
+    if (!lib || skill_idx < 0 || skill_idx >= lib->nsk || !nb) return 0;
+    TRSkill *sk = &lib->sk[skill_idx];
+    TRMapCand cands[64];
+    TRSearch s;
+    memset(&s, 0, sizeof s);
+    s.sk = sk;
+    s.act = act;
+    s.narg = sk->narg;
+    s.out = cands;
+    s.maxout = 64;
+    /* 每个角色可映射到的新谓词（按元数） */
+    for (int r = 0; r < sk->npred; ++r) {
+        int arity = -1;
+        for (int pass = 0; pass < 4 && arity < 0; ++pass) {
+            const SYFact *arr = pass == 0 ? sk->pos : (pass == 1 ? sk->neg : (pass == 2 ? sk->add : sk->del));
+            int cnt = pass == 0 ? sk->npos : (pass == 1 ? sk->nneg : (pass == 2 ? sk->nadd : sk->ndel));
+            for (int i = 0; i < cnt; ++i)
+                if (arr[i].pred == sk->preds[r]) { arity = arr[i].nargs; break; }
+        }
+        if (arity < 0) return 0;
+        s.ncand[r] = tr_collect_preds(nb, arity, s.cand[r], TR_MAXPRED);
+        if (s.ncand[r] == 0) return 0;
+    }
+    /* 用一张新谓词候选表做单射递归（每个角色有自己的候选集） */
+    tr_search_rec(&s, 0, nb);
+    if (s.nout == 0) return 0;
+    /* 选触发次数最多、映射最简（按角色顺序首个）的候选 */
+    int best = 0;
+    for (int i = 1; i < s.nout; ++i)
+        if (cands[i].nfire > cands[best].nfire) best = i;
+    SYRule r;
+    if (!tr_instantiate(sk, cands[best].map, &r)) return 0;
+    r.act = (uint16_t)act;
+    if (nb->nr >= SY_MAXRULES) return 0;
+    /* 避免重复安装同一动作的相同规则 */
+    for (int i = 0; i < nb->nr; ++i) {
+        if (nb->rules[i].act == r.act && nb->rules[i].np == r.np && nb->rules[i].nn == r.nn &&
+            nb->rules[i].na == r.na && nb->rules[i].nd == r.nd) {
+            int same = 1;
+            for (int k = 0; k < r.np && same; ++k) if (!sy_f_eq(&nb->rules[i].pos[k], &r.pos[k])) same = 0;
+            for (int k = 0; k < r.na && same; ++k) if (!sy_f_eq(&nb->rules[i].add[k], &r.add[k])) same = 0;
+            for (int k = 0; k < r.nd && same; ++k) if (!sy_f_eq(&nb->rules[i].del[k], &r.del[k])) same = 0;
+            if (same) return 0;
+        }
+    }
+    nb->rules[nb->nr++] = r;
+    if (res) {
+        memset(res, 0, sizeof *res);
+        res->installed = 1;
+        res->act = act;
+        res->narg = sk->narg;
+        res->npred = sk->npred;
+        res->nfire = cands[best].nfire;
+        res->ncons = cands[best].ncons;
+        res->nobs = cands[best].nobs;
+        for (int i = 0; i < sk->npred; ++i) res->map[i] = cands[best].map[i];
+    }
+    return 1;
+}
+
+/* 迁移入口：对技能库每个技能，用新世界观测召回并尝试迁移到匹配动作。
+ * 返回安装的规则数；lib 与 nb 均不被破坏（nb 只追加通过校验的规则）。 */
+static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int maxout, int *out_n) {
+    if (out_n) *out_n = 0;
+    if (!lib || !nb) return 0;
+    int installed = 0;
+    for (int si = 0; si < lib->nsk; ++si) {
+        TRSkill *sk = &lib->sk[si];
+        int acts[32];
+        int na = tr_collect_acts(nb, sk->narg, acts, 32);
+        for (int ai = 0; ai < na; ++ai) {
+            Sdr q;
+            if (!tr_obs_effect_sig(nb, acts[ai], sk->narg, &q)) continue;
+            double sim = 0.0;
+            int recalled = tr_recall(lib, &q, &sim);
+            if (recalled != si) continue;   /* 只迁移被 SDR 召回的技能 */
+            if (sim <= 0.0) continue;
+            TRTransfer tr;
+            if (tr_transfer_one(lib, si, nb, acts[ai], &tr)) {
+                installed++;
+                if (out && out_n && *out_n < maxout) out[(*out_n)++] = tr;
+            }
+        }
+    }
+    return installed;
+}
+
+/* 内建演示：旧世界学关系结构技能，新世界谓词/动作全部重编号，用少量观测校验映射后规划。 */
+static inline int sy_demo_transfer_cli(void) {
+    enum { TP_ON = 1, TP_CLEAR = 2, TA_MOVE = 0 };
+    enum { NP_ON = 21, NP_CLEAR = 22, NA_MOVE = 7 };
+    SYBrain *a = (SYBrain *)calloc(1, sizeof(SYBrain));
+    SYBrain *nb = (SYBrain *)calloc(1, sizeof(SYBrain));
+    if (!a || !nb) { free(a); free(nb); return 0; }
+    sy_brain_init(a);
+    sy_brain_init(nb);
+    /* 旧世界：对象 1..4，初始 1 在 2 上、2 在 3 上；Move(src,dst) 成功当 On(src,dst)&&Clear(src) */
+    int on[4] = { 1, 2, -1, -1 }, clr[4] = { 1, 0, 0, 1 };
+    unsigned r = 0x1234u;
+    for (int s = 0; s < 600; ++s) {
+        r = (unsigned)sdr_mix(r + 1u);
+        int src = (int)(r % 4u), dst = (int)((r >> 8) % 4u);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        for (int i = 0; i < 4; ++i) {
+            if (on[i] >= 0) sy_set_add(&bef, sy_f(TP_ON, 2, (uint32_t)(i + 1), (uint32_t)(on[i] + 1), 0));
+            if (clr[i]) sy_set_add(&bef, sy_f(TP_CLEAR, 1, (uint32_t)(i + 1), 0, 0));
+        }
+        if (src != dst && clr[src] && on[src] == dst) { on[src] = -1; clr[dst] = 1; }
+        sy_set_init(&aft);
+        for (int i = 0; i < 4; ++i) {
+            if (on[i] >= 0) sy_set_add(&aft, sy_f(TP_ON, 2, (uint32_t)(i + 1), (uint32_t)(on[i] + 1), 0));
+            if (clr[i]) sy_set_add(&aft, sy_f(TP_CLEAR, 1, (uint32_t)(i + 1), 0, 0));
+        }
+        uint32_t args[2] = { (uint32_t)(src + 1), (uint32_t)(dst + 1) };
+        sy_observe(a, TA_MOVE, 2, args, &bef, &aft);
+        if (s % 23 == 22) { on[0] = 1; on[1] = 2; on[2] = -1; on[3] = -1; clr[0] = 1; clr[1] = 0; clr[2] = 0; clr[3] = 1; }
+    }
+    sy_rebuild_all(a);
+    TRLibrary lib;
+    memset(&lib, 0, sizeof lib);
+    for (int i = 0; i < a->nr; ++i) tr_skill_add_rule(&lib, &a->rules[i]);
+    printf("[sdr] transfer demo learned_rules=%d\n", a->nr);
+    /* 新世界：谓词 21/22、动作 7，只给 40 条观测（不重建规则） */
+    int on2[4] = { 1, 2, -1, -1 }, clr2[4] = { 1, 0, 0, 1 };
+    r = 0x99u;
+    for (int s = 0; s < 40; ++s) {
+        r = (unsigned)sdr_mix(r + 1u);
+        int src = (int)(r % 4u), dst = (int)((r >> 8) % 4u);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        for (int i = 0; i < 4; ++i) {
+            if (on2[i] >= 0) sy_set_add(&bef, sy_f(NP_ON, 2, (uint32_t)(i + 1), (uint32_t)(on2[i] + 1), 0));
+            if (clr2[i]) sy_set_add(&bef, sy_f(NP_CLEAR, 1, (uint32_t)(i + 1), 0, 0));
+        }
+        if (src != dst && clr2[src] && on2[src] == dst) { on2[src] = -1; clr2[dst] = 1; }
+        sy_set_init(&aft);
+        for (int i = 0; i < 4; ++i) {
+            if (on2[i] >= 0) sy_set_add(&aft, sy_f(NP_ON, 2, (uint32_t)(i + 1), (uint32_t)(on2[i] + 1), 0));
+            if (clr2[i]) sy_set_add(&aft, sy_f(NP_CLEAR, 1, (uint32_t)(i + 1), 0, 0));
+        }
+        uint32_t args[2] = { (uint32_t)(src + 1), (uint32_t)(dst + 1) };
+        sy_observe(nb, NA_MOVE, 2, args, &bef, &aft);
+    }
+    TRTransfer res[4];
+    int nres = 0;
+    int installed = tr_transfer(&lib, nb, res, 4, &nres);
+    printf("[sdr] transfer demo installed=%d map_on=%u map_clear=%u\n",
+           installed, nres > 0 ? res[0].map[0] : 0u, nres > 0 ? res[0].map[1] : 0u);
+    SYSet st;
+    sy_set_init(&st);
+    for (int i = 0; i < 4; ++i) {
+        if (on2[i] >= 0) sy_set_add(&st, sy_f(NP_ON, 2, (uint32_t)(i + 1), (uint32_t)(on2[i] + 1), 0));
+        if (clr2[i]) sy_set_add(&st, sy_f(NP_CLEAR, 1, (uint32_t)(i + 1), 0, 0));
+    }
+    SYGoal goal;
+    goal.n = 1;
+    goal.f[0] = sy_f(NP_CLEAR, 1, 2, 0, 0);
+    uint32_t objs[4] = { 1, 2, 3, 4 };
+    SYPlan plan = sy_plan(nb, &st, &goal, objs, 4, NULL, 0, 4);
+    printf("[sdr] transfer demo plan found=%d steps=%d\n", plan.found, plan.nact);
+    printf("[sdr] transfer demo done ok=%d\n", installed >= 1 && plan.found);
+    free(a);
+    free(nb);
+    return installed >= 1 && plan.found;
+}
+
+#endif /* AIP_SDR_TRANSFER_H */
