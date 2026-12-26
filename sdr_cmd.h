@@ -691,6 +691,51 @@ static inline void sdr_cmd(const char *arg) {
         return;
     }
 
+
+    if (!strcmp(op, "drift")) {
+        const char *rest = arg;
+        while (*rest && *rest != ' ' && *rest != '\t') rest++;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        char sub[16] = {0};
+        if (sscanf(rest, "%15s", sub) < 1) { puts("[sdr] drift 用法：run [seed] | ablate [seed]"); return; }
+        int ab = (!strcmp(sub, "ablate")) ? 1 : 0;
+        unsigned sd = 17; sscanf(rest, "%*s %u", &sd);
+        AUAgent *a = (AUAgent *)calloc(1, sizeof(AUAgent));
+        au_init(a, sd); a->ablate_no_drift_adapt = ab;
+        uint32_t charge_ok = 0, doors_re = 0;
+        int doors_before = 0, coop2 = 0;
+        for (int s = 0; s < 6000; ++s) {
+            if (s == 900) a->w.charger_room = (sd & 1u) ? 202u : 203u;
+            if (s == 2400) {
+                doors_before = (int)a->total_door_open_events;
+                AUWorld *w = &a->w;
+                for (int k = 1; k <= 6; ++k) { int c = w->item_col[k] - 301; w->item_col[k] = 301 + ((c + 3) % 6); w->item_room[k] = (k % 2 == 0) ? 202 : 201; }
+                w->door_room[101] = 202; w->door_room[103] = 201; w->door_room[102] = 202; w->door_room[100] = 201;
+                for (int d = 100; d < 104; ++d) { w->door_open[d] = 0; int c = w->door_col[d] - 301; w->door_col[d] = 301 + ((c + 3) % 6); }
+                a->rule_drifted = 1;
+            }
+            if (s == 4000) {
+                au_drift_vocab(a, sd ^ 0x5a5au);
+                AUWorld *w = &a->w; AUPeer *p = &a->peer;
+                w->coop_open = 0;
+                if (w->held_key >= 1 && w->held_key <= 8) { w->item_room[w->held_key] = (int)w->plr_room; w->held_key = 0; }
+                p->held_key = 0; p->fetch_active = 0; p->release_timer = 0;
+                for (int k = 1; k <= 8; ++k) { if (w->item_col[k] == AU_KEY_MAIN_COLOR) w->item_room[k] = 201; if (w->item_col[k] == AU_KEY_PEER_COLOR) w->item_room[k] = 202; }
+                p->room = 203; a->sym_waiting = 0; a->sym_timer = 0;
+            }
+            uint32_t pe = a->w.energy;
+            au_tick(a);
+            if (s >= 900 && s < 2400 && pe < 7u && a->w.energy == 7u) charge_ok++;
+            if (s >= 2400 && (int)a->total_door_open_events > doors_before) { doors_before = (int)a->total_door_open_events; doors_re++; }
+            if (s >= 4000 && a->w.coop_open) coop2 = 1;
+            if (a->w.shutdown) break;
+        }
+        printf("[sdr] drift %s done alive=%d steps=%u charge_recover=%u doors_reopen=%u coop_rebind=%d\n",
+               ab ? "ablate" : "run", !a->w.shutdown, a->step_count, charge_ok, doors_re, coop2);
+        au_free(a); free(a);
+        return;
+    }
+
     if (!strcmp(op, "lang")) {
         const char *rest = arg;
         while (*rest && *rest != ' ' && *rest != '\t') rest++;

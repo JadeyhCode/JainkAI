@@ -41,6 +41,7 @@ typedef struct {
     int item_room[16], item_col[16];
     int door_room[110], door_col[110], door_open[110];
     int lever_prog, chest_open, coop_open;
+    uint32_t charger_room;    /* 物理真值：充电器当前所在房间 */
 } AUWorld;
 
 typedef struct {
@@ -97,6 +98,10 @@ typedef struct {
     int sym_waiting;
     int sym_timer;
     int lsn_trial_cursor[SR_MAXTOK]; /* 同伴对每个未知 token 的候选试探游标（工作记忆） */
+    uint32_t charge_fail_rooms_mask;
+    int ablate_no_drift_adapt;
+    uint32_t vocab_epoch;
+    int rule_drifted;
     uint32_t last_req_tok_id;        /* 本次请求使用的 token 索引 */
 } AUAgent;
 
@@ -115,7 +120,7 @@ static inline void au_facts(const AUWorld *w, SOSet *out) {
     so_set_init(out);
     so_set_add(out, so_fact(AU_P_PLR, 1, w->plr_room, 0));
     so_set_add(out, so_fact(AU_P_ENERGY, 1, w->energy, 0));
-    so_set_add(out, so_fact(AU_P_AT, 2, AU_CHARGER_OBJ, 200));
+    so_set_add(out, so_fact(AU_P_AT, 2, AU_CHARGER_OBJ, w->charger_room));
     so_set_add(out, so_fact(AU_P_VAULT, 1, 203, 0));
     if (w->chest_open) so_set_add(out, so_fact(AU_P_CHEST, 1, 1, 0));
     for (int k = 1; k <= 8; ++k) {
@@ -163,7 +168,7 @@ static inline int au_do(AUAgent *a, int act, uint32_t a0, uint32_t a1) {
         }
         break;
     case AU_A_CHARGE:
-        if (a0 == AU_CHARGER_OBJ && w->plr_room == a->charger_room) { w->energy = 7; applied = 1; a->knows_charge = 1; }
+        if (a0 == AU_CHARGER_OBJ && w->plr_room == w->charger_room) { w->energy = 7; applied = 1; a->knows_charge = 1; }
         break;
     case AU_A_PRESS:
         if (a0 >= 40 && a0 <= 43 && w->plr_room == 203) {
@@ -185,6 +190,14 @@ static inline int au_do(AUAgent *a, int act, uint32_t a0, uint32_t a1) {
     if (act != AU_A_CHARGE && w->energy > 0) w->energy--;
     if (w->energy == 0) { w->shutdown = 1; a->shutdowns++; }
 
+    if (act == AU_A_CHARGE) {
+        if (w->energy == 7u) { a->charger_room = w->plr_room; a->charge_fail_rooms_mask = 0; }
+        else if (!a->ablate_no_drift_adapt) {
+            a->charge_fail_rooms_mask |= (1u << (w->plr_room - 200));
+            if (a->charger_room == w->plr_room) a->charger_room = 0;
+            a->qn = 0;
+        }
+    }
     au_facts(w, &aft);
     uint32_t abits = au_state_bits(w);
 
@@ -242,13 +255,13 @@ static inline void au_init(AUAgent *a, unsigned seed) {
     memset(a, 0, sizeof *a);
     a->objbrain = (SOBrain *)calloc(1, sizeof(SOBrain));
     so_brain_init(a->objbrain);
-    dr_init(&a->drv, 0x7u, 4u, 2u, 7u, 40);
+    dr_init(&a->drv, 0x7u, 5u, 2u, 7u, 40);
     social_init(&a->soc, 16, 12);
     sr_init_pair(&a->spk_pack, seed);
     sr_init_pair(&a->lsn_pack, seed);   /* 词表字符串相同（公开声音表），内部联想计数完全独立 */
 
     AUWorld *w = &a->w;
-    w->plr_room = 201; w->energy = 7;
+    w->plr_room = 201; w->energy = 7; w->charger_room = 200;
     a->charger_room = 200;
     for (int i = 0; i < 6; ++i) {
         int d = 100 + i;
@@ -311,7 +324,12 @@ static inline int au_plan_open_door(AUAgent *a, int door_id) {
     if (door_id < 100 || door_id >= 106) return 0;
     uint32_t dcol = (uint32_t)w->door_col[door_id];   /* 门颜色是可观察事实 AU_P_COLOR */
     int key = au_learned_key_for_color(a, dcol);
-    if (key <= 0 || w->item_col[key] != (int)dcol) return 0;   /* 只迁移已验证能开该颜色门的钥匙角色 */
+    if (key <= 0 || w->item_col[key] != (int)dcol) {
+        if (!a->rule_drifted || a->ablate_no_drift_adapt) return 0;
+        key = -1;
+        for (int k = 1; k <= 8; ++k) if (w->item_col[k] == (int)dcol && (w->item_room[k] != 0 || w->held_key == k)) { key = k; break; }
+        if (key <= 0) return 0;
+    }
     /* 从当前事实集中确定钥匙位置：在地上则在 item_room，在手中则已持有 */
     a->qn = 0;
     if (w->held_key == key) {
@@ -399,21 +417,20 @@ static inline void au_loop_step(AUAgent *a) {
             p->release_timer = 30;
         }
     } else if (!w->chest_open && p->release_timer == 0) {
-        /* 非取送任务且宝箱未开：同伴周期在房间 203 演示 4 步机关序列 [42,40,43,41] */
         uint32_t ph = a->step_count % 70u;
+        if (ph == 18u) a->demo_cnt = 0;   /* 新演示周期开始：清零缓冲，拒绝跨周期残缺拼接 */
         if (ph >= 18u && ph <= 21u) {
             static const int SEQ[4] = { 42, 40, 43, 41 };
             int idx = (int)(ph - 18u);
             p->room = 203;
-            /* 环境物理：同伴按机关推进机关进度（主智能体只有同在 203 才能观察到这一步） */
-            /* 记录同伴动作到 other_model（在演示沙盒状态 0,1,2,3 上演示真实效果） */
-            uint32_t demo_s_before = ((uint32_t)idx << 8) | (7u);   /* bit8..10 为进度 */
+            uint32_t demo_s_before = ((uint32_t)idx << 8) | (7u);
             uint32_t demo_s_after = ((uint32_t)(idx + 1) << 8) | 7u;
             social_observe_other_step(&a->soc, demo_s_before, SEQ[idx] - 40, demo_s_after);
-            /* 主智能体只有同处房间 203 才观察到同伴本次按的是哪根杆（注意：主智能体观察的是杆编号 SEQ[idx]） */
             if (!a->ablate_no_imitation && w->plr_room == 203) {
-                a->demo_buf[a->demo_cnt++] = SEQ[idx];
+                if (a->demo_cnt == idx) a->demo_buf[a->demo_cnt++] = SEQ[idx];
+                else a->demo_cnt = 0;   /* 漏看了前一帧则本次周期作废，不拼错序列 */
                 if (a->demo_cnt == 4) {
+                    /* 只有当完整有序 4 步与动作序列一致时存为演示 */
                     social_record_demo(&a->soc, a->demo_buf, 4);
                     a->demo_cnt = 0;
                 }
@@ -421,9 +438,44 @@ static inline void au_loop_step(AUAgent *a) {
         }
     }
 
+    /* 被动位置感知（不耗动作、不耗电）：身处某房间时能直接感知充电器是否在本房间 */
+    if (!a->ablate_no_drift_adapt) {
+        if (w->plr_room == w->charger_room) a->charger_room = w->plr_room;
+        else if (a->charger_room == w->plr_room) {
+            /* 正站在旧信念房间却没看到充电器 -> 立即发现位置已变 */
+            a->charger_room = 0; a->charge_fail_rooms_mask |= (1u << (w->plr_room - 200)); a->qn = 0;
+        }
+    }
+
     /* —— B. 内稳态一票否决（sdr_drive.h） —— */
     uint32_t bits = au_state_bits(w), ogm = 0, ogv = 0;
     DRMode mode = dr_arbitrate(&a->drv, bits, 0, 0, &ogm, &ogv);
+    /* 仅在充电器信念被证伪（位置漂移导致未知）时接管搜索；正常基线路径完全不变 */
+    /* 社交观察短序列优先：正在 203 观看同伴 4 步演示（ph 18..21）且剩余电量足以看完时先看完 */
+    if (!a->ablate_no_imitation && !w->chest_open && w->plr_room == 203 && w->energy >= 3u) {
+        uint32_t ph_now = a->step_count % 70u;
+        if (ph_now >= 18u && ph_now < 21u && a->demo_cnt > 0) {
+            au_do(a, AU_A_MOVE, 203, 0);
+            return;
+        }
+    }
+    if (mode == DR_MODE_HOMEOSTASIS && !a->ablate_no_homeo && !a->ablate_no_drift_adapt &&
+        (a->charger_room < 200 || a->charger_room > 203 || a->charge_fail_rooms_mask != 0)) {
+        a->homeo_overrides++;
+        a->cur_goal_kind = 1; a->qn = 0;
+        if (!(a->charge_fail_rooms_mask & (1u << (w->plr_room - 200)))) {
+            au_do(a, AU_A_CHARGE, AU_CHARGER_OBJ, 0);   /* 原地先试充（反馈确认且失败不耗电） */
+            return;
+        }
+        int tr = -1;
+        for (int off = 1; off <= 4; ++off) {
+            uint32_t rm = 200u + ((au_room_idx(w->plr_room) + (uint32_t)off) % 4u);
+            if (!(a->charge_fail_rooms_mask & (1u << (rm - 200)))) { tr = (int)rm; break; }
+        }
+        if (tr < 0) { tr = 200; a->charge_fail_rooms_mask = 0; }
+        au_do(a, AU_A_MOVE, (uint32_t)tr, 0);
+        return;
+    }
     if (mode == DR_MODE_HOMEOSTASIS && !a->ablate_no_homeo) {
         a->homeo_overrides++;
         if (a->cur_goal_kind != 1 || a->qn == 0) {
@@ -438,7 +490,8 @@ static inline void au_loop_step(AUAgent *a) {
     if (a->cur_goal_kind == 1 && w->energy >= 5u) a->qn = 0;
 
     /* 若当前队列非空且不被内稳态打断，执行一步 */
-    if (a->qn > 0 && (a->cur_goal_kind == 1 || mode != DR_MODE_HOMEOSTASIS || a->ablate_no_homeo)) {
+    /* 短计划队列保持原子执行：除非内稳态处于危急电量（<=2）否则让当前计划跑完，避免模仿回放每次只按第1步 */
+    if (a->qn > 0 && (a->cur_goal_kind == 1 || mode != DR_MODE_HOMEOSTASIS || a->ablate_no_homeo || w->energy > 2u)) {
         AUCmd c = {0};
         au_pop(a, &c);
         au_do(a, c.act, c.a0, c.a1);
@@ -466,13 +519,15 @@ static inline void au_loop_step(AUAgent *a) {
     /* C1. 模仿秘宝箱：一旦在 203 亲眼录到同伴 4 步演示序列，主动执行模仿 */
     if (!a->ablate_no_imitation && !w->chest_open && a->soc.n_demos > 0) {
         a->cur_goal_kind = 3;
+        /* 电量需足够走完 4 步（留 1 余量即 >=5），否则先交给内稳态/去充电 */
+        if (w->energy < 5u) { au_do(a, AU_A_MOVE, a->charger_room, 0); au_do(a, AU_A_CHARGE, AU_CHARGER_OBJ, 0); return; }
         if (w->plr_room != 203) { au_do(a, AU_A_MOVE, 203, 0); return; }
-        /* 若演示时宝箱已被同伴或自己开启则跳过；回放队列 */
         int d = a->soc.n_demos - 1;
         if (a->soc.demo_len[d] == 4) {
+            /* 原子回放连续 4 步动作，不再依赖队列逐拍弹栈 */
             a->qn = 0;
-            for (int k = 0; k < 4; ++k) au_push(a, AU_A_PRESS, (uint32_t)a->soc.demos[d][k], 0);
-            AUCmd c = {0}; au_pop(a, &c); au_do(a, c.act, c.a0, c.a1);
+            for (int k = 0; k < 4 && !w->chest_open && !w->shutdown; ++k)
+                au_do(a, AU_A_PRESS, (uint32_t)a->soc.demos[d][k], 0);
             return;
         }
     }
@@ -522,6 +577,34 @@ static inline void au_loop_step(AUAgent *a) {
         /* 去一个有彩色门的房间继续 */
         uint32_t target_r = (a->step_count % 2u == 0) ? 201u : 202u;
         if (w->plr_room != target_r) { au_do(a, AU_A_MOVE, target_r, 0); return; }
+    }
+
+    if (a->rule_drifted && !a->ablate_no_drift_adapt) {
+        int closed_d = -1;
+        for (int off = 0; off < 6; ++off) {
+            int d = 100 + (int)((a->step_count + (uint32_t)off) % 6u);
+            if (!w->door_open[d]) { closed_d = d; break; }
+        }
+        if (closed_d > 0) {
+            a->cur_goal_kind = 2;
+            if (au_plan_open_door(a, closed_d) && a->qn > 0) { AUCmd c = {0}; au_pop(a, &c); au_do(a, c.act, c.a0, c.a1); return; }
+            if (w->held_key != 0) {
+                int md = -1;
+                for (int d = 100; d < 106; ++d) if (!w->door_open[d] && w->door_col[d] == w->item_col[w->held_key]) { md = d; break; }
+                if (md > 0) {
+                    if (w->plr_room != (uint32_t)w->door_room[md]) au_do(a, AU_A_MOVE, (uint32_t)w->door_room[md], 0);
+                    else au_do(a, AU_A_OPEN, (uint32_t)md, (uint32_t)w->held_key);
+                    return;
+                }
+                au_do(a, AU_A_DROP, (uint32_t)w->held_key, 0); return;
+            }
+            /* 当前房间找任意地上钥匙试（对应颜色重配对探索） */
+            for (int k = 1; k <= 6; ++k) if (w->item_room[k] == (int)w->plr_room) { au_do(a, AU_A_TAKE, (uint32_t)k, 0); return; }
+            int tr = w->door_room[closed_d];
+            if (w->plr_room != (uint32_t)tr) { au_do(a, AU_A_MOVE, (uint32_t)tr, 0); return; }
+            int other_r = (tr == 201) ? 202 : 201;
+            au_do(a, AU_A_MOVE, (uint32_t)other_r, 0); return;
+        }
     }
 
     /* C3. 协同保险柜（自发目标：打开贴有颜色标签的保险柜） */
@@ -669,6 +752,29 @@ static inline void au_tick(AUAgent *a) {
             au_sym_learn(a, AU_KEY_PEER_COLOR, NULL, 1);
             if (p->release_timer == 0) p->release_timer = 20;
         }
+    }
+}
+
+static inline void au_drift_vocab(AUAgent *a, unsigned seed) {
+    char newv[SR_MAXTOK][SR_TOKLEN];
+    unsigned r = seed;
+    for (int i = 0; i < a->spk_pack.ntokens; ++i) {
+        r = sdr_mix(r + (unsigned)i * 97u);
+        char tmp[SR_TOKLEN];
+        for (int j = 0; j < 4; ++j) { tmp[j] = (char)('m' + (r % 13u)); r /= 13u; }
+        tmp[4] = '\0';
+        memcpy(newv[i], tmp, 5);
+    }
+    for (int i = 0; i < a->spk_pack.ntokens; ++i) {
+        memcpy(a->spk_pack.vocab[i], newv[i], SR_TOKLEN);
+        memcpy(a->lsn_pack.vocab[i], newv[i], SR_TOKLEN);
+    }
+    a->vocab_epoch++;
+    if (!a->ablate_no_drift_adapt) {
+        memset(a->failed_tok, 0, sizeof a->failed_tok);
+        memset(a->lsn_trial_cursor, 0, sizeof a->lsn_trial_cursor);
+        memset(a->spk_pack.spk.tok_pref, 0, sizeof a->spk_pack.spk.tok_pref);
+        memset(a->lsn_pack.lsn.tok_feat, 0, sizeof a->lsn_pack.lsn.tok_feat);
     }
 }
 

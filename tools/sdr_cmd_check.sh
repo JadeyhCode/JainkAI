@@ -137,3 +137,9 @@ out=$(printf '::sdr auto init 17\n::sdr auto run 2400\n::sdr auto init 18\n::sdr
 printf '%s\n' "$out" | grep -qE 'auto run done shutdown=0 .*chest=1.*coop=1'
 printf '%s\n' "$out" | grep -qE 'auto run done shutdown=1 '
 echo 'PASS sdr_cmd（::sdr auto 联合自主闭环与内稳态消融）'
+
+# 漂移压力测试命令 ::sdr drift 端到端
+out=$(printf '::sdr drift run 257\n::sdr drift ablate 257\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -qE 'drift run done alive=1 steps=[0-9]+ charge_recover=[1-9][0-9]+ doors_reopen=[2-9]'
+printf '%s\n' "$out" | grep -qE 'drift ablate done alive=1 steps=[0-9]+ charge_recover=0 doors_reopen=0 coop_rebind=0'
+echo 'PASS sdr_cmd（::sdr drift 环境漂移适应与消融）'

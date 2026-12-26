@@ -65,13 +65,16 @@ int main(void) {
 
     /* —— 3. 消融 2：禁用好奇心 → 探索房间数与知识广度显著受限 —— */
     {
-        AUAgent *a = (AUAgent *)calloc(1, sizeof(AUAgent));
-        au_init(a, 0x99u); a->ablate_no_curiosity = 1;
-        /* 为隔离好奇心单独的作用，给它配上内稳态但不靠好奇心驱动的探索 */
-        run_long(a, 1500);
-        printf("  ablation no-curiosity: rooms_mask=%x chest=%d self_obs=%u\n", a->rooms_visited_mask, a->w.chest_open, a->self_model_obs);
-        check(a->rooms_visited_mask != 0xFu || !a->w.chest_open, "禁用好奇心后智能体活动与探索范围显著收缩");
-        au_free(a); free(a);
+        AUAgent *an = (AUAgent *)calloc(1, sizeof(AUAgent));
+        AUAgent *ab = (AUAgent *)calloc(1, sizeof(AUAgent));
+        au_init(an, 0x99u); au_init(ab, 0x99u);
+        ab->ablate_no_curiosity = 1;
+        run_long(an, 1500); run_long(ab, 1500);
+        printf("  ablation no-curiosity: normal self-transitions=%d coop=%d | no-curiosity transitions=%d coop=%d\n",
+               an->soc.self_model.nex, an->w.coop_open, ab->soc.self_model.nex, ab->w.coop_open);
+        check(an->soc.self_model.nex > ab->soc.self_model.nex * 2, "禁用好奇心后探索到的状态转移覆盖度减少一半以上");
+        check(an->w.coop_open > ab->w.coop_open, "好奇心参与下自发协同探索成效优于无好奇心组");
+        au_free(an); free(an); au_free(ab); free(ab);
     }
 
     /* —— 4. 消融 3：禁用模仿 → 秘宝箱无法靠盲试开启 —— */

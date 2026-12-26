@@ -636,3 +636,4 @@ sdr_drive|sh tools/sdr_drive_check.sh
 sdr_social|sh tools/sdr_social_check.sh
 sdr_ref|sh tools/sdr_ref_check.sh
 sdr_autonomous|sh tools/sdr_autonomous_check.sh
+sdr_drift|sh tools/sdr_drift_check.sh
