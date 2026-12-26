@@ -22,6 +22,7 @@
 #include "sdr_drive.h"
 #include "sdr_social.h"
 #include "sdr_ref.h"
+#include "sdr_autonomous.h"
 
 typedef struct {
     Am mem;
@@ -46,6 +47,8 @@ typedef struct {
     SOSocial social;
     SRPair refpair;
     int obj_ready, drive_ready, social_ready, ref_ready;
+    AUAgent *autoag;
+    int auto_ready;
     int causal_ready, plan_ready;
     int ready;
 } SdrCtx;
@@ -646,6 +649,45 @@ static inline void sdr_cmd(const char *arg) {
         if (!g_sdr.ref_ready) { puts("[sdr] ref not_init"); return; }
         if (!strcmp(sub, "scramble")) { sr_scramble_vocab(&g_sdr.refpair, 999u); puts("[sdr] ref scramble ok"); return; }
         if (!strcmp(sub, "stats")) { printf("[sdr] ref spk=%u/%u lsn=%u/%u\n", g_sdr.refpair.spk.successes, g_sdr.refpair.spk.attempts, g_sdr.refpair.lsn.successes, g_sdr.refpair.lsn.attempts); return; }
+        return;
+    }
+
+
+    if (!strcmp(op, "auto")) {
+        const char *rest = arg;
+        while (*rest && *rest != ' ' && *rest != '\t') rest++;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        char sub[16] = {0};
+        if (sscanf(rest, "%15s", sub) < 1) { puts("[sdr] auto 用法：init <seed> | run <steps> | ablate <homeo> <cur> <imit> <lang> | stats"); return; }
+        if (!strcmp(sub, "init")) {
+            unsigned sd = 17; sscanf(rest, "%*s %u", &sd);
+            if (g_sdr.autoag) { au_free(g_sdr.autoag); free(g_sdr.autoag); }
+            g_sdr.autoag = (AUAgent *)calloc(1, sizeof(AUAgent));
+            au_init(g_sdr.autoag, sd); g_sdr.auto_ready = 1;
+            puts("[sdr] auto init ok"); return;
+        }
+        if (!g_sdr.auto_ready || !g_sdr.autoag) { puts("[sdr] auto not_init"); return; }
+        if (!strcmp(sub, "ablate")) {
+            int h=0,c=0,im=0,la=0; sscanf(rest, "%*s %d %d %d %d", &h, &c, &im, &la);
+            g_sdr.autoag->ablate_no_homeo = h; g_sdr.autoag->ablate_no_curiosity = c;
+            g_sdr.autoag->ablate_no_imitation = im; g_sdr.autoag->ablate_no_language = la;
+            printf("[sdr] auto ablate homeo=%d cur=%d imit=%d lang=%d\n", h, c, im, la); return;
+        }
+        if (!strcmp(sub, "run")) {
+            int steps = 500; sscanf(rest, "%*s %d", &steps);
+            for (int i = 0; i < steps && !g_sdr.autoag->w.shutdown; ++i) au_tick(g_sdr.autoag);
+            AUAgent *a = g_sdr.autoag;
+            printf("[sdr] auto run done shutdown=%u energy=%u steps=%u rooms=%x doors=%u chest=%d(step=%u) coop=%d(step=%u) sym=%u/%u\n",
+                   a->shutdowns, a->w.energy, a->step_count, a->rooms_visited_mask, a->doors_opened_count,
+                   a->w.chest_open, a->chest_open_step, a->coop_success > 0, a->coop_open_step, a->sym_requests, a->sym_correct);
+            return;
+        }
+        if (!strcmp(sub, "stats")) {
+            AUAgent *a = g_sdr.autoag;
+            printf("[sdr] auto stats steps=%u charge_overrides=%u self_obs=%u sym=%u ok=%u wrong=%u\n",
+                   a->step_count, a->homeo_overrides, a->self_model_obs, a->sym_requests, a->sym_correct, a->sym_wrong);
+            return;
+        }
         return;
     }
 

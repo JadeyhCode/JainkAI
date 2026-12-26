@@ -131,3 +131,9 @@ printf '%s\n' "$out" | grep -qE 'social obs .*other_ok=1 other_pred=0x3'
 printf '%s\n' "$out" | grep -q 'social jplan found=1'
 printf '%s\n' "$out" | grep -q '\[sdr\] ref init ok'
 echo 'PASS sdr_cmd（obj/drive/social/ref 命令面）'
+
+# 联合自主闭环命令 ::sdr auto 端到端
+out=$(printf '::sdr auto init 17\n::sdr auto run 2400\n::sdr auto init 18\n::sdr auto ablate 1 0 0 0\n::sdr auto run 400\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -qE 'auto run done shutdown=0 .*chest=1.*coop=1'
+printf '%s\n' "$out" | grep -qE 'auto run done shutdown=1 '
+echo 'PASS sdr_cmd（::sdr auto 联合自主闭环与内稳态消融）'
