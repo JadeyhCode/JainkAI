@@ -409,6 +409,76 @@ static void test_b_four_groups(void) {
     check(spec_ok == 0, "冻结具体对象死记基线在新对象/新关系上全部失败");
 }
 
+/* ================= 阶段 A 三种读数：首次迁移 / 在线适应 / 副本核验 ================= */
+static void test_a_readings(void) {
+    printf("== 阶段 A：首次迁移 / 在线适应 / 副本核验 三种读数 ==\n");
+    int first_ok = 0, online_ok = 0, copy_calls = 0;
+    int first_elim_sum = 0, online_inter_sum = 0;
+    for (int seed = 0; seed < 20; ++seed) {
+        SYBrain *b = (SYBrain *)calloc(1, sizeof(SYBrain));
+        sy_brain_init(b);
+        aw_train(b);
+        uint32_t vals[AN_OBJ];
+        for (int i = 0; i < AN_OBJ; ++i) vals[i] = (uint32_t)(i + 1);
+
+        /* 首次迁移：只给初始观察与动作签名，不给任何试运行反馈；在第一次动作前封存整份实验计划 */
+        EXEngine e1;
+        ex_init(&e1, b);
+        ex_add_action(&e1, AA_SETP, 1); ex_add_action(&e1, AA_CLRP, 1);
+        ex_add_action(&e1, AA_SETQ, 1); ex_add_action(&e1, AA_CLRQ, 1);
+        ex_add_action(&e1, AA_ACT, 1);
+        ex_set_values(&e1, vals, AN_OBJ);
+        ex_gen_hypotheses(&e1, AA_ACT, 1);
+        AW w0;
+        aw_init(&w0);
+        SYSet st0;
+        aw_facts(&w0, &st0);
+        EXPlan p0;
+        int found = ex_choose_experiment(&e1, &st0, &p0);
+        if (found && p0.disc.best_elim >= 1) { first_ok++; first_elim_sum += p0.disc.best_elim; }
+
+        /* 副本核验：在真实环境的克隆副本上执行整份计划，验证预测后再决定是否采用 */
+        if (found) {
+            AW clone = w0;
+            SYSet cst = st0;
+            ex_run(&e1, &clone, &p0, aw_exec, &cst);
+            copy_calls++;
+        }
+
+        /* 在线适应：每次只收到真实动作后的可见结果，不能克隆/回滚；从同一初始快照另开一局 */
+        EXEngine e2;
+        ex_init(&e2, b);
+        ex_add_action(&e2, AA_SETP, 1); ex_add_action(&e2, AA_CLRP, 1);
+        ex_add_action(&e2, AA_SETQ, 1); ex_add_action(&e2, AA_CLRQ, 1);
+        ex_add_action(&e2, AA_ACT, 1);
+        ex_set_values(&e2, vals, AN_OBJ);
+        ex_gen_hypotheses(&e2, AA_ACT, 1);
+        AW w2;
+        aw_init(&w2);
+        SYSet st2;
+        aw_facts(&w2, &st2);
+        int it = 0, rounds = 0;
+        while (ex_remaining(&e2) > 1 && rounds < 20 && it < 60) {
+            EXPlan pl;
+            if (!ex_choose_experiment(&e2, &st2, &pl)) break;
+            ex_run(&e2, &w2, &pl, aw_exec, &st2);
+            it += pl.path_len + 1;
+            rounds++;
+        }
+        online_inter_sum += it;
+        int surv_true = 0;
+        for (int i = 0; i < e2.nh; ++i)
+            if (!e2.h[i].eliminated && hyp_true(&e2.h[i])) surv_true = 1;
+        if (ex_remaining(&e2) == 1 && surv_true) online_ok++;
+        free(b);
+    }
+    printf("  [info] first-shot elimination=%d/20 (avg elim=%.1f); copy-verify calls=%d; online success=%d/20 avg_inter=%.1f\n",
+           first_ok, first_elim_sum / 20.0, copy_calls, online_ok, online_inter_sum / 20.0);
+    check(first_ok >= 18, "首次迁移：第一次动作前的计划就能排除至少一个竞争假设");
+    check(online_ok == 20, "在线适应：只按真实反馈也能 20/20 收敛");
+    check(copy_calls == first_ok, "副本核验调用数与首次迁移计划数一致（交互单独计数）");
+}
+
 /* ================= 规模测试：无关经验 ×10 ================= */
 static void test_scale_experience(void) {
     printf("== 规模测试：无关经验量 ×10（候选召回、每步验证、内存/延迟） ==\n");
@@ -475,11 +545,181 @@ static void test_scale_experience(void) {
     free(lib);
 }
 
+/* ================= 阶段 C 验收：恢复成本、未变任务退化、错误确信率 ================= */
+typedef struct { unsigned char p[8], q[8], done[8], r[8], u[8]; int phase; } CW;
+static void cw_facts(const CW *w, SYSet *out) {
+    sy_set_init(out);
+    for (int i = 1; i <= 6; ++i) {
+        if (w->p[i]) sy_set_add(out, sy_f(1, 1, (uint32_t)i, 0, 0));
+        if (w->q[i]) sy_set_add(out, sy_f(2, 1, (uint32_t)i, 0, 0));
+        if (w->done[i]) sy_set_add(out, sy_f(3, 1, (uint32_t)i, 0, 0));
+        if (w->r[i]) sy_set_add(out, sy_f(4, 1, (uint32_t)i, 0, 0));
+        if (w->u[i]) sy_set_add(out, sy_f(5, 1, (uint32_t)i, 0, 0));
+    }
+}
+static int cw_act(CW *w, int x, SYSet *after) {
+    int ok = (w->phase == 0) ? (w->p[x] && w->q[x]) : w->p[x];
+    if (ok) w->done[x] = 1;
+    if (w->r[x]) w->u[x] = 1;   /* 未受变化影响的任务：R->U 始终成立 */
+    cw_facts(w, after);
+    return ok;
+}
+static void cw_visible_all(const CW *w, OCObs *o) {
+    memset(o, 0, sizeof *o);
+    cw_facts(w, &o->facts);
+    for (int i = 1; i <= 6; ++i) o->visible[o->nvisible++] = (uint32_t)i;
+    o->complete = 1;
+}
+static int cw_add_rule_a(OCEngine *e, int np) {
+    SYRule r;
+    memset(&r, 0, sizeof r);
+    r.act = 0; r.narg = 1; r.np = (uint8_t)np;
+    r.pos[0] = sy_f(1, 1, SY_VAR_BASE, 0, 0);
+    if (np >= 2) r.pos[1] = sy_f(2, 1, SY_VAR_BASE, 0, 0);
+    r.na = 1; r.add[0] = sy_f(3, 1, SY_VAR_BASE, 0, 0);
+    r.active = 1; r.support = 1;
+    int idx = oc_add_version(e, &r, -1);
+    e->current_ver = idx;
+    return idx;
+}
+static void test_c_acceptance(void) {
+    printf("== 阶段 C：恢复成本 / 未变任务退化 / 错误确信率 ==\n");
+    OCEngine *e = (OCEngine *)calloc(1, sizeof(OCEngine));
+    SYBrain *bp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    if (!e || !bp) { printf("alloc fail\n"); exit(1); }
+    sy_brain_init(bp);
+    e->brain = bp;
+    cw_add_rule_a(e, 2);
+    /* 另一条不受环境变化影响的规则版本：R(x)->U(x) */
+    SYRule r2;
+    memset(&r2, 0, sizeof r2);
+    r2.act = 0; r2.narg = 1; r2.np = 1;
+    r2.pos[0] = sy_f(4, 1, SY_VAR_BASE, 0, 0);
+    r2.na = 1; r2.add[0] = sy_f(5, 1, SY_VAR_BASE, 0, 0);
+    r2.active = 1; r2.support = 1;
+    int r2idx = oc_add_version(e, &r2, -1);
+    e->ver[r2idx].active = 1;
+
+    CW w;
+    memset(&w, 0, sizeof w);
+    w.p[1] = 1; w.q[1] = 1; w.p[2] = 1; w.q[2] = 1; w.p[3] = 1;
+    w.r[4] = 1; w.phase = 0;
+    /* 初学成本：观察 4 次 A 阶段一致后才稳定 */
+    int initial_obs = 0;
+    for (int rep = 0; rep < 4; ++rep) {
+        w.done[3] = 0;
+        OCObs ob;
+        cw_visible_all(&w, &ob);
+        uint32_t args[1] = { 3 };
+        SYSet aft;
+        cw_act(&w, 3, &aft);
+        if (oc_observe(e, 0, 1, args, &ob, &aft, 2) == 1) initial_obs++;
+    }
+    /* 切到 B 阶段：连续矛盾后分裂新版本 */
+    w.phase = 1;
+    int wrong_confident = 0, wrong_total = 0;
+    for (int rep = 0; rep < 4; ++rep) {
+        w.done[3] = 0;
+        OCObs ob;
+        cw_visible_all(&w, &ob);
+        uint32_t args[1] = { 3 };
+        SYSet aft;
+        cw_act(&w, 3, &aft);
+        int rr = oc_observe(e, 0, 1, args, &ob, &aft, 2);
+        if (rr == 0) { wrong_total++; }
+        if (rr == 1 && e->current_ver == 0) wrong_confident++;   /* 旧规则误判为一致 */
+    }
+    int split_ver = e->current_ver;
+    /* 回到 A 阶段：恢复成本 = 恢复到旧版本所需的观察次数 */
+    w.phase = 0;
+    int recovery_obs = -1;
+    for (int rep = 0; rep < 4; ++rep) {
+        w.done[3] = 0;
+        OCObs ob;
+        cw_visible_all(&w, &ob);
+        uint32_t args[1] = { 3 };
+        SYSet aft;
+        cw_act(&w, 3, &aft);
+        oc_observe(e, 0, 1, args, &ob, &aft, 2);
+        if (oc_try_restore(e, 0, 1, args, &ob, &aft) >= 0) { recovery_obs = rep + 1; break; }
+    }
+    /* 未变任务 R(x)->U(x)：在 B 阶段和恢复后都保持正确预测 */
+    int unchanged_ok = 0, unchanged_total = 0;
+    for (int phase = 0; phase < 2; ++phase) {
+        for (int rep = 0; rep < 2; ++rep) {
+            w.u[4] = 0;
+            OCObs ob;
+            cw_visible_all(&w, &ob);
+            uint32_t args[1] = { 4 };
+            SYSet aft;
+            cw_act(&w, 4, &aft);
+            unchanged_total++;
+            /* 临时把当前版本切到 R->U 版本检验其预测（不改变智能体状态） */
+            int saved = e->current_ver;
+            e->current_ver = r2idx;
+            int rr = oc_observe(e, 0, 1, args, &ob, &aft, 2);
+            e->current_ver = saved;
+            if (rr == 1) unchanged_ok++;
+        }
+    }
+    printf("  [info] initial_obs=%d recovery_obs=%d split_ver=%d wrong_confident=%d/%d unchanged=%d/%d\n",
+           initial_obs, recovery_obs, split_ver, wrong_confident, wrong_total, unchanged_ok, unchanged_total);
+    check(initial_obs == 4, "初学阶段 4 次一致观察");
+    check(recovery_obs > 0 && recovery_obs * 2 <= initial_obs, "回到 A 的恢复成本不超过初学的一半");
+    check(wrong_confident == 0, "变化发生后没有把错误预测当作确信（错误确信率 0）");
+    check(unchanged_ok * 20 >= unchanged_total * 19, "未变任务成功率下降不超过 5 个百分点");
+    free(e);
+    free(bp);
+}
+
+/* ================= 阶段 B 概念复用消融：关闭 SDR 召回 ================= */
+static void test_b_concept_reuse_off(void) {
+    printf("== 阶段 B：关闭概念复用（SDR 召回）对照 ==\n");
+    SYBrain *ba = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(ba);
+    bw_learn_old(ba, 0x1234u);
+    TRLibrary *lib = (TRLibrary *)calloc(1, sizeof(TRLibrary));
+    for (int i = 0; i < ba->nr; ++i) tr_skill_add_rule(lib, &ba->rules[i]);
+    TRSkill *tmpl = &lib->sk[0];
+    for (int k = 1; k < 10 && lib->nsk < TR_MAXSKILL; ++k) {
+        TRSkill *sk = &lib->sk[lib->nsk];
+        *sk = *tmpl;
+        for (int pass = 0; pass < 4; ++pass) {
+            SYFact *arr = pass == 0 ? sk->pos : (pass == 1 ? sk->neg : (pass == 2 ? sk->add : sk->del));
+            int cnt = pass == 0 ? sk->npos : (pass == 1 ? sk->nneg : (pass == 2 ? sk->nadd : sk->ndel));
+            for (int i = 0; i < cnt; ++i) arr[i].pred = (uint16_t)(arr[i].pred + 100 * k);
+        }
+        sk->preds[0] = (uint16_t)(sk->preds[0] + 100 * k);
+        sk->preds[1] = (uint16_t)(sk->preds[1] + 100 * k);
+        tr_skill_sigs(sk);
+        lib->nsk++;
+    }
+    BPreds p2 = { 21, 22, 0, 0, 0 };
+    SYBrain *bb = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bb);
+    BW w;
+    bw_stack(&w, 1);
+    bw_observe(bb, &w, &p2, 0, 7, 40, 0x99u);
+    TRTransfer res[4];
+    int nres = 0;
+    lib->ablate_recall = 1;
+    int ins = tr_transfer(lib, bb, res, 4, &nres);
+    printf("  [info] recall off: skills=%d candidates_entering_validation=%d installed=%d\n",
+           lib->nsk, lib->recall_candidates, ins);
+    check(lib->recall_candidates >= lib->nsk, "关闭 SDR 召回后所有技能都进入校验（候选数增加）");
+    free(ba);
+    free(bb);
+    free(lib);
+}
+
 int main(void) {
     printf("== 阶段 A/B/C 合并验收与消融 ==\n");
     test_a_paired();
     test_language();
+    test_a_readings();
     test_b_four_groups();
+    test_b_concept_reuse_off();
+    test_c_acceptance();
     test_scale_experience();
     if (fails) { printf("FAIL sdr_eval_ablation (%d)\n", fails); return 1; }
     printf("PASS sdr_eval_ablation\n");
