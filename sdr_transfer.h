@@ -36,6 +36,11 @@ typedef struct {
     TRSkill sk[TR_MAXSKILL];
     int nsk;
     int source_world;
+    int ablate_recall;        /* 消融：0=用 SDR 召回筛选；1=不做 SDR 筛选，穷举全部技能 */
+    int recall_candidates;    /* 诊断：被 SDR 召回命中的技能-动作候选数 */
+    int validated_maps;       /* 诊断：通过零矛盾校验的映射数 */
+    int last_installed;       /* 诊断：上次迁移安装的规则数 */
+    int last_sim_calls;       /* 诊断：上次迁移的 SDR 相似度计算次数 */
 } TRLibrary;
 
 typedef struct {
@@ -417,6 +422,9 @@ static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int 
     if (out_n) *out_n = 0;
     if (!lib || !nb) return 0;
     int installed = 0;
+    lib->recall_candidates = 0;
+    lib->validated_maps = 0;
+    lib->last_sim_calls = 0;
     for (int si = 0; si < lib->nsk; ++si) {
         TRSkill *sk = &lib->sk[si];
         int acts[32];
@@ -424,17 +432,25 @@ static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int 
         for (int ai = 0; ai < na; ++ai) {
             Sdr q;
             if (!tr_obs_effect_sig(nb, acts[ai], sk->narg, &q)) continue;
-            double sim = 0.0;
-            int recalled = tr_recall(lib, &q, &sim);
-            if (recalled != si) continue;   /* 只迁移被 SDR 召回的技能 */
-            if (sim <= 0.0) continue;
+            lib->last_sim_calls += lib->nsk;    /* tr_recall 对每个技能算一次相似度 */
+            if (!lib->ablate_recall) {
+                double sim = 0.0;
+                int recalled = tr_recall(lib, &q, &sim);
+                if (recalled != si) continue;   /* 只迁移被 SDR 召回的技能 */
+                if (sim <= 0.0) continue;
+                lib->recall_candidates++;
+            } else {
+                lib->recall_candidates++;       /* 消融：不按 SDR 筛选，所有技能都进入校验 */
+            }
             TRTransfer tr;
             if (tr_transfer_one(lib, si, nb, acts[ai], &tr)) {
                 installed++;
+                lib->validated_maps++;
                 if (out && out_n && *out_n < maxout) out[(*out_n)++] = tr;
             }
         }
     }
+    lib->last_installed = installed;
     return installed;
 }
 

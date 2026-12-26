@@ -54,6 +54,11 @@ typedef struct {
     SYObs recent[OC_MAXRECENT]; /* 最近完整观测，供版本分裂时在局部数据上重学 */
     int nrecent;
     int recent_start;         /* 当前版本段起点 */
+    int ablate_keep_all;      /* 消融：0=允许版本分裂与恢复；1=关掉长期记忆（不清空、不分裂、不恢复） */
+    int ablate_restore;       /* 消融：0=允许旧版本恢复；1=禁止恢复 */
+    int relearn_calls;        /* 诊断：局部重学次数 */
+    int restore_calls;        /* 诊断：恢复尝试次数 */
+    int belief_filter_calls;  /* 诊断：信念过滤次数 */
 } OCEngine;
 
 /* 可见观察：facts 只含可见对象的事实；visible_mask 标出可见对象（对象 ID 集合） */
@@ -246,6 +251,22 @@ static inline int oc_observe(OCEngine *e, int act, int narg, const uint32_t *arg
     lg->matched_ver = -1;
     lg->new_ver = -1;
     if (e->nlog < OC_MAXLOG) e->nlog++;
+    if (e->ablate_keep_all) {
+        /* 消融：关闭长期记忆 —— 只做当前预测，不记录矛盾、不分裂版本、不保留历史 */
+        if (e->current_ver < 0) { lg->visible_ok = -1; return -1; }
+        OCRuleVer *v0 = &e->ver[e->current_ver];
+        SYBind sb0;
+        sy_bind_init(&sb0);
+        for (int q = 0; q < narg; ++q) sy_bind_set(&sb0, q, args[q]);
+        SYSet full0;
+        sy_set_init(&full0);
+        SYPre pre0 = { v0->rule.pos, v0->rule.np, v0->rule.neg, v0->rule.nn };
+        if (v0->rule.act == act && v0->rule.narg == narg && sy_pre_match(&pre0, &before->facts, &sb0, NULL))
+            sy_apply_rule(&v0->rule, &before->facts, &sb0, &full0);
+        else full0 = before->facts;
+        lg->visible_ok = sy_set_eq(&full0, after_visible);
+        return lg->visible_ok;
+    }
     if (e->current_ver < 0) { lg->visible_ok = -1; return -1; }
     OCRuleVer *v = &e->ver[e->current_ver];
     SYBind sb;
@@ -274,6 +295,7 @@ static inline int oc_observe(OCEngine *e, int act, int narg, const uint32_t *arg
     if (!before->complete) return 0;   /* 观察不完整：先记为可见预测偏差，不据此改版 */
     v->contradiction++;
     if ((int)v->contradiction >= threshold && e->nver < OC_MAXVER) {
+        e->relearn_calls++;
         int idx = oc_relearn(e, act, narg);
         if (idx >= 0) {
             lg->new_ver = e->ver[idx].version;
@@ -310,6 +332,8 @@ static inline int oc_needs_revision(const OCEngine *e, int threshold) {
 static inline int oc_try_restore(OCEngine *e, int act, int narg, const uint32_t *args,
                                  const OCObs *before, const SYSet *after_visible) {
     if (!e) return -1;
+    e->restore_calls++;
+    if (e->ablate_restore || e->ablate_keep_all) return -1;
     for (int i = 0; i < e->nver; ++i) {
         if (i == e->current_ver) continue;
         OCRuleVer *v = &e->ver[i];

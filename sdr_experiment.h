@@ -60,6 +60,9 @@ typedef struct {
     int max_nodes;
     int undetermined;
     int exhausted;
+    int ablate_active;        /* 消融：0=正常主动选择；1=同预算随机选择实验 */
+    unsigned ablate_seed;
+    int nodes_expanded;       /* 诊断：可达搜索展开节点数 */
 } EXEngine;
 
 typedef struct {
@@ -215,8 +218,10 @@ static inline int ex_choose_experiment(EXEngine *e, const SYSet *start, EXPlan *
     nodes[0].parent = -1;
     nodes[0].act = -1;
     nodes[0].narg = 0;
+    e->nodes_expanded = 0;
     while (head < nn && head < e->max_nodes) {
         int ci = head++;
+        e->nodes_expanded++;
         EXNode *cur = &nodes[ci];
         for (int ai = 0; ai < e->nact; ++ai) {
             int act = e->act_list[ai], narg = e->act_narg[ai];
@@ -258,6 +263,102 @@ static inline int ex_choose_experiment(EXEngine *e, const SYSet *start, EXPlan *
                     for (int q = 0; q < 3; ++q) best->args[q] = av[q];
                     best->state = cur->s;
                     best->disc = d;
+                }
+            }
+        }
+        if (cur->depth >= e->max_depth) continue;
+        for (int ai = 0; ai < e->nact; ++ai) {
+            int act = e->act_list[ai], narg = e->act_narg[ai];
+            int ncomb = 1;
+            for (int q = 0; q < narg; ++q) ncomb *= e->nvals;
+            for (int cb = 0; cb < ncomb; ++cb) {
+                uint32_t av[SY_MAXARGS] = {0, 0, 0};
+                int t = cb;
+                for (int q = 0; q < narg; ++q) { av[q] = e->vals[t % e->nvals]; t /= e->nvals; }
+                int dup = 0;
+                for (int q1 = 0; q1 < narg; ++q1)
+                    for (int q2 = q1 + 1; q2 < narg; ++q2)
+                        if (av[q1] == av[q2]) dup = 1;
+                if (dup) continue;
+                SYBind sb;
+                sy_bind_init(&sb);
+                for (int q = 0; q < narg; ++q) sy_bind_set(&sb, q, av[q]);
+                for (int ri = 0; ri < e->brain->nr; ++ri) {
+                    const SYRule *r = &e->brain->rules[ri];
+                    if (!r->active || r->act != act || r->narg != narg) continue;
+                    SYSet nx;
+                    if (!sy_apply_rule(r, &cur->s, &sb, &nx)) continue;
+                    if (sy_set_eq(&nx, &cur->s)) continue;
+                    int seen = 0;
+                    for (int k = 0; k < nn; ++k) if (sy_set_eq(&nodes[k].s, &nx)) { seen = 1; break; }
+                    if (seen || nn >= EX_MAXSTATE) continue;
+                    nodes[nn].s = nx;
+                    nodes[nn].depth = cur->depth + 1;
+                    nodes[nn].parent = ci;
+                    nodes[nn].act = act;
+                    nodes[nn].narg = narg;
+                    for (int q = 0; q < 3; ++q) nodes[nn].args[q] = av[q];
+                    nn++;
+                }
+            }
+        }
+    }
+    return best->found;
+}
+
+/* 消融对照：同预算下随机选择一个能触发某假设的动作（不做预测分组比较）。
+ * 与 ex_choose_experiment 使用相同可达搜索与节点预算，只是选择不依据预测信息量。 */
+static inline int ex_choose_experiment_random(EXEngine *e, const SYSet *start, EXPlan *best) {
+    memset(best, 0, sizeof *best);
+    if (e->nh == 0) return 0;
+    static EXNode nodes[EX_MAXSTATE];
+    int nn = 1, head = 0;
+    nodes[0].s = *start;
+    nodes[0].depth = 0;
+    nodes[0].parent = -1;
+    nodes[0].act = -1;
+    nodes[0].narg = 0;
+    int choices = 0;
+    e->nodes_expanded = 0;
+    while (head < nn && head < e->max_nodes) {
+        int ci = head++;
+        e->nodes_expanded++;
+        EXNode *cur = &nodes[ci];
+        for (int ai = 0; ai < e->nact; ++ai) {
+            int act = e->act_list[ai], narg = e->act_narg[ai];
+            int ncomb = 1;
+            for (int q = 0; q < narg; ++q) ncomb *= e->nvals;
+            for (int cb = 0; cb < ncomb; ++cb) {
+                uint32_t av[SY_MAXARGS] = {0, 0, 0};
+                int t = cb;
+                for (int q = 0; q < narg; ++q) { av[q] = e->vals[t % e->nvals]; t /= e->nvals; }
+                int dup = 0;
+                for (int q1 = 0; q1 < narg; ++q1)
+                    for (int q2 = q1 + 1; q2 < narg; ++q2)
+                        if (av[q1] == av[q2]) dup = 1;
+                if (dup) continue;
+                int any = 0;
+                for (int hi = 0; hi < e->nh; ++hi)
+                    if (!e->h[hi].eliminated && e->h[hi].rule.act == act && e->h[hi].rule.narg == narg) any = 1;
+                if (!any) continue;
+                choices++;
+                e->ablate_seed = (unsigned)sdr_mix((uint64_t)e->ablate_seed + 1u);
+                if ((int)(e->ablate_seed % (unsigned)choices) == 0) {
+                    best->found = 1;
+                    best->act = act;
+                    best->narg = narg;
+                    for (int q = 0; q < 3; ++q) best->args[q] = av[q];
+                    best->state = cur->s;
+                    best->path_len = cur->depth;
+                    int p = ci, k = cur->depth - 1;
+                    while (p > 0 && k >= 0) {
+                        best->path_act[k] = nodes[p].act;
+                        best->path_narg[k] = nodes[p].narg;
+                        for (int q = 0; q < 3; ++q) best->path_args[k][q] = nodes[p].args[q];
+                        k--;
+                        p = nodes[p].parent;
+                    }
+                    ex_discriminate(e, &cur->s, act, narg, av, &best->disc);
                 }
             }
         }
