@@ -4666,7 +4666,7 @@ int main(int argc, char **argv) {
             if (v > 0) interval = (size_t)v;
             continue;
         }
-        if (strncmp(argv[i], "--sdr-", 6) == 0) {
+        if (strncmp(argv[i], "--sdr", 5) == 0) {
             if (i + 1 >= argc) { fprintf(stderr, "[sdr] %s 需要值\n", argv[i]); return 1; }
             const char *flag = argv[i];
             const char *val = argv[++i];
