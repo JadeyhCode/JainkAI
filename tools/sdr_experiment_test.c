@@ -296,11 +296,59 @@ static void test_multistep(void) {
     free(b);
 }
 
+/* 4. 无指令自主提问循环：扫描未解释变化 -> 登记问题 -> 选辨别实验 -> 连续无进展则暂停 */
+static void test_curiosity(void) {
+    SYBrain *b = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(b);
+    train(b);
+    /* 复制观察到一个尚未重建规则的大脑：这些变化暂时无法被规则解释 */
+    SYBrain *fresh = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(fresh);
+    for (int i = 0; i < b->nobs && i < SY_MAXOBS; ++i) fresh->obs[fresh->nobs++] = b->obs[i];
+    /* 只为四个状态动作重建规则；Act 的变化尚未被规则解释 */
+    sy_learn_act(fresh, A_SETP);
+    sy_learn_act(fresh, A_CLRP);
+    sy_learn_act(fresh, A_SETQ);
+    sy_learn_act(fresh, A_CLRQ);
+
+    EXCuriosity c;
+    ex_curiosity_init(&c);
+    int added = ex_curiosity_scan(&c, &(EXEngine){ .brain = fresh });
+    check(added >= 1 && c.nq >= 1, "扫描到未解释变化并登记自主问题");
+
+    EXEngine e;
+    ex_init(&e, fresh);
+    ex_add_action(&e, A_SETP, 1); ex_add_action(&e, A_CLRP, 1);
+    ex_add_action(&e, A_SETQ, 1); ex_add_action(&e, A_CLRQ, 1);
+    ex_add_action(&e, A_ACT, 1);
+    uint32_t vals[N_OBJ];
+    for (int i = 0; i < N_OBJ; ++i) vals[i] = (uint32_t)(i + 1);
+    ex_set_values(&e, vals, N_OBJ);
+
+    ExWorld w; ew_init(&w);
+    SYSet st; ew_facts(&w, &st);
+    EXPlan plan;
+    int got = ex_curiosity_step(&c, &e, &st, &plan);
+    check(got == 1 && plan.found, "无指令时自主生成辨别实验计划");
+    int qi = ex_curiosity_pick(&c);
+    check(qi >= 0 && c.q[qi].progress >= 1, "取得进展后问题保持未暂停");
+
+    /* 连续无进展达到阈值 -> 暂停 */
+    EXQuestion *q = &c.q[qi];
+    q->act = 999;   /* 无观察的动作：生成不出假设 -> 无进展 */
+    for (int i = 0; i < c.max_stagnant; ++i) ex_curiosity_step(&c, &e, &st, &plan);
+    check(q->paused, "连续无进展达到阈值后暂停该问题");
+    check(ex_curiosity_pick(&c) < 0, "暂停后不再选该问题");
+    free(b);
+    free(fresh);
+}
+
 int main(void) {
     printf("== 阶段 A：自主设计辨别实验 ==\n");
     test_distinguishable();
     test_indistinguishable();
     test_multistep();
+    test_curiosity();
     if (fails) { printf("FAIL sdr_experiment (%d)\n", fails); return 1; }
     printf("PASS sdr_experiment\n");
     return 0;

@@ -254,6 +254,42 @@ static void test_cross_arity(void) {
     free(bb);
 }
 
+/* 6. 效果结构不完全一致：部分效果匹配（子结构召回）+ 新世界重学，仍能迁移 */
+static void test_substructure_transfer(void) {
+    Preds pa = { 1, 2 };
+    SYBrain *ba = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(ba);
+    learn_world(ba, &pa, 0, 600, 0x1234u);
+    TRLibrary lib;
+    memset(&lib, 0, sizeof lib);
+    for (int i = 0; i < ba->nr; ++i) tr_skill_add_rule(&lib, &ba->rules[i]);
+
+    /* 新世界：谓词 61(一元) 与 62(二元)，动作 11。效果是删 61(x) 加 62(x,y)，
+     * 与旧技能的「删 on 加 clear」只有元数部分重叠，整规则/效果模板都无法直接映射。 */
+    SYBrain *bb = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bb);
+    unsigned r = 0x5au;
+    for (int s = 0; s < 60; ++s) {
+        r = (unsigned)sdr_mix(r + 1u);
+        int x = 1 + (int)(r % 4u), y = 1 + (int)((r >> 8) % 4u);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        sy_set_add(&bef, sy_f(61, 1, (uint32_t)x, 0, 0));
+        sy_set_init(&aft);
+        sy_set_add(&aft, sy_f(62, 2, (uint32_t)x, (uint32_t)y, 0));
+        uint32_t args[2] = { (uint32_t)x, (uint32_t)y };
+        sy_observe(bb, 11, 2, args, &bef, &aft);
+    }
+    TRTransfer res[4];
+    int nres = 0;
+    int installed = tr_transfer(&lib, bb, res, 4, &nres);
+    printf("  [info] substructure: installed=%d substructure=%d\n", installed, lib.substructure_transfers);
+    check(installed >= 1, "效果结构不完全一致时，部分效果匹配迁移仍能安装规则");
+    check(nres >= 1 && res[0].ncons == res[0].nobs, "子结构迁移安装的规则零矛盾");
+    free(ba);
+    free(bb);
+}
+
 int main(void) {
     printf("== 阶段 B：关系结构迁移 ==\n");
     test_rename_relations();
@@ -261,6 +297,7 @@ int main(void) {
     test_inverted_rule();
     test_effect_only_transfer();
     test_cross_arity();
+    test_substructure_transfer();
     if (fails) { printf("FAIL sdr_transfer (%d)\n", fails); return 1; }
     printf("PASS sdr_transfer\n");
     return 0;

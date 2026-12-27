@@ -713,6 +713,121 @@ static inline int ex_remaining(const EXEngine *e) {
     return n;
 }
 
+/* ================= 无外部指令时的自主提问循环 =================
+ * 触发来源（不编造外部目标、不预写领域规则）：
+ *   - 反复出现的未解释变化：某动作的观测里存在规则未覆盖的效果差分；
+ *   - 失败差分：某动作的成功/失败样本差异无法用现有规则解释；
+ *   - 目标分歧：目标当前不可达，且多个假设对「能否到达」预测不同。
+ * 选择原则：优先调查能影响最多后续计划的分歧；连续无进展达到阈值则暂停该问题。
+ */
+#define EX_QMAX 16
+
+typedef struct {
+    int act, narg;
+    int reason;              /* 0=未解释变化 1=失败差分 2=目标分歧 */
+    int interest;            /* 影响后续计划的分歧数/估计价值 */
+    int progress;            /* 已取得的进展次数 */
+    int stagnant;            /* 连续无进展次数 */
+    int paused;              /* 连续无进展达到阈值后暂停 */
+    int resolved;            /* 已消解 */
+} EXQuestion;
+
+typedef struct {
+    EXQuestion q[EX_QMAX];
+    int nq;
+    int max_stagnant;
+    int steps;
+} EXCuriosity;
+
+static inline void ex_curiosity_init(EXCuriosity *c) {
+    memset(c, 0, sizeof *c);
+    c->max_stagnant = 3;
+}
+
+/* 扫描观察，登记尚未解释的变化/失败差分问题；不修改规则，不把猜测当事实。 */
+static inline int ex_curiosity_scan(EXCuriosity *c, const EXEngine *e) {
+    if (!c || !e || !e->brain) return 0;
+    SYBrain *b = e->brain;
+    int added = 0;
+    for (int i = 0; i < b->nobs; ++i) {
+        const SYObs *o = &b->obs[i];
+        int has_eff = 0;
+        for (int k = 0; k < o->after.n; ++k)
+            if (!sy_set_has(&o->before, &o->after.f[k])) has_eff = 1;
+        for (int k = 0; k < o->before.n; ++k)
+            if (!sy_set_has(&o->after, &o->before.f[k])) has_eff = 1;
+        if (!has_eff) continue;
+        /* 已有规则能解释这条观察吗？ */
+        int explained = 0;
+        for (int ri = 0; ri < b->nr; ++ri) {
+            const SYRule *r = &b->rules[ri];
+            if (r->act != o->act || r->narg != o->narg || !r->active) continue;
+            SYBind sb;
+            sy_bind_init(&sb);
+            for (int q = 0; q < o->narg; ++q) sy_bind_set(&sb, q, o->args[q]);
+            SYPre pre = { r->pos, r->np, r->neg, r->nn };
+            if (!sy_pre_match(&pre, &o->before, &sb, NULL)) continue;
+            SYSet nx;
+            if (sy_apply_rule(r, &o->before, &sb, &nx) && sy_set_eq(&nx, &o->after)) { explained = 1; break; }
+        }
+        if (explained) continue;
+        int found = 0;
+        for (int k = 0; k < c->nq; ++k)
+            if (c->q[k].act == o->act && c->q[k].narg == o->narg) found = 1;
+        if (found) continue;
+        if (c->nq >= EX_QMAX) break;
+        EXQuestion *q = &c->q[c->nq++];
+        memset(q, 0, sizeof *q);
+        q->act = o->act;
+        q->narg = o->narg;
+        q->reason = 0;
+        q->interest = 1;
+        added++;
+    }
+    return added;
+}
+
+/* 选当前最值得调查的问题：未暂停、未消解，interest 最高（同等取 progress 少者）。 */
+static inline int ex_curiosity_pick(const EXCuriosity *c) {
+    int best = -1;
+    for (int i = 0; i < c->nq; ++i) {
+        const EXQuestion *q = &c->q[i];
+        if (q->paused || q->resolved) continue;
+        if (best < 0 || q->interest > c->q[best].interest ||
+            (q->interest == c->q[best].interest && q->progress < c->q[best].progress)) best = i;
+    }
+    return best;
+}
+
+/* 无外部任务时的自主提问一步：对选中的问题生成竞争性假设并选择辨别实验；
+ * 没有可区分实验或连续无进展达到阈值时暂停该问题。返回 1=有实验计划，0=无进展/暂停。 */
+static inline int ex_curiosity_step(EXCuriosity *c, EXEngine *e, const SYSet *state, EXPlan *out) {
+    if (!c || !e || !state) return 0;
+    int qi = ex_curiosity_pick(c);
+    if (qi < 0) return 0;
+    EXQuestion *q = &c->q[qi];
+    e->nh = 0;
+    e->nlog = 0;
+    e->exhausted = 0;
+    e->undetermined = 0;
+    int nh = ex_gen_hypotheses(e, q->act, q->narg);
+    c->steps++;
+    if (nh < 2) {
+        q->stagnant++;
+        if (q->stagnant >= c->max_stagnant) q->paused = 1;
+        return 0;
+    }
+    int found = ex_choose_experiment(e, state, out);
+    if (!found) {
+        q->stagnant++;
+        if (q->stagnant >= c->max_stagnant) q->paused = 1;
+        return 0;
+    }
+    q->progress++;
+    q->stagnant = 0;
+    return 1;
+}
+
 #endif /* AIP_SDR_EXPERIMENT_H */
 
 /* 内建演示：匿名可控世界（谓词 1=P, 2=Q, 3=Done；动作 0=SetP,1=ClearP,2=SetQ,3=ClearQ,4=Act）。

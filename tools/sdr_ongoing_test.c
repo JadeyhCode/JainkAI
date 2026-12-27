@@ -301,6 +301,62 @@ static void test_restore_cost(void) {
     free(bp);
 }
 
+/* 6. 部分可观测闭环：生成信念候选 -> 选区分性观测 -> 更新信念 -> 再决策 */
+static void test_partial_loop(void) {
+    SYBrain *bp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bp);
+    /* 两个动作：ActA(x) 需 P(x) 才置 DoneA；ActB(x) 需 Q(x) 才置 DoneB。
+     * 隐藏状态有两个候选：对象 1 只有 P，或只有 Q。用动作预测/观测区分它们。 */
+    SYRule ra;
+    memset(&ra, 0, sizeof ra);
+    ra.act = 0; ra.narg = 1; ra.np = 1;
+    ra.pos[0] = sy_f(1, 1, SY_VAR_BASE, 0, 0);
+    ra.na = 1; ra.add[0] = sy_f(3, 1, SY_VAR_BASE, 0, 0);
+    ra.active = 1; ra.support = 1;
+    bp->rules[bp->nr++] = ra;
+    SYRule rb;
+    memset(&rb, 0, sizeof rb);
+    rb.act = 1; rb.narg = 1; rb.np = 1;
+    rb.pos[0] = sy_f(2, 1, SY_VAR_BASE, 0, 0);
+    rb.na = 1; rb.add[0] = sy_f(4, 1, SY_VAR_BASE, 0, 0);
+    rb.active = 1; rb.support = 1;
+    bp->rules[bp->nr++] = rb;
+
+    OCLoop l;
+    oc_loop_init(&l, 4, 8);
+    l.bel.n = 2;
+    sy_set_init(&l.bel.hidden[0]);
+    sy_set_add(&l.bel.hidden[0], sy_f(1, 1, 1, 0, 0));
+    sy_set_init(&l.bel.hidden[1]);
+    sy_set_add(&l.bel.hidden[1], sy_f(2, 1, 1, 0, 0));
+
+    OCObs before;
+    memset(&before, 0, sizeof before);
+    before.nvisible = 1; before.visible[0] = 1; before.complete = 0;
+    int acts[2] = { 0, 1 }, nargs[2] = { 1, 1 };
+    uint32_t vals[1] = { 1 };
+    int act = -1, narg = 0, worst = 0;
+    uint32_t args[3] = {0, 0, 0};
+    int picked = oc_loop_pick(&l, bp, &before, acts, nargs, 2, vals, 1, &act, &narg, args, &worst);
+    check(picked && (act == 0 || act == 1), "按可见结果分组选出能区分隐藏状态的观测动作");
+    check(worst < l.bel.n, "所选动作的最坏分组小于当前信念数");
+
+    /* 真实世界：对象 1 有 P，执行 ActA(1) 后 DoneA(1) 可见 */
+    SYSet after;
+    sy_set_init(&after);
+    sy_set_add(&after, sy_f(1, 1, 1, 0, 0));
+    sy_set_add(&after, sy_f(3, 1, 1, 0, 0));
+    OCEngine *e = (OCEngine *)calloc(1, sizeof(OCEngine));
+    e->brain = bp;
+    oc_add_version(e, &ra, -1);
+    e->current_ver = 0;
+    int nleft = oc_loop_step(&l, e, bp, &before, acts, nargs, 2, vals, 1, NULL, NULL, &after);
+    check(nleft >= 0 && l.steps == 1, "闭环一步执行并记录");
+    check(l.nlog == 1 && l.log[0].act >= 0, "闭环日志记录动作与信念数变化");
+    free(bp);
+    free(e);
+}
+
 int main(void) {
     printf("== 阶段 C：部分可观测与变化环境 ==\n");
     test_change_aba();
@@ -308,6 +364,7 @@ int main(void) {
     test_single_anomaly();
     test_belief_generation();
     test_restore_cost();
+    test_partial_loop();
     if (fails) { printf("FAIL sdr_ongoing (%d)\n", fails); return 1; }
     printf("PASS sdr_ongoing\n");
     return 0;

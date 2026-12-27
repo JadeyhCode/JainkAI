@@ -43,6 +43,7 @@ typedef struct {
     int last_installed;       /* 诊断：上次迁移安装的规则数 */
     int last_sim_calls;       /* 诊断：上次迁移的 SDR 相似度计算次数 */
     int effect_transfers;     /* 诊断：效果模板迁移（前置重学）安装数 */
+    int substructure_transfers; /* 诊断：部分效果匹配/子结构迁移安装数 */
     int max_skills;           /* 启动参数：技能库上限 */
     int max_preds;            /* 启动参数：谓词角色上限 */
     int cfg_ready;
@@ -608,6 +609,86 @@ static inline int tr_transfer_effect_only(TRLibrary *lib, int skill_idx, SYBrain
     return 1;
 }
 
+/* —— 跨结构缓解：部分效果匹配召回 ——
+ * 当整规则映射与效果模板迁移都失败（效果结构不完全一致）时，用「效果原子的部分重叠」
+ * 在技能库里找子结构最相似的技能，再尝试在新世界观测上重学效果与前缀；只有校验通过才安装。 */
+static inline int tr_effect_overlap(const TRSkill *sk, const SYBrain *nb, int act, int narg) {
+    int best = 0;
+    for (int i = 0; i < nb->nobs; ++i) {
+        const SYObs *o = &nb->obs[i];
+        if (o->act != act || o->narg != narg) continue;
+        SYFact ad[SY_MAXADD], dl[SY_MAXDEL];
+        int na = 0, nd = 0;
+        sy_eff_template(nb, o, ad, &na, dl, &nd);
+        int score = 0;
+        /* 部分效果匹配：任意效果原子的元数相同即视为可复用的子结构片段 */
+        for (int k = 0; k < na; ++k) {
+            int hit = 0;
+            for (int j = 0; j < sk->nadd && !hit; ++j) if (ad[k].nargs == sk->add[j].nargs) hit = 1;
+            for (int j = 0; j < sk->ndel && !hit; ++j) if (ad[k].nargs == sk->del[j].nargs) hit = 1;
+            score += hit;
+        }
+        for (int k = 0; k < nd; ++k) {
+            int hit = 0;
+            for (int j = 0; j < sk->nadd && !hit; ++j) if (dl[k].nargs == sk->add[j].nargs) hit = 1;
+            for (int j = 0; j < sk->ndel && !hit; ++j) if (dl[k].nargs == sk->del[j].nargs) hit = 1;
+            score += hit;
+        }
+        if (score > best) best = score;
+    }
+    return best;
+}
+
+/* 子结构迁移：不做整规则映射，直接从新世界观测重学该动作的规则，只要求效果原子部分重叠。
+ * 不预写领域规则；只有重学出的规则在新世界观测上零矛盾且确实触发才安装。 */
+static inline int tr_transfer_substructure(TRLibrary *lib, int skill_idx, SYBrain *nb,
+                                           int act, TRTransfer *res) {
+    if (!lib || skill_idx < 0 || skill_idx >= lib->nsk || !nb) return 0;
+    TRSkill *sk = &lib->sk[skill_idx];
+    if (tr_effect_overlap(sk, nb, act, sk->narg) <= 0) return 0;
+    SYBrain *tmp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    if (!tmp) return 0;
+    sy_brain_init(tmp);
+    for (int i = 0; i < nb->nobs && tmp->nobs < SY_MAXOBS; ++i)
+        if (nb->obs[i].act == act && nb->obs[i].narg == sk->narg) tmp->obs[tmp->nobs++] = nb->obs[i];
+    sy_learn_act(tmp, act);
+    int best = -1, best_fire = -1, best_cons = -1, best_obs = -1;
+    SYRule chosen;
+    memset(&chosen, 0, sizeof chosen);
+    for (int i = 0; i < tmp->nr; ++i) {
+        SYRule r = tmp->rules[i];
+        if (r.act != act || r.narg != sk->narg) continue;
+        int nf = 0, nc = 0, no = 0;
+        if (!tr_validate_rule(&r, nb, act, &nf, &nc, &no)) continue;
+        if (nf > best_fire) { best = i; best_fire = nf; best_cons = nc; best_obs = no; chosen = r; }
+    }
+    free(tmp);
+    if (best < 0) return 0;
+    if (nb->nr >= SY_MAXRULES) return 0;
+    for (int i = 0; i < nb->nr; ++i) {
+        if (nb->rules[i].act == chosen.act && nb->rules[i].np == chosen.np && nb->rules[i].nn == chosen.nn &&
+            nb->rules[i].na == chosen.na && nb->rules[i].nd == chosen.nd) {
+            int same = 1;
+            for (int k = 0; k < chosen.np && same; ++k) if (!sy_f_eq(&nb->rules[i].pos[k], &chosen.pos[k])) same = 0;
+            for (int k = 0; k < chosen.na && same; ++k) if (!sy_f_eq(&nb->rules[i].add[k], &chosen.add[k])) same = 0;
+            for (int k = 0; k < chosen.nd && same; ++k) if (!sy_f_eq(&nb->rules[i].del[k], &chosen.del[k])) same = 0;
+            if (same) return 0;
+        }
+    }
+    nb->rules[nb->nr++] = chosen;
+    if (res) {
+        memset(res, 0, sizeof *res);
+        res->installed = 1;
+        res->act = act;
+        res->narg = sk->narg;
+        res->npred = sk->npred;
+        res->nfire = best_fire;
+        res->ncons = best_cons;
+        res->nobs = best_obs;
+    }
+    return 1;
+}
+
 /* 迁移入口：对技能库每个技能，用新世界观测召回并尝试迁移到匹配动作。
  * 返回安装的规则数；lib 与 nb 均不被破坏（nb 只追加通过校验的规则）。 */
 static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int maxout, int *out_n) {
@@ -618,6 +699,7 @@ static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int 
     lib->recall_candidates = 0;
     lib->validated_maps = 0;
     lib->effect_transfers = 0;
+    lib->substructure_transfers = 0;
     lib->last_sim_calls = 0;
     for (int si = 0; si < lib->nsk; ++si) {
         TRSkill *sk = &lib->sk[si];
@@ -644,6 +726,10 @@ static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int 
             } else if (tr_transfer_effect_only(lib, si, nb, acts[ai], &tr)) {
                 installed++;
                 lib->effect_transfers++;
+                if (out && out_n && *out_n < maxout) out[(*out_n)++] = tr;
+            } else if (tr_transfer_substructure(lib, si, nb, acts[ai], &tr)) {
+                installed++;
+                lib->substructure_transfers++;
                 if (out && out_n && *out_n < maxout) out[(*out_n)++] = tr;
             }
         }

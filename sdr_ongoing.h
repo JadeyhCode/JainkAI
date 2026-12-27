@@ -453,6 +453,112 @@ static inline int oc_try_restore(OCEngine *e, int act, int narg, const uint32_t 
     return -1;
 }
 
+/* ================= 部分可观测闭环 =================
+ * 把「由动作模型生成隐藏状态候选 → 选能区分它们的观测动作 → 用真实可见结果更新信念 → 再决策」
+ * 接成完整循环。不把未看见的事实写成否定；信念数受 max_belief 约束。
+ */
+typedef struct {
+    int act, narg;
+    uint32_t args[SY_MAXARGS];
+    int nbelief_before, nbelief_after;
+    int observed_ok;
+} OCLoopStep;
+
+typedef struct {
+    OCBellef bel;
+    OCLoopStep log[OC_MAXLOG];
+    int nlog;
+    int steps;
+    int max_belief;
+    int max_steps;
+    int stalled;          /* 连续无法区分时置位 */
+} OCLoop;
+
+static inline void oc_loop_init(OCLoop *l, int max_belief, int max_steps) {
+    memset(l, 0, sizeof *l);
+    l->max_belief = max_belief > 0 ? max_belief : OC_MAXBELIEF;
+    if (l->max_belief > OC_MAXBELIEF) l->max_belief = OC_MAXBELIEF;
+    l->max_steps = max_steps > 0 ? max_steps : 16;
+}
+
+/* 选一个能区分当前信念的动作/参数：枚举候选动作与参数，按可见结果分组，取最坏组最小者。
+ * 返回 1 表示找到有区分力的动作（填充 act/narg/args），0 表示所有动作在可见投影下等价。 */
+static inline int oc_loop_pick(const OCLoop *l, const SYBrain *br, const OCObs *o,
+                               const int *acts, const int *nargs, int nact,
+                               const uint32_t *vals, int nvals,
+                               int *out_act, int *out_narg, uint32_t *out_args, int *out_worst) {
+    int best = 0, ba = -1, bn = 0;
+    uint32_t barg[SY_MAXARGS] = {0, 0, 0};
+    int bw = OC_MAXBELIEF + 1;
+    for (int ai = 0; ai < nact; ++ai) {
+        int act = acts[ai], narg = nargs[ai];
+        int ncomb = 1;
+        for (int q = 0; q < narg; ++q) ncomb *= nvals;
+        for (int cb = 0; cb < ncomb; ++cb) {
+            uint32_t av[SY_MAXARGS] = {0, 0, 0};
+            int t = cb;
+            for (int q = 0; q < narg; ++q) { av[q] = vals[t % nvals]; t /= nvals; }
+            int dup = 0;
+            for (int q1 = 0; q1 < narg; ++q1)
+                for (int q2 = q1 + 1; q2 < narg; ++q2)
+                    if (av[q1] == av[q2]) dup = 1;
+            if (dup) continue;
+            int worst = 0;
+            int ng = oc_choose_observation(&l->bel, br, act, narg, av, o, &worst);
+            if (ng <= 1) continue;
+            if (worst < bw) {
+                bw = worst; ba = act; bn = narg;
+                for (int q = 0; q < 3; ++q) barg[q] = av[q];
+                best = 1;
+            }
+        }
+    }
+    if (best) {
+        if (out_act) *out_act = ba;
+        if (out_narg) *out_narg = bn;
+        if (out_args) for (int q = 0; q < 3; ++q) out_args[q] = barg[q];
+        if (out_worst) *out_worst = bw;
+    }
+    return best;
+}
+
+/* 一步闭环：先由动作模型扩展信念候选，再选区分性观测动作，执行后按可见结果更新信念。 */
+static inline int oc_loop_step(OCLoop *l, OCEngine *e, const SYBrain *br, const OCObs *before,
+                               const int *acts, const int *nargs, int nact,
+                               const uint32_t *vals, int nvals,
+                               sy_exec_fn exec_fn, void *env, const SYSet *after_visible) {
+    if (!l || !e || !br) return -1;
+    if (l->steps >= l->max_steps) return 0;
+    int act = -1, narg = 0, worst = 0;
+    uint32_t args[SY_MAXARGS] = {0, 0, 0};
+    if (!oc_loop_pick(l, br, before, acts, nargs, nact, vals, nvals, &act, &narg, args, &worst)) {
+        l->stalled = 1;
+        return 0;
+    }
+    int nb_before = l->bel.n;
+    /* 用动作模型在已知信念上预测，生成新的隐藏状态候选 */
+    oc_predict_beliefs(&l->bel, br, before, act, narg, args, l->max_belief);
+    /* 真实执行（调用方给的执行器），只取可见结果 */
+    SYSet real;
+    sy_set_init(&real);
+    if (exec_fn && env) exec_fn(env, act, args, &real);
+    if (after_visible) real = *after_visible;
+    oc_belief_filter(&l->bel, before, &real);
+    if (l->bel.n > l->max_belief) l->bel.n = l->max_belief;
+    OCLoopStep *st = &l->log[l->nlog < OC_MAXLOG ? l->nlog : OC_MAXLOG - 1];
+    memset(st, 0, sizeof *st);
+    st->act = act; st->narg = narg;
+    for (int q = 0; q < 3; ++q) st->args[q] = args[q];
+    st->nbelief_before = nb_before;
+    st->nbelief_after = l->bel.n;
+    st->observed_ok = 1;
+    if (l->nlog < OC_MAXLOG) l->nlog++;
+    l->steps++;
+    /* 把这次真实观测交给持续学习引擎（含恢复与版本分裂逻辑） */
+    oc_observe(e, act, narg, args, before, &real, 0);
+    return l->bel.n;
+}
+
 /* 内建演示：A→B→A 条件变化（版本分裂与旧情境恢复）与仅遮挡观察（不误报矛盾）。 */
 static inline int sy_demo_ongoing_cli(void) {
     SYBrain *bp = (SYBrain *)calloc(1, sizeof(SYBrain));
