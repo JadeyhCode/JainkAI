@@ -646,3 +646,4 @@ sdr_config|sh tools/sdr_config_check.sh
 sdr_concept3|sh tools/sdr_concept3_check.sh
 sdr_metalearn|sh tools/sdr_metalearn_check.sh
 sdr_knowledge|sh tools/sdr_knowledge_check.sh
+sdr_layer_eval|sh tools/sdr_layer_eval_check.sh
