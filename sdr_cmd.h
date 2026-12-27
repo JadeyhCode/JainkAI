@@ -95,7 +95,7 @@ static inline void sdr_active_hook(const char *arg) {
 }
 
 static inline void sdr_cmd(const char *arg) {
-    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | backend am|am2 | save|load <文件> | seq <词...> | logic <rule|fact|derive|findall|induce|check|list|stats|save|load> | lang <teach|list|say> | entail <learn|derive|list|stats> | decay | stats\n"); return; }
+    if (!arg) { printf("[sdr] 用法：encode <词> | bind <a> <b> | learn <a> <b> | teach <上下文> <下一项> | predict <上下文> | recall <a> | concepts | concept <i> | backend am|am2 | save|load <文件> | seq <词...> | logic <rule|fact|derive|findall|induce|check|list|stats|save|load> | lang <teach|list|say> | entail <learn|derive|list|stats> | decay | stats | config\n"); return; }
     while (*arg == ' ') arg++;
     sdr_ctx_ready();
     if (!g_sdr.ready) { printf("[sdr] init=error\n"); return; }
@@ -740,6 +740,17 @@ static inline void sdr_cmd(const char *arg) {
         return;
     }
 
+
+    if (!strcmp(op, "config")) {
+        SdrConfig *c = sdr_config();
+        printf("[sdr] config exp_depth=%d exp_states=%d exp_hypotheses=%d exp_actions=%d exp_log=%d exp_samples=%d exp_pool=%d exp_candidates=%d\n",
+               c->exp_depth, c->exp_states, c->exp_hypotheses, c->exp_actions, c->exp_log,
+               c->exp_samples, c->exp_pool, c->exp_candidates);
+        printf("[sdr] config ongoing_versions=%d ongoing_belief=%d ongoing_recent=%d ongoing_log=%d ongoing_threshold=%d transfer_skills=%d transfer_preds=%d\n",
+               c->ongoing_versions, c->ongoing_belief, c->ongoing_recent, c->ongoing_log,
+               c->ongoing_threshold, c->transfer_skills, c->transfer_preds);
+        return;
+    }
 
     if (!strcmp(op, "sym")) {
         const char *rest = arg;

@@ -931,7 +931,7 @@ static const CmdDef CMDS[] = {
     { "glearn", NULL, 1, "基本",
       "v0.11c/v0.16c 规则归纳与主动学习：induce|curve|cv|tohorn|revise <谓词> | + f1,f2 ; - f1 [|| 留出]；active new|compose|name|head|derive|extract|teach|ask|plan|discover|invent|predict|auto|cautious|adapt|compare|transfer|save|load|drop|export；无一致假设返回 unknown；AIP_NOLEARN=1 消融", CMD_GLEARN },
     { "sdr", NULL, 1, "基本",
-      "v0.17pre 稀疏分布式联想记忆：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | logic <rule|fact|derive|findall|induce|check|list|stats> | logicsave|logicload <文件> | entail <learn|derive|list|stats> | discover <observe|build|verify|list|concepts|stats> | dynamics <learn|predict|stats> | causal <init|observe|do|next|check|stats> | plan <init|learn|goal|stats> | mediate <init|learn|nested|decomp|stats> | macro2 <init|traj|prune|goal|stats> | obj | drive | social | ref | auto | drift | sym | lang <teach|list|say> | decay | stats；逻辑为核心、语言为输出层；无神经网络", CMD_GSDR },
+      "v0.17pre 稀疏分布式联想记忆：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | logic <rule|fact|derive|findall|induce|check|list|stats> | logicsave|logicload <文件> | entail <learn|derive|list|stats> | discover <observe|build|verify|list|concepts|stats> | dynamics <learn|predict|stats> | causal <init|observe|do|next|check|stats> | plan <init|learn|goal|stats> | mediate <init|learn|nested|decomp|stats> | macro2 <init|traj|prune|goal|stats> | obj | drive | social | ref | auto | drift | sym | lang <teach|list|say> | decay | stats | config；逻辑为核心、语言为输出层；无神经网络", CMD_GSDR },
     { "gres", NULL, 1, "基本",
       "v0.11b 一阶二元归结：prove <goal> | <clause> ; ...；AIP_NORES=1 消融", CMD_GRES },
     { "gsld", NULL, 1, "基本",
@@ -1485,6 +1485,7 @@ static const UsageDef USAGE[] = {
     { "AIPoject <语料> --batch",              "批量训练（每 --interval 行做一次巩固，默认 200）" },
     { "AIPoject <语料> --save <文件>",        "训练后把快照存到指定路径" },
     { "AIPoject --model <文件>",              "启动时从指定模型文件加载" },
+    { "AIPoject --sdr-<参数> <值>",           "自主发现智能体启动参数（exp-depth|exp-states|exp-hypotheses|exp-actions|exp-log|exp-samples|exp-pool|exp-candidates|ongoing-versions|ongoing-belief|ongoing-recent|ongoing-log|ongoing-threshold|transfer-skills|transfer-preds）" },
     { "AIPoject -h | --help",                 "只打印这份帮助就退出" },
     { NULL, NULL }
 };
@@ -4663,6 +4664,15 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "--interval") == 0 && i + 1 < argc) {
             long v = strtol(argv[++i], NULL, 10);
             if (v > 0) interval = (size_t)v;
+            continue;
+        }
+        if (strncmp(argv[i], "--sdr-", 6) == 0) {
+            if (i + 1 >= argc) { fprintf(stderr, "[sdr] %s 需要值\n", argv[i]); return 1; }
+            const char *flag = argv[i];
+            const char *val = argv[++i];
+            int rc = sdr_config_parse_flag(sdr_config(), flag, val);
+            if (rc == 0) { fprintf(stderr, "[sdr] 未知启动参数：%s\n", flag); return 1; }
+            if (rc < 0) { fprintf(stderr, "[sdr] 启动参数值非法：%s %s\n", flag, val); return 1; }
             continue;
         }
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) { cmd_help(); return 0; }

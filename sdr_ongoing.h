@@ -13,6 +13,7 @@
 
 #include "sdr.h"
 #include "sdr_symbolic.h"
+#include "sdr_config.h"
 
 #define OC_MAXBELIEF   64
 #define OC_MAXVER      16
@@ -59,6 +60,12 @@ typedef struct {
     int relearn_calls;        /* 诊断：局部重学次数 */
     int restore_calls;        /* 诊断：恢复尝试次数 */
     int belief_filter_calls;  /* 诊断：信念过滤次数 */
+    int max_ver;              /* 启动参数：版本上限 */
+    int max_belief;           /* 启动参数：隐藏状态信念上限 */
+    int max_recent;           /* 启动参数：最近完整观测上限 */
+    int max_log;              /* 启动参数：日志上限 */
+    int default_threshold;    /* 启动参数：连续矛盾分裂阈值 */
+    int cfg_ready;
 } OCEngine;
 
 /* 可见观察：facts 只含可见对象的事实；visible_mask 标出可见对象（对象 ID 集合） */
@@ -74,6 +81,17 @@ typedef struct {
     int n;
     int rounds;
 } OCBellef;
+
+static inline void oc_apply_config(OCEngine *e) {
+    if (!e || e->cfg_ready) return;
+    const SdrConfig *cfg = sdr_config();
+    e->max_ver = sdr_clamp_int(cfg->ongoing_versions, 1, OC_MAXVER);
+    e->max_belief = sdr_clamp_int(cfg->ongoing_belief, 1, OC_MAXBELIEF);
+    e->max_recent = sdr_clamp_int(cfg->ongoing_recent, 2, OC_MAXRECENT);
+    e->max_log = sdr_clamp_int(cfg->ongoing_log, 1, OC_MAXLOG);
+    e->default_threshold = sdr_clamp_int(cfg->ongoing_threshold, 1, 64);
+    e->cfg_ready = 1;
+}
 
 static inline int oc_is_visible(const OCObs *o, uint32_t obj) {
     for (int i = 0; i < o->nvisible; ++i) if (o->visible[i] == obj) return 1;
@@ -153,7 +171,9 @@ static inline int oc_choose_observation(const OCBellef *b, const SYBrain *br, in
 
 /* 版本：登记一条新规则版本（不删除旧版本） */
 static inline int oc_add_version(OCEngine *e, const SYRule *r, int parent) {
-    if (!e || !r || e->nver >= OC_MAXVER) return -1;
+    if (!e) return -1;
+    oc_apply_config(e);
+    if (!r || e->nver >= e->max_ver) return -1;
     OCRuleVer *v = &e->ver[e->nver];
     memset(v, 0, sizeof *v);
     v->rule = *r;
@@ -184,10 +204,11 @@ static inline int oc_narrow(OCEngine *e, const SYFact *extra_cond) {
 
 static inline void oc_recent_push(OCEngine *e, int act, int narg, const uint32_t *args,
                                    const SYSet *before, const SYSet *after) {
-    if (e->nrecent >= OC_MAXRECENT) {
+    oc_apply_config(e);
+    if (e->nrecent >= e->max_recent) {
         /* 丢弃最旧的一半，保留最近的观测 */
-        int keep = OC_MAXRECENT / 2;
-        memmove(&e->recent[0], &e->recent[OC_MAXRECENT - keep], sizeof(SYObs) * (size_t)keep);
+        int keep = e->max_recent / 2;
+        memmove(&e->recent[0], &e->recent[e->max_recent - keep], sizeof(SYObs) * (size_t)keep);
         e->nrecent = keep;
         if (e->recent_start > keep) e->recent_start = keep;
     }
@@ -241,16 +262,18 @@ static inline int oc_relearn(OCEngine *e, int act, int narg) {
 static inline int oc_observe(OCEngine *e, int act, int narg, const uint32_t *args,
                              const OCObs *before, const SYSet *after_visible, int threshold) {
     if (!e) return -1;
+    oc_apply_config(e);
+    if (threshold <= 0) threshold = e->default_threshold;
     e->round++;
     e->changed = 0;
-    OCLog *lg = &e->log[e->nlog < OC_MAXLOG ? e->nlog : OC_MAXLOG - 1];
+    OCLog *lg = &e->log[e->nlog < e->max_log ? e->nlog : e->max_log - 1];
     memset(lg, 0, sizeof *lg);
     lg->round = e->round;
     lg->act = act; lg->narg = narg;
     for (int q = 0; q < 3; ++q) lg->args[q] = q < narg ? args[q] : 0;
     lg->matched_ver = -1;
     lg->new_ver = -1;
-    if (e->nlog < OC_MAXLOG) e->nlog++;
+    if (e->nlog < e->max_log) e->nlog++;
     if (e->ablate_keep_all) {
         /* 消融：关闭长期记忆 —— 只做当前预测，不记录矛盾、不分裂版本、不保留历史 */
         if (e->current_ver < 0) { lg->visible_ok = -1; return -1; }
@@ -294,7 +317,7 @@ static inline int oc_observe(OCEngine *e, int act, int narg, const uint32_t *arg
     }
     if (!before->complete) return 0;   /* 观察不完整：先记为可见预测偏差，不据此改版 */
     v->contradiction++;
-    if ((int)v->contradiction >= threshold && e->nver < OC_MAXVER) {
+    if ((int)v->contradiction >= threshold && e->nver < e->max_ver) {
         e->relearn_calls++;
         int idx = oc_relearn(e, act, narg);
         if (idx >= 0) {
@@ -332,6 +355,7 @@ static inline int oc_needs_revision(const OCEngine *e, int threshold) {
 static inline int oc_try_restore(OCEngine *e, int act, int narg, const uint32_t *args,
                                  const OCObs *before, const SYSet *after_visible) {
     if (!e) return -1;
+    oc_apply_config(e);
     e->restore_calls++;
     if (e->ablate_restore || e->ablate_keep_all) return -1;
     for (int i = 0; i < e->nver; ++i) {

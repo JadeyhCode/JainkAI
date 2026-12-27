@@ -13,6 +13,7 @@
 #define AIP_SDR_EXPERIMENT_H
 
 #include "sdr_symbolic.h"
+#include "sdr_config.h"
 
 #define EX_MAXH        12
 #define EX_MAXPOOL     64
@@ -58,6 +59,12 @@ typedef struct {
     int act_list[EX_MAXACT], act_narg[EX_MAXACT], nact;
     int max_depth;
     int max_nodes;
+    int max_hyp;
+    int max_act;
+    int max_log;
+    int max_samples;
+    int max_pool;
+    int max_candidates;
     int undetermined;
     int exhausted;
     int ablate_active;        /* 消融：0=正常主动选择；1=同预算随机选择实验 */
@@ -101,12 +108,19 @@ typedef struct {
 static inline void ex_init(EXEngine *e, SYBrain *b) {
     memset(e, 0, sizeof *e);
     e->brain = b;
-    e->max_depth = 2;
-    e->max_nodes = EX_MAXSTATE;
+    const SdrConfig *cfg = sdr_config();
+    e->max_depth = sdr_clamp_int(cfg->exp_depth, 1, EX_MAXDEPTH);
+    e->max_nodes = sdr_clamp_int(cfg->exp_states, 1, EX_MAXSTATE);
+    e->max_hyp = sdr_clamp_int(cfg->exp_hypotheses, 1, EX_MAXH);
+    e->max_act = sdr_clamp_int(cfg->exp_actions, 1, EX_MAXACT);
+    e->max_log = sdr_clamp_int(cfg->exp_log, 1, EX_MAXLOG);
+    e->max_samples = sdr_clamp_int(cfg->exp_samples, 1, EX_MAXSAMPLE);
+    e->max_pool = sdr_clamp_int(cfg->exp_pool, 1, EX_MAXPOOL);
+    e->max_candidates = sdr_clamp_int(cfg->exp_candidates, 1, 12);
 }
 
 static inline void ex_add_action(EXEngine *e, int act, int narg) {
-    if (e->nact >= EX_MAXACT) return;
+    if (e->nact >= e->max_act) return;
     for (int i = 0; i < e->nact; ++i) if (e->act_list[i] == act) return;
     e->act_list[e->nact] = act;
     e->act_narg[e->nact] = narg;
@@ -416,8 +430,8 @@ static inline int ex_run(EXEngine *e, void *env, const EXPlan *plan, sy_exec_fn 
     sy_set_init(&aft);
     int ok = exec_fn(env, plan->act, plan->args, &aft);
     EXLog *lg;
-    if (e->nlog < EX_MAXLOG) lg = &e->log[e->nlog];
-    else lg = &e->log[EX_MAXLOG - 1];
+    if (e->nlog < e->max_log) lg = &e->log[e->nlog];
+    else lg = &e->log[e->max_log - 1];
     memset(lg, 0, sizeof *lg);
     lg->round = e->nlog + 1;
     lg->nh_before = e->nh;
@@ -452,7 +466,7 @@ static inline int ex_run(EXEngine *e, void *env, const EXPlan *plan, sy_exec_fn 
     }
     lg->n_elim = elim;
     lg->nh_after = remain;
-    if (e->nlog < EX_MAXLOG) e->nlog++;
+    if (e->nlog < e->max_log) e->nlog++;
     *cur_state = aft;
     e->exhausted = (remain == 0);
     if (remain > 1) {
@@ -485,13 +499,14 @@ static inline int ex_gen_hypotheses(EXEngine *e, int act, int narg) {
     }
     if (seed_idx < 0 || best_pos < 2) return 0;
     int pos[EX_MAXSAMPLE], neg[EX_MAXSAMPLE];
+    int max_samples = e->max_samples > 0 ? e->max_samples : EX_MAXSAMPLE;
     int npos = 0, nneg = 0;
     for (int j = 0; j < b->nobs; ++j) {
         if (b->obs[j].act != act || b->obs[j].narg != narg) continue;
         if (ex_same_effect(b, &b->obs[seed_idx], &b->obs[j])) {
-            if (npos < EX_MAXSAMPLE) pos[npos++] = j;
+            if (npos < max_samples) pos[npos++] = j;
         } else {
-            if (nneg < EX_MAXSAMPLE) neg[nneg++] = j;
+            if (nneg < max_samples) neg[nneg++] = j;
         }
     }
     if (npos < 2) return 0;
@@ -502,7 +517,8 @@ static inline int ex_gen_hypotheses(EXEngine *e, int act, int narg) {
     if (nc <= 0) return 0;
     int p_hit[64], n_hit[64];
     int pool[EX_MAXPOOL], npool = 0;
-    for (int c = 0; c < nc && npool < EX_MAXPOOL; ++c) {
+    int max_pool = e->max_pool > 0 ? e->max_pool : EX_MAXPOOL;
+    for (int c = 0; c < nc && npool < max_pool; ++c) {
         int ph = 0, nh = 0;
         for (int k = 0; k < npos; ++k) {
             const SYObs *o = &b->obs[pos[k]];
@@ -535,7 +551,8 @@ static inline int ex_gen_hypotheses(EXEngine *e, int act, int narg) {
         pool[i] = pool[bi];
         pool[bi] = t;
     }
-    int nuse = npool > 12 ? 12 : npool;
+    int max_cand = e->max_candidates > 0 ? e->max_candidates : 12;
+    int nuse = npool > max_cand ? max_cand : npool;
     typedef struct {
         int idx[3];
         int n;
@@ -673,7 +690,8 @@ static inline int ex_gen_hypotheses(EXEngine *e, int act, int narg) {
         ch[bi] = t;
     }
     e->nh = 0;
-    int take = nch < EX_MAXH ? nch : EX_MAXH;
+    int max_h = e->max_hyp > 0 ? e->max_hyp : EX_MAXH;
+    int take = nch < max_h ? nch : max_h;
     for (int i = 0; i < take; ++i) {
         EXHyp *h = &e->h[e->nh++];
         memset(h, 0, sizeof *h);
@@ -807,7 +825,7 @@ static inline int sy_demo_experiment_cli(void) {
             (void)a;
         }
         /* 复用 ex_run 的日志逻辑：直接内联一个简化执行 */
-        EXLog *lg = &e.log[e.nlog < EX_MAXLOG ? e.nlog : EX_MAXLOG - 1];
+        EXLog *lg = &e.log[e.nlog < e.max_log ? e.nlog : e.max_log - 1];
         memset(lg, 0, sizeof *lg);
         lg->round = e.nlog + 1;
         lg->nh_before = e.nh;
@@ -831,7 +849,7 @@ static inline int sy_demo_experiment_cli(void) {
             else { e.h[i].support++; remain++; }
         }
         lg->nh_after = remain;
-        if (e.nlog < EX_MAXLOG) e.nlog++;
+        if (e.nlog < e.max_log) e.nlog++;
         st = aft;
         rounds++;
     }

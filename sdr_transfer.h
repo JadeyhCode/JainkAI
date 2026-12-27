@@ -15,6 +15,7 @@
 
 #include "sdr.h"
 #include "sdr_symbolic.h"
+#include "sdr_config.h"
 
 #define TR_MAXSKILL   32
 #define TR_MAXPRED    16
@@ -41,7 +42,18 @@ typedef struct {
     int validated_maps;       /* 诊断：通过零矛盾校验的映射数 */
     int last_installed;       /* 诊断：上次迁移安装的规则数 */
     int last_sim_calls;       /* 诊断：上次迁移的 SDR 相似度计算次数 */
+    int max_skills;           /* 启动参数：技能库上限 */
+    int max_preds;            /* 启动参数：谓词角色上限 */
+    int cfg_ready;
 } TRLibrary;
+
+static inline void tr_apply_config(TRLibrary *lib) {
+    if (!lib || lib->cfg_ready) return;
+    const SdrConfig *cfg = sdr_config();
+    lib->max_skills = sdr_clamp_int(cfg->transfer_skills, 1, TR_MAXSKILL);
+    lib->max_preds = sdr_clamp_int(cfg->transfer_preds, 1, TR_MAXPRED);
+    lib->cfg_ready = 1;
+}
 
 typedef struct {
     int act, narg;
@@ -155,7 +167,9 @@ static inline void tr_skill_sigs(TRSkill *sk) {
 }
 
 static inline int tr_skill_add_rule(TRLibrary *lib, const SYRule *r) {
-    if (!lib || !r || lib->nsk >= TR_MAXSKILL) return -1;
+    if (!lib) return -1;
+    tr_apply_config(lib);
+    if (!r || lib->nsk >= lib->max_skills) return -1;
     TRSkill *sk = &lib->sk[lib->nsk];
     memset(sk, 0, sizeof *sk);
     sk->act = r->act;
@@ -176,7 +190,7 @@ static inline int tr_skill_add_rule(TRLibrary *lib, const SYRule *r) {
         for (int i = 0; i < cnt; ++i) {
             int found = 0;
             for (int k = 0; k < np; ++k) if (sk->preds[k] == arr[i].pred) found = 1;
-            if (!found && np < TR_MAXPRED) sk->preds[np++] = arr[i].pred;
+            if (!found && np < lib->max_preds) sk->preds[np++] = arr[i].pred;
         }
     }
     sk->npred = np;
@@ -421,6 +435,7 @@ static inline int tr_transfer_one(TRLibrary *lib, int skill_idx, SYBrain *nb,
 static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int maxout, int *out_n) {
     if (out_n) *out_n = 0;
     if (!lib || !nb) return 0;
+    tr_apply_config(lib);
     int installed = 0;
     lib->recall_candidates = 0;
     lib->validated_maps = 0;

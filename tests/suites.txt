@@ -642,3 +642,4 @@ sdr_experiment|sh tools/sdr_experiment_check.sh
 sdr_transfer|sh tools/sdr_transfer_check.sh
 sdr_ongoing|sh tools/sdr_ongoing_check.sh
 sdr_eval_ablation|sh tools/sdr_eval_ablation_check.sh
+sdr_config|sh tools/sdr_config_check.sh
