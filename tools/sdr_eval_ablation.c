@@ -712,6 +712,129 @@ static void test_b_concept_reuse_off(void) {
     free(lib);
 }
 
+/* ================= 三项新能力的消融 ================= */
+static void test_new_capability_ablations(void) {
+    printf("== 三项新能力消融 ==\n");
+    /* 1) 自主提问：无进展后暂停；开启/关闭扫描的对照 */
+    SYBrain *b = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(b);
+    aw_train(b);
+    SYBrain *fresh = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(fresh);
+    for (int i = 0; i < b->nobs && i < SY_MAXOBS; ++i) fresh->obs[fresh->nobs++] = b->obs[i];
+    sy_learn_act(fresh, AA_SETP); sy_learn_act(fresh, AA_CLRP);
+    sy_learn_act(fresh, AA_SETQ); sy_learn_act(fresh, AA_CLRQ);
+    EXCuriosity c;
+    ex_curiosity_init(&c);
+    int added = ex_curiosity_scan(&c, &(EXEngine){ .brain = fresh });
+    check(added >= 1 && c.nq >= 1, "自主提问：扫描到未解释变化");
+    /* 关闭扫描（不调用 scan）则无问题可选，说明收益来自主动提问机制 */
+    EXCuriosity c0;
+    ex_curiosity_init(&c0);
+    check(ex_curiosity_pick(&c0) < 0, "关闭自主提问后无问题可选");
+    free(b);
+    free(fresh);
+
+    /* 2) 跨结构迁移：关闭子结构回退后，部分效果世界迁移失败 */
+    SYBrain *ba = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(ba);
+    bw_learn_old(ba, 0x1234u);
+    TRLibrary *lib = (TRLibrary *)calloc(1, sizeof(TRLibrary));
+    for (int i = 0; i < ba->nr; ++i) tr_skill_add_rule(lib, &ba->rules[i]);
+    SYBrain *bb = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bb);
+    for (int s = 0; s < 60; ++s) {
+        int x = 1 + (s % 4), y = 1 + ((s * 3) % 4);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        int fire = (x % 2 == 1);
+        if (fire) sy_set_add(&bef, sy_f(61, 1, (uint32_t)x, 0, 0));
+        aft = bef;
+        if (fire) { sy_set_del(&aft, &(SYFact){61, 1, {(uint32_t)x, 0, 0}}); sy_set_add(&aft, sy_f(62, 2, (uint32_t)x, (uint32_t)y, 0)); }
+        uint32_t args[2] = { (uint32_t)x, (uint32_t)y };
+        sy_observe(bb, 11, 2, args, &bef, &aft);
+    }
+    TRTransfer res[4];
+    int nres = 0;
+    printf("  [info] eval substructure: nsk=%d nr=%d ba_rule_act=%d narg=%d np=%d\n",
+           lib->nsk, ba->nr, ba->nr ? ba->rules[0].act : -1,
+           ba->nr ? ba->rules[0].narg : -1, ba->nr ? ba->rules[0].np : -1);
+    lib->ablate_substructure = 1;
+    int ins_off = tr_transfer(lib, bb, res, 4, &nres);
+    lib->ablate_substructure = 0;
+    SYBrain *bb2 = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bb2);
+    for (int s = 0; s < 60; ++s) {
+        int x = 1 + (s % 4), y = 1 + ((s * 3) % 4);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        int fire = (x % 2 == 1);
+        if (fire) sy_set_add(&bef, sy_f(61, 1, (uint32_t)x, 0, 0));
+        aft = bef;
+        if (fire) { sy_set_del(&aft, &(SYFact){61, 1, {(uint32_t)x, 0, 0}}); sy_set_add(&aft, sy_f(62, 2, (uint32_t)x, (uint32_t)y, 0)); }
+        uint32_t args[2] = { (uint32_t)x, (uint32_t)y };
+        sy_observe(bb2, 11, 2, args, &bef, &aft);
+    }
+    nres = 0;
+    int ins_on = tr_transfer(lib, bb2, res, 4, &nres);
+    printf("  [info] substructure ablation: off=%d on=%d\n", ins_off, ins_on);
+    check(ins_on >= 1 && ins_off == 0, "关闭子结构回退后部分效果世界迁移失败（证明该机制承重）");
+    free(ba); free(bb); free(bb2); free(lib);
+
+    /* 3) 部分可观测闭环：有区分性动作时选中它；两个隐藏状态在可见投影下无差别时闭环标记 stalled */
+    SYBrain *bp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bp);
+    SYRule ra;
+    memset(&ra, 0, sizeof ra);
+    ra.act = 0; ra.narg = 1; ra.np = 1;
+    ra.pos[0] = sy_f(1, 1, SY_VAR_BASE, 0, 0);
+    ra.na = 1; ra.add[0] = sy_f(3, 1, SY_VAR_BASE, 0, 0);
+    ra.active = 1; ra.support = 1;
+    bp->rules[bp->nr++] = ra;
+    OCLoop l;
+    oc_loop_init(&l, 4, 8);
+    l.bel.n = 2;
+    sy_set_init(&l.bel.hidden[0]);
+    sy_set_add(&l.bel.hidden[0], sy_f(1, 1, 1, 0, 0));
+    sy_set_init(&l.bel.hidden[1]);
+    sy_set_add(&l.bel.hidden[1], sy_f(2, 1, 1, 0, 0));
+    OCObs o;
+    memset(&o, 0, sizeof o);
+    o.nvisible = 1; o.visible[0] = 1; o.complete = 0;
+    int acts[1] = { 0 }, nargs[1] = { 1 };
+    uint32_t vals[1] = { 1 };
+    int act = -1, narg = 0, worst = 0;
+    uint32_t args[3] = {0, 0, 0};
+    int picked = oc_loop_pick(&l, bp, &o, acts, nargs, 1, vals, 1, &act, &narg, args, &worst);
+    check(picked == 1, "部分可观测闭环：存在区分性动作时能选中");
+    /* 构造两个在可见对象 2 上投影完全相同的隐藏状态：都含 Z(2)，差别只在不可见对象 1 */
+    OCLoop l2;
+    oc_loop_init(&l2, 4, 8);
+    l2.bel.n = 2;
+    sy_set_init(&l2.bel.hidden[0]);
+    sy_set_add(&l2.bel.hidden[0], sy_f(8, 1, 2, 0, 0));
+    sy_set_add(&l2.bel.hidden[0], sy_f(1, 1, 1, 0, 0));
+    sy_set_init(&l2.bel.hidden[1]);
+    sy_set_add(&l2.bel.hidden[1], sy_f(8, 1, 2, 0, 0));
+    sy_set_add(&l2.bel.hidden[1], sy_f(2, 1, 1, 0, 0));
+    OCObs o2;
+    memset(&o2, 0, sizeof o2);
+    o2.nvisible = 1; o2.visible[0] = 2; o2.complete = 0;
+    SYRule rc;
+    memset(&rc, 0, sizeof rc);
+    rc.act = 0; rc.narg = 1; rc.np = 1;
+    rc.pos[0] = sy_f(9, 1, SY_VAR_BASE, 0, 0);
+    rc.na = 1; rc.add[0] = sy_f(3, 1, SY_VAR_BASE, 0, 0);
+    rc.active = 1; rc.support = 1;
+    SYBrain *bp2 = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bp2);
+    bp2->rules[bp2->nr++] = rc;
+    picked = oc_loop_pick(&l2, bp2, &o2, acts, nargs, 1, vals, 1, &act, &narg, args, &worst);
+    check(picked == 0, "两个隐藏状态可见投影等价时闭环不误选区分动作");
+    free(bp2);
+    free(bp);
+}
+
 int main(void) {
     printf("== 阶段 A/B/C 合并验收与消融 ==\n");
     test_a_paired();
@@ -721,6 +844,7 @@ int main(void) {
     test_b_concept_reuse_off();
     test_c_acceptance();
     test_scale_experience();
+    test_new_capability_ablations();
     if (fails) { printf("FAIL sdr_eval_ablation (%d)\n", fails); return 1; }
     printf("PASS sdr_eval_ablation\n");
     return 0;

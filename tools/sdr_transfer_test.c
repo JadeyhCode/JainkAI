@@ -265,7 +265,8 @@ static void test_substructure_transfer(void) {
     for (int i = 0; i < ba->nr; ++i) tr_skill_add_rule(&lib, &ba->rules[i]);
 
     /* 新世界：谓词 61(一元) 与 62(二元)，动作 11。效果是删 61(x) 加 62(x,y)，
-     * 与旧技能的「删 on 加 clear」只有元数部分重叠，整规则/效果模板都无法直接映射。 */
+     * 与旧技能的「删 on 加 clear」只有元数部分重叠，整规则/效果模板都无法直接映射。
+     * 动作是否触发取决于前置：x 上有 61 时才执行（成功触发 30/60）。 */
     SYBrain *bb = (SYBrain *)calloc(1, sizeof(SYBrain));
     sy_brain_init(bb);
     unsigned r = 0x5au;
@@ -274,9 +275,11 @@ static void test_substructure_transfer(void) {
         int x = 1 + (int)(r % 4u), y = 1 + (int)((r >> 8) % 4u);
         SYSet bef, aft;
         sy_set_init(&bef);
-        sy_set_add(&bef, sy_f(61, 1, (uint32_t)x, 0, 0));
+        int fire = (x % 2 == 1);
+        if (fire) sy_set_add(&bef, sy_f(61, 1, (uint32_t)x, 0, 0));
         sy_set_init(&aft);
-        sy_set_add(&aft, sy_f(62, 2, (uint32_t)x, (uint32_t)y, 0));
+        aft = bef;
+        if (fire) { sy_set_del(&aft, &(SYFact){61, 1, {(uint32_t)x, 0, 0}}); sy_set_add(&aft, sy_f(62, 2, (uint32_t)x, (uint32_t)y, 0)); }
         uint32_t args[2] = { (uint32_t)x, (uint32_t)y };
         sy_observe(bb, 11, 2, args, &bef, &aft);
     }

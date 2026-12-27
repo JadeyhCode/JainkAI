@@ -38,6 +38,7 @@ typedef struct {
     int nsk;
     int source_world;
     int ablate_recall;        /* 消融：0=用 SDR 召回筛选；1=不做 SDR 筛选，穷举全部技能 */
+    int ablate_substructure;  /* 消融：1=关闭部分效果/子结构迁移回退 */
     int recall_candidates;    /* 诊断：被 SDR 召回命中的技能-动作候选数 */
     int validated_maps;       /* 诊断：通过零矛盾校验的映射数 */
     int last_installed;       /* 诊断：上次迁移安装的规则数 */
@@ -727,7 +728,7 @@ static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int 
                 installed++;
                 lib->effect_transfers++;
                 if (out && out_n && *out_n < maxout) out[(*out_n)++] = tr;
-            } else if (tr_transfer_substructure(lib, si, nb, acts[ai], &tr)) {
+            } else if (!lib->ablate_substructure && tr_transfer_substructure(lib, si, nb, acts[ai], &tr)) {
                 installed++;
                 lib->substructure_transfers++;
                 if (out && out_n && *out_n < maxout) out[(*out_n)++] = tr;
