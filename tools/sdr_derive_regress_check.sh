@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre lr_derive 检索与子集上下文回归
+# v0.17a lr_derive 检索与子集上下文回归
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_derive_regress

@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 阶段一：关系索引 + 增量前向链
+# v0.17a 阶段一：关系索引 + 增量前向链
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_index_test

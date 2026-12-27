@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 规模化：自动发现窗口扩展性 + 增量推理 100 条边
+# v0.17a 规模化：自动发现窗口扩展性 + 增量推理 100 条边
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_scale_auto

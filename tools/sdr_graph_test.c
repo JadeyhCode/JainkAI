@@ -1,4 +1,4 @@
-/* v0.17pre：SDR 概念体系写入图（可选桥接）的验证。 */
+/* v0.17a：SDR 概念体系写入图（可选桥接）的验证。 */
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <string.h>

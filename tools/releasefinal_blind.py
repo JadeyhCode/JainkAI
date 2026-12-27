@@ -16,7 +16,7 @@ def run(text,env_extra=None):
     return (p.stdout+p.stderr).decode("utf-8","replace")
 def main():
     prep(); out=run("::releasecheck full\n")
-    checks=[("四项齐全","probes=oldmodel,charp95,suiteaudit,blindcalib" in out),("基础版本行","AIP_VERSION=0.09i MODEL_VERSION=18 IR_FRONT=3" in out),("只读快照","status=snapshot" in out)]
+    checks=[("四项齐全","probes=oldmodel,charp95,suiteaudit,blindcalib" in out),("基础版本行","AIP_VERSION=0.17a MODEL_VERSION=18 IR_FRONT=3" in out),("只读快照","status=snapshot" in out)]
     checks.append(("非 full 无探针行","probes=" not in run("::releasecheck\n")))
     checks.append(("确定",out.splitlines()[-2:]==run("::releasecheck full\n").splitlines()[-2:]))
     checks.append(("消融","发布] 关（AIP_NORELEASECHECK=1" in run("::releasecheck full\n",env_extra={"AIP_NORELEASECHECK":"1"})))

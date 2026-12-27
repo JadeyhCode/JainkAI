@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 无语言可控逻辑世界评测（留出 + 消融）
+# v0.17a 无语言可控逻辑世界评测（留出 + 消融）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_eval_harness

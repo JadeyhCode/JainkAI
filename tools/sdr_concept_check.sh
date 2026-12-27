@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 概念层验证：SDR 模式压缩成概念、去重、衰减
+# v0.17a 概念层验证：SDR 模式压缩成概念、去重、衰减
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_concept_test

@@ -1,4 +1,4 @@
-/* v0.17pre 因果-目标闭环机制消融矩阵：单独关闭每个组件，量化独立贡献。 */
+/* v0.17a 因果-目标闭环机制消融矩阵：单独关闭每个组件，量化独立贡献。 */
 #define _POSIX_C_SOURCE 200809L
 #include "../sdr.h"
 #include "../sdr_causal.h"

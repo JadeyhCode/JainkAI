@@ -1,4 +1,4 @@
-/* v0.17pre：从逻辑实例归纳规则（反合一 LGG），不搜索假设空间。 */
+/* v0.17a：从逻辑实例归纳规则（反合一 LGG），不搜索假设空间。 */
 #include "../sdr_logic.h"
 
 static int fails = 0;

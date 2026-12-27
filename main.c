@@ -34,7 +34,7 @@
 #include "symtool.h"    /* §6.988 自省/自修改：::sym */
 #include "effect.h"      /* §7.074 P1 效果执行器（schema post 数据） */
 #include "induce.h"      /* §7.085 P3 行为归纳（只建议 + 待证） */
-#include "sdr_cmd.h"     /* v0.17pre：SDR + 联想记忆 */
+#include "sdr_cmd.h"     /* v0.17a：SDR + 联想记忆 */
 #include "cmp.h"        /* §7.088 P1 比较/时间线（::cmp） */
 #include "path.h"       /* §7.090 类型化路径相似（::pathsim/::pathsig） */
 #include "ir.h"         /* §7.097 P4 IR 边界（::ir，只读） */
@@ -931,7 +931,7 @@ static const CmdDef CMDS[] = {
     { "glearn", NULL, 1, "基本",
       "v0.11c/v0.16c 规则归纳与主动学习：induce|curve|cv|tohorn|revise <谓词> | + f1,f2 ; - f1 [|| 留出]；active new|compose|name|head|derive|extract|teach|ask|plan|discover|invent|predict|auto|cautious|adapt|compare|transfer|save|load|drop|export；无一致假设返回 unknown；AIP_NOLEARN=1 消融", CMD_GLEARN },
     { "sdr", NULL, 1, "基本",
-      "v0.17pre 稀疏分布式联想记忆：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | logic <rule|fact|derive|findall|induce|check|list|stats> | logicsave|logicload <文件> | entail <learn|derive|list|stats> | discover <observe|build|verify|list|concepts|stats> | dynamics <learn|predict|stats> | causal <init|observe|do|next|check|stats> | plan <init|learn|goal|stats> | mediate <init|learn|nested|decomp|stats> | macro2 <init|traj|prune|goal|stats> | obj | drive | social | ref | auto | drift | sym | lang <teach|list|say> | decay | stats | config；逻辑为核心、语言为输出层；无神经网络", CMD_GSDR },
+      "v0.17a 稀疏分布式联想记忆：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | logic <rule|fact|derive|findall|induce|check|list|stats> | logicsave|logicload <文件> | entail <learn|derive|list|stats> | discover <observe|build|verify|list|concepts|stats> | dynamics <learn|predict|stats> | causal <init|observe|do|next|check|stats> | plan <init|learn|goal|stats> | mediate <init|learn|nested|decomp|stats> | macro2 <init|traj|prune|goal|stats> | obj | drive | social | ref | auto | drift | sym | lang <teach|list|say> | decay | stats | config；逻辑为核心、语言为输出层；无神经网络", CMD_GSDR },
     { "gres", NULL, 1, "基本",
       "v0.11b 一阶二元归结：prove <goal> | <clause> ; ...；AIP_NORES=1 消融", CMD_GRES },
     { "gsld", NULL, 1, "基本",

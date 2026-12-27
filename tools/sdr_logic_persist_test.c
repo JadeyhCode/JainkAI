@@ -1,4 +1,4 @@
-/* v0.17pre：逻辑库持久化（规则 + 事实）与跨进程行为一致。 */
+/* v0.17a：逻辑库持久化（规则 + 事实）与跨进程行为一致。 */
 #define _POSIX_C_SOURCE 200809L
 #include "../sdr_logic.h"
 #include <unistd.h>

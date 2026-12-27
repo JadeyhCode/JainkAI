@@ -1,4 +1,4 @@
-/* v0.17pre：逻辑一致性检查（P 与 ~P 同时存在即冲突）。 */
+/* v0.17a：逻辑一致性检查（P 与 ~P 同时存在即冲突）。 */
 #include "../sdr_logic.h"
 
 static int fails = 0;

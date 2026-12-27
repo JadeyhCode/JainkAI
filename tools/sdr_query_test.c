@@ -1,4 +1,4 @@
-/* v0.17pre：逻辑查询枚举全部解（findall），确定、去重、不猜。 */
+/* v0.17a：逻辑查询枚举全部解（findall），确定、去重、不猜。 */
 #include "../sdr_logic.h"
 
 static int fails = 0;

@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 因果-目标闭环基线与机制消融评测
+# v0.17a 因果-目标闭环基线与机制消融评测
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_loop_eval_test

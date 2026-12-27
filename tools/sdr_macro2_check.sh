@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 宏概念自动归纳与效用淘汰（12 状态位深目标）
+# v0.17a 宏概念自动归纳与效用淘汰（12 状态位深目标）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_macro2_test

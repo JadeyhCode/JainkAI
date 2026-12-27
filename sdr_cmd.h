@@ -1,4 +1,4 @@
-/* sdr_cmd.h — v0.17pre：把 SDR + 联想记忆 + 概念层暴露为 ::sdr 命令。
+/* sdr_cmd.h — v0.17a：把 SDR + 联想记忆 + 概念层暴露为 ::sdr 命令。
  * 与 learn.h 的规则搜索并存，互不依赖；不修改主模型格式。 */
 #ifndef AIP_SDR_CMD_H
 #define AIP_SDR_CMD_H

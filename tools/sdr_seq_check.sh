@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 在线序列预测：流式学习、二遍显著提升、抗干扰
+# v0.17a 在线序列预测：流式学习、二遍显著提升、抗干扰
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_seq_test

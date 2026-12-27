@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 组合编码 + 未见词分类
+# v0.17a 组合编码 + 未见词分类
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_comp_test

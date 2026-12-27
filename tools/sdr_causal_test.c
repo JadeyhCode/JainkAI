@@ -1,4 +1,4 @@
-/* v0.17pre M1：主动干预识别真因果、剔除伪相关（被动观察基线必然中招）。 */
+/* v0.17a M1：主动干预识别真因果、剔除伪相关（被动观察基线必然中招）。 */
 #define _POSIX_C_SOURCE 200809L
 #include "../sdr_causal.h"
 #include <time.h>

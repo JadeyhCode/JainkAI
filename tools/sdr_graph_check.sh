@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre SDR 概念写入图验证
+# v0.17a SDR 概念写入图验证
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_graph_test

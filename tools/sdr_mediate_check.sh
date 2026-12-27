@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 多跳中介因果分解
+# v0.17a 多跳中介因果分解
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_mediate_test

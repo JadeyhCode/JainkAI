@@ -1,4 +1,4 @@
-/* v0.17pre：倒排索引关联记忆 am2 的验证：召回、在线序列、规模。 */
+/* v0.17a：倒排索引关联记忆 am2 的验证：召回、在线序列、规模。 */
 #define _POSIX_C_SOURCE 200809L
 #include <time.h>
 #include "../sdr.h"

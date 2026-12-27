@@ -1,4 +1,4 @@
-/* v0.17pre 多跳中介因果分解验证：完全中介 / 部分中介 / fork 混杂 三类对照。 */
+/* v0.17a 多跳中介因果分解验证：完全中介 / 部分中介 / fork 混杂 三类对照。 */
 #define _POSIX_C_SOURCE 200809L
 #include "../sdr_mediate.h"
 #include <stdio.h>

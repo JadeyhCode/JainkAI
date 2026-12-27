@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre ::sdr 命令端到端（真实二进制）
+# v0.17a ::sdr 命令端到端（真实二进制）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_cmd_bin

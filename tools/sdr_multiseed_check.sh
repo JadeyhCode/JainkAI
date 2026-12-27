@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 因果-目标闭环 8 随机种子统计稳定性评测
+# v0.17a 因果-目标闭环 8 随机种子统计稳定性评测
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_multiseed_test

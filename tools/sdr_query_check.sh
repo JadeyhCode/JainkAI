@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 逻辑查询：枚举全部解（findall），确定、去重、不猜
+# v0.17a 逻辑查询：枚举全部解（findall），确定、去重、不猜
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_query_test
