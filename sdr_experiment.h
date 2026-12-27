@@ -744,6 +744,44 @@ static inline void ex_curiosity_init(EXCuriosity *c) {
     c->max_stagnant = 3;
 }
 
+/* 估计一个问题对后续计划的影响：该动作未解释观察中出现的谓词，若也出现在其它动作的规则里，
+ * 学会它就可能影响那些动作的规划。返回 1 + 受影响的其他动作数（至少 1）。 */
+static inline int ex_curiosity_interest(const EXEngine *e, int act, int narg) {
+    const SYBrain *b = e->brain;
+    uint16_t preds[64];
+    int np = 0;
+    for (int i = 0; i < b->nobs; ++i) {
+        const SYObs *o = &b->obs[i];
+        if (o->act != act || o->narg != narg) continue;
+        for (int pass = 0; pass < 2; ++pass) {
+            const SYSet *st = pass ? &o->after : &o->before;
+            for (int k = 0; k < st->n; ++k) {
+                int found = 0;
+                for (int j = 0; j < np; ++j) if (preds[j] == st->f[k].pred) found = 1;
+                if (!found && np < 64) preds[np++] = st->f[k].pred;
+            }
+        }
+    }
+    int affected = 0;
+    for (int ai = 0; ai < e->nact; ++ai) {
+        int other = e->act_list[ai];
+        if (other == act) continue;
+        int hit = 0;
+        for (int ri = 0; ri < b->nr && !hit; ++ri) {
+            const SYRule *r = &b->rules[ri];
+            if (r->act != other) continue;
+            for (int pass = 0; pass < 4 && !hit; ++pass) {
+                const SYFact *arr = pass == 0 ? r->pos : (pass == 1 ? r->neg : (pass == 2 ? r->add : r->del));
+                int cnt = pass == 0 ? r->np : (pass == 1 ? r->nn : (pass == 2 ? r->na : r->nd));
+                for (int k = 0; k < cnt && !hit; ++k)
+                    for (int j = 0; j < np; ++j) if (arr[k].pred == preds[j]) { hit = 1; break; }
+            }
+        }
+        if (hit) affected++;
+    }
+    return 1 + affected;
+}
+
 /* 扫描观察，登记尚未解释的变化/失败差分问题；不修改规则，不把猜测当事实。 */
 static inline int ex_curiosity_scan(EXCuriosity *c, const EXEngine *e) {
     if (!c || !e || !e->brain) return 0;
@@ -771,6 +809,17 @@ static inline int ex_curiosity_scan(EXCuriosity *c, const EXEngine *e) {
             if (sy_apply_rule(r, &o->before, &sb, &nx) && sy_set_eq(&nx, &o->after)) { explained = 1; break; }
         }
         if (explained) continue;
+        /* 区分触发原因：规则触发但预测与观察不符 -> 失败差分；否则 -> 未解释变化 */
+        int rule_fired = 0;
+        for (int ri = 0; ri < b->nr && !rule_fired; ++ri) {
+            const SYRule *r = &b->rules[ri];
+            if (r->act != o->act || r->narg != o->narg || !r->active) continue;
+            SYBind sb;
+            sy_bind_init(&sb);
+            for (int q = 0; q < o->narg; ++q) sy_bind_set(&sb, q, o->args[q]);
+            SYPre pre = { r->pos, r->np, r->neg, r->nn };
+            if (sy_pre_match(&pre, &o->before, &sb, NULL)) rule_fired = 1;
+        }
         int found = 0;
         for (int k = 0; k < c->nq; ++k)
             if (c->q[k].act == o->act && c->q[k].narg == o->narg) found = 1;
@@ -780,8 +829,8 @@ static inline int ex_curiosity_scan(EXCuriosity *c, const EXEngine *e) {
         memset(q, 0, sizeof *q);
         q->act = o->act;
         q->narg = o->narg;
-        q->reason = 0;
-        q->interest = 1;
+        q->reason = rule_fired ? 1 : 0;
+        q->interest = ex_curiosity_interest(e, o->act, o->narg);
         added++;
     }
     return added;
@@ -825,6 +874,36 @@ static inline int ex_curiosity_step(EXCuriosity *c, EXEngine *e, const SYSet *st
     }
     q->progress++;
     q->stagnant = 0;
+    return 1;
+}
+
+/* 目标分歧触发：给定起始状态与目标，若当前规则下规划失败，则登记一个「目标分歧」问题，
+ * 指向规则最不完整的动作（观察最多但未被完全解释）。不凭空编造目标，目标由调用方给出。 */
+static inline int ex_curiosity_note_goal(EXCuriosity *c, EXEngine *e, const SYSet *start,
+                                         const SYGoal *goal, const uint32_t *objs, int nobjs,
+                                         int maxdepth) {
+    if (!c || !e || !e->brain || !start || !goal) return 0;
+    if (e->nvals <= 0) return 0;
+    SYPlan p = sy_plan(e->brain, start, goal, objs, nobjs, e->vals, e->nvals, maxdepth);
+    if (p.found) return 0;
+    int best_act = -1, best_narg = 0, best_count = 0;
+    for (int i = 0; i < e->brain->nobs; ++i) {
+        const SYObs *o = &e->brain->obs[i];
+        int cnt = 0;
+        for (int j = 0; j < e->brain->nobs; ++j)
+            if (e->brain->obs[j].act == o->act && e->brain->obs[j].narg == o->narg) cnt++;
+        if (cnt > best_count) { best_count = cnt; best_act = o->act; best_narg = o->narg; }
+    }
+    if (best_act < 0) return 0;
+    for (int k = 0; k < c->nq; ++k)
+        if (c->q[k].act == best_act && c->q[k].reason == 2) return 0;
+    if (c->nq >= EX_QMAX) return 0;
+    EXQuestion *q = &c->q[c->nq++];
+    memset(q, 0, sizeof *q);
+    q->act = best_act;
+    q->narg = best_narg;
+    q->reason = 2;
+    q->interest = 2 + ex_curiosity_interest(e, best_act, best_narg);
     return 1;
 }
 

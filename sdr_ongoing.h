@@ -481,12 +481,51 @@ static inline void oc_loop_init(OCLoop *l, int max_belief, int max_steps) {
     l->max_steps = max_steps > 0 ? max_steps : 16;
 }
 
+/* 计算动作在某信念集上的可见结果分组：返回分组数，out_worst=最大组大小，
+ * 若 out_members 非空，写入每个状态所属组号（按 b->n 顺序）。 */
+static inline int oc_belief_groups(const OCBellef *b, const SYBrain *br, const OCObs *o,
+                                   int act, int narg, const uint32_t *args,
+                                   SYSet *groups, int *out_members, int *out_worst) {
+    int ngrp = 0;
+    int members[OC_MAXBELIEF];
+    for (int i = 0; i < b->n; ++i) {
+        SYSet nx;
+        sy_set_init(&nx);
+        SYBind sb;
+        sy_bind_init(&sb);
+        for (int q = 0; q < narg; ++q) sy_bind_set(&sb, q, args[q]);
+        int applied = 0;
+        for (int ri = 0; ri < br->nr; ++ri) {
+            const SYRule *r = &br->rules[ri];
+            if (!r->active || r->act != act || r->narg != narg) continue;
+            if (sy_apply_rule(r, &b->hidden[i], &sb, &nx)) { applied = 1; break; }
+        }
+        if (!applied) nx = b->hidden[i];
+        SYSet proj;
+        oc_project(&nx, o, &proj);
+        int g = -1;
+        for (int k = 0; k < ngrp; ++k) if (sy_set_eq(&groups[k], &proj)) { g = k; break; }
+        if (g < 0) { g = ngrp; groups[ngrp++] = proj; }
+        members[i] = g;
+    }
+    int worst = 0;
+    for (int k = 0; k < ngrp; ++k) {
+        int sz = 0;
+        for (int i = 0; i < b->n; ++i) if (members[i] == k) sz++;
+        if (sz > worst) worst = sz;
+    }
+    if (out_members) for (int i = 0; i < b->n; ++i) out_members[i] = members[i];
+    if (out_worst) *out_worst = worst;
+    return ngrp;
+}
+
 /* 选一个能区分当前信念的动作/参数：枚举候选动作与参数，按可见结果分组，取最坏组最小者。
  * 返回 1 表示找到有区分力的动作（填充 act/narg/args），0 表示所有动作在可见投影下等价。 */
 static inline int oc_loop_pick(const OCLoop *l, const SYBrain *br, const OCObs *o,
                                const int *acts, const int *nargs, int nact,
                                const uint32_t *vals, int nvals,
                                int *out_act, int *out_narg, uint32_t *out_args, int *out_worst) {
+    /* 先尝试单步：能直接区分就选最坏组最小的动作 */
     int best = 0, ba = -1, bn = 0;
     uint32_t barg[SY_MAXARGS] = {0, 0, 0};
     int bw = OC_MAXBELIEF + 1;
@@ -503,8 +542,9 @@ static inline int oc_loop_pick(const OCLoop *l, const SYBrain *br, const OCObs *
                 for (int q2 = q1 + 1; q2 < narg; ++q2)
                     if (av[q1] == av[q2]) dup = 1;
             if (dup) continue;
+            SYSet groups[OC_MAXBELIEF];
             int worst = 0;
-            int ng = oc_choose_observation(&l->bel, br, act, narg, av, o, &worst);
+            int ng = oc_belief_groups(&l->bel, br, o, act, narg, av, groups, NULL, &worst);
             if (ng <= 1) continue;
             if (worst < bw) {
                 bw = worst; ba = act; bn = narg;
@@ -518,8 +558,81 @@ static inline int oc_loop_pick(const OCLoop *l, const SYBrain *br, const OCObs *
         if (out_narg) *out_narg = bn;
         if (out_args) for (int q = 0; q < 3; ++q) out_args[q] = barg[q];
         if (out_worst) *out_worst = bw;
+        return 1;
     }
-    return best;
+    /* 单步无法区分时，尝试两步观测规划：
+     * 选首动作（可先制造隐藏条件），再看第二步动作能否区分其后的信念。 */
+    int best2 = 0, b2a = -1, b2n = 0;
+    uint32_t b2arg[SY_MAXARGS] = {0, 0, 0};
+    int b2w = OC_MAXBELIEF + 1;
+    for (int ai = 0; ai < nact; ++ai) {
+        int act = acts[ai], narg = nargs[ai];
+        int ncomb = 1;
+        for (int q = 0; q < narg; ++q) ncomb *= nvals;
+        for (int cb = 0; cb < ncomb; ++cb) {
+            uint32_t av[SY_MAXARGS] = {0, 0, 0};
+            int t = cb;
+            for (int q = 0; q < narg; ++q) { av[q] = vals[t % nvals]; t /= nvals; }
+            int dup = 0;
+            for (int q1 = 0; q1 < narg; ++q1)
+                for (int q2 = q1 + 1; q2 < narg; ++q2)
+                    if (av[q1] == av[q2]) dup = 1;
+            if (dup) continue;
+            /* 应用首动作后的信念 */
+            OCBellef post;
+            memset(&post, 0, sizeof post);
+            for (int i = 0; i < l->bel.n && post.n < OC_MAXBELIEF; ++i) {
+                SYSet nx;
+                sy_set_init(&nx);
+                SYBind sb;
+                sy_bind_init(&sb);
+                for (int q = 0; q < narg; ++q) sy_bind_set(&sb, q, av[q]);
+                int applied = 0;
+                for (int ri = 0; ri < br->nr; ++ri) {
+                    const SYRule *r = &br->rules[ri];
+                    if (!r->active || r->act != act || r->narg != narg) continue;
+                    if (sy_apply_rule(r, &l->bel.hidden[i], &sb, &nx)) { applied = 1; break; }
+                }
+                post.hidden[post.n++] = applied ? nx : l->bel.hidden[i];
+            }
+            if (post.n <= 1) continue;
+            /* 第二步：找一个能区分 post 的动作，取最坏组最小的 */
+            int best_second = OC_MAXBELIEF + 1;
+            for (int aj = 0; aj < nact; ++aj) {
+                int a2 = acts[aj], n2 = nargs[aj];
+                int nc2 = 1;
+                for (int q = 0; q < n2; ++q) nc2 *= nvals;
+                for (int cb2 = 0; cb2 < nc2; ++cb2) {
+                    uint32_t av2[SY_MAXARGS] = {0, 0, 0};
+                    int t2 = cb2;
+                    for (int q = 0; q < n2; ++q) { av2[q] = vals[t2 % nvals]; t2 /= nvals; }
+                    int dup2 = 0;
+                    for (int q1 = 0; q1 < n2; ++q1)
+                        for (int q2 = q1 + 1; q2 < n2; ++q2)
+                            if (av2[q1] == av2[q2]) dup2 = 1;
+                    if (dup2) continue;
+                    SYSet g2[OC_MAXBELIEF];
+                    int w2 = 0;
+                    int ng2 = oc_belief_groups(&post, br, o, a2, n2, av2, g2, NULL, &w2);
+                    if (ng2 > 1 && w2 < best_second) best_second = w2;
+                }
+            }
+            if (best_second > OC_MAXBELIEF) continue;
+            if (best_second < b2w) {
+                b2w = best_second; b2a = act; b2n = narg;
+                for (int q = 0; q < 3; ++q) b2arg[q] = av[q];
+                best2 = 1;
+            }
+        }
+    }
+    if (best2) {
+        if (out_act) *out_act = b2a;
+        if (out_narg) *out_narg = b2n;
+        if (out_args) for (int q = 0; q < 3; ++q) out_args[q] = b2arg[q];
+        if (out_worst) *out_worst = b2w;
+        return 1;
+    }
+    return 0;
 }
 
 /* 一步闭环：先由动作模型扩展信念候选，再选区分性观测动作，执行后按可见结果更新信念。 */

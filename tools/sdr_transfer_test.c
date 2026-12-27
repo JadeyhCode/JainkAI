@@ -293,6 +293,48 @@ static void test_substructure_transfer(void) {
     free(bb);
 }
 
+/* 7. 跨谓词元数的效果结构：仅槽位变量角色方向重叠（旧技能 2 元/1 元，新世界 3 元/2 元） */
+static void test_cross_arity_shared_slots(void) {
+    SYBrain *ba = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(ba);
+    Preds pa = { 1, 2 };
+    W w;
+    w_stack(&w);
+    explore(ba, &w, &pa, 0, 600, 0x1234u, 1);
+    sy_rebuild_all(ba);
+    TRLibrary lib;
+    memset(&lib, 0, sizeof lib);
+    for (int i = 0; i < ba->nr; ++i) tr_skill_add_rule(&lib, &ba->rules[i]);
+    if (lib.nsk == 0) { free(ba); return; }
+
+    /* 新世界：删三元谓词 81(x,y,z)、加二元谓词 82(x,y)，槽位共享方向与旧技能部分重叠 */
+    SYBrain *bb = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bb);
+    for (int s = 0; s < 60; ++s) {
+        int x = 1 + (s % 4), y = 1 + ((s / 4) % 4), z = 1 + ((s / 16) % 4);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        int fire = (x % 2 == 1);
+        if (fire) sy_set_add(&bef, sy_f(81, 3, (uint32_t)x, (uint32_t)y, (uint32_t)z));
+        aft = bef;
+        if (fire) {
+            sy_set_del(&aft, &(SYFact){81, 3, {(uint32_t)x, (uint32_t)y, (uint32_t)z}});
+            sy_set_add(&aft, sy_f(82, 2, (uint32_t)x, (uint32_t)z, 0));
+        }
+        uint32_t args[3] = { (uint32_t)x, (uint32_t)y, (uint32_t)z };
+        sy_observe(bb, 12, 3, args, &bef, &aft);
+    }
+    TRTransfer res[4];
+    int nres = 0;
+    int installed = tr_transfer(&lib, bb, res, 4, &nres);
+    printf("  [info] cross-arity shared slots: installed=%d substructure=%d\n",
+           installed, lib.substructure_transfers);
+    check(installed >= 1, "跨谓词元数但槽位共享时仍可迁移");
+    check(nres >= 1 && res[0].ncons == res[0].nobs, "跨元数迁移安装的规则零矛盾");
+    free(ba);
+    free(bb);
+}
+
 int main(void) {
     printf("== 阶段 B：关系结构迁移 ==\n");
     test_rename_relations();
@@ -301,6 +343,7 @@ int main(void) {
     test_effect_only_transfer();
     test_cross_arity();
     test_substructure_transfer();
+    test_cross_arity_shared_slots();
     if (fails) { printf("FAIL sdr_transfer (%d)\n", fails); return 1; }
     printf("PASS sdr_transfer\n");
     return 0;

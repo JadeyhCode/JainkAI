@@ -614,6 +614,16 @@ static inline int tr_transfer_effect_only(TRLibrary *lib, int skill_idx, SYBrain
  * 当整规则映射与效果模板迁移都失败（效果结构不完全一致）时，用「效果原子的部分重叠」
  * 在技能库里找子结构最相似的技能，再尝试在新世界观测上重学效果与前缀；只有校验通过才安装。 */
 static inline int tr_effect_overlap(const TRSkill *sk, const SYBrain *nb, int act, int narg) {
+    /* 旧技能效果里出现的槽位变量（?0..?2） */
+    uint32_t old_slots = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        const SYFact *arr = pass == 0 ? sk->add : sk->del;
+        int cnt = pass == 0 ? sk->nadd : sk->ndel;
+        for (int i = 0; i < cnt; ++i)
+            for (int q = 0; q < arr[i].nargs; ++q)
+                if (sy_is_var(arr[i].a[q]) && sy_var_id(arr[i].a[q]) < SY_SLOT_VARS)
+                    old_slots |= 1u << (unsigned)sy_var_id(arr[i].a[q]);
+    }
     int best = 0;
     for (int i = 0; i < nb->nobs; ++i) {
         const SYObs *o = &nb->obs[i];
@@ -622,7 +632,7 @@ static inline int tr_effect_overlap(const TRSkill *sk, const SYBrain *nb, int ac
         int na = 0, nd = 0;
         sy_eff_template(nb, o, ad, &na, dl, &nd);
         int score = 0;
-        /* 部分效果匹配：任意效果原子的元数相同即视为可复用的子结构片段 */
+        /* 部分效果匹配 1：任意效果原子的元数相同即视为可复用的子结构片段 */
         for (int k = 0; k < na; ++k) {
             int hit = 0;
             for (int j = 0; j < sk->nadd && !hit; ++j) if (ad[k].nargs == sk->add[j].nargs) hit = 1;
@@ -635,6 +645,21 @@ static inline int tr_effect_overlap(const TRSkill *sk, const SYBrain *nb, int ac
             for (int j = 0; j < sk->ndel && !hit; ++j) if (dl[k].nargs == sk->del[j].nargs) hit = 1;
             score += hit;
         }
+        /* 部分效果匹配 2：跨元数时按槽位变量共享（角色方向）判断结构可复用 */
+        uint32_t new_slots = 0;
+        for (int pass = 0; pass < 2; ++pass) {
+            const SYFact *arr = pass == 0 ? ad : dl;
+            int cnt = pass == 0 ? na : nd;
+            for (int k = 0; k < cnt; ++k)
+                for (int q = 0; q < arr[k].nargs; ++q)
+                    if (sy_is_var(arr[k].a[q]) && sy_var_id(arr[k].a[q]) < SY_SLOT_VARS)
+                        new_slots |= 1u << (unsigned)sy_var_id(arr[k].a[q]);
+        }
+        uint32_t shared = old_slots & new_slots;
+        while (shared) {
+            if (shared & 1u) score++;
+            shared >>= 1;
+        }
         if (score > best) best = score;
     }
     return best;
@@ -643,22 +668,22 @@ static inline int tr_effect_overlap(const TRSkill *sk, const SYBrain *nb, int ac
 /* 子结构迁移：不做整规则映射，直接从新世界观测重学该动作的规则，只要求效果原子部分重叠。
  * 不预写领域规则；只有重学出的规则在新世界观测上零矛盾且确实触发才安装。 */
 static inline int tr_transfer_substructure(TRLibrary *lib, int skill_idx, SYBrain *nb,
-                                           int act, TRTransfer *res) {
+                                           int act, int narg, TRTransfer *res) {
     if (!lib || skill_idx < 0 || skill_idx >= lib->nsk || !nb) return 0;
     TRSkill *sk = &lib->sk[skill_idx];
-    if (tr_effect_overlap(sk, nb, act, sk->narg) <= 0) return 0;
+    if (tr_effect_overlap(sk, nb, act, narg) <= 0) return 0;
     SYBrain *tmp = (SYBrain *)calloc(1, sizeof(SYBrain));
     if (!tmp) return 0;
     sy_brain_init(tmp);
     for (int i = 0; i < nb->nobs && tmp->nobs < SY_MAXOBS; ++i)
-        if (nb->obs[i].act == act && nb->obs[i].narg == sk->narg) tmp->obs[tmp->nobs++] = nb->obs[i];
+        if (nb->obs[i].act == act && nb->obs[i].narg == narg) tmp->obs[tmp->nobs++] = nb->obs[i];
     sy_learn_act(tmp, act);
     int best = -1, best_fire = -1, best_cons = -1, best_obs = -1;
     SYRule chosen;
     memset(&chosen, 0, sizeof chosen);
     for (int i = 0; i < tmp->nr; ++i) {
         SYRule r = tmp->rules[i];
-        if (r.act != act || r.narg != sk->narg) continue;
+        if (r.act != act || r.narg != narg) continue;
         int nf = 0, nc = 0, no = 0;
         if (!tr_validate_rule(&r, nb, act, &nf, &nc, &no)) continue;
         if (nf > best_fire) { best = i; best_fire = nf; best_cons = nc; best_obs = no; chosen = r; }
@@ -704,11 +729,21 @@ static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int 
     lib->last_sim_calls = 0;
     for (int si = 0; si < lib->nsk; ++si) {
         TRSkill *sk = &lib->sk[si];
-        int acts[32];
-        int na = tr_collect_acts(nb, sk->narg, acts, 32);
+        /* 收集所有动作（含不同元数）：同元数走整规则/效果模板，跨元数走子结构回退 */
+        int acts[64], act_narg[64];
+        int na = 0;
+        for (int i = 0; i < nb->nobs && na < 64; ++i) {
+            int found = 0;
+            for (int k = 0; k < na; ++k)
+                if (acts[k] == nb->obs[i].act && act_narg[k] == nb->obs[i].narg) found = 1;
+            if (!found) { acts[na] = nb->obs[i].act; act_narg[na] = nb->obs[i].narg; na++; }
+        }
         for (int ai = 0; ai < na; ++ai) {
+            int act = acts[ai], narg = act_narg[ai];
+            int same_arity = (narg == sk->narg);
+            if (!same_arity && lib->ablate_substructure) continue;
             Sdr q;
-            if (!tr_obs_effect_sig(nb, acts[ai], sk->narg, &q)) continue;
+            if (!tr_obs_effect_sig(nb, act, narg, &q)) continue;
             lib->last_sim_calls += lib->nsk;    /* tr_recall 对每个技能算一次相似度 */
             if (!lib->ablate_recall) {
                 double sim = 0.0;
@@ -720,15 +755,15 @@ static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int 
                 lib->recall_candidates++;       /* 消融：不按 SDR 筛选，所有技能都进入校验 */
             }
             TRTransfer tr;
-            if (tr_transfer_one(lib, si, nb, acts[ai], &tr)) {
+            if (same_arity && tr_transfer_one(lib, si, nb, act, &tr)) {
                 installed++;
                 lib->validated_maps++;
                 if (out && out_n && *out_n < maxout) out[(*out_n)++] = tr;
-            } else if (tr_transfer_effect_only(lib, si, nb, acts[ai], &tr)) {
+            } else if (same_arity && tr_transfer_effect_only(lib, si, nb, act, &tr)) {
                 installed++;
                 lib->effect_transfers++;
                 if (out && out_n && *out_n < maxout) out[(*out_n)++] = tr;
-            } else if (!lib->ablate_substructure && tr_transfer_substructure(lib, si, nb, acts[ai], &tr)) {
+            } else if (!lib->ablate_substructure && tr_transfer_substructure(lib, si, nb, act, narg, &tr)) {
                 installed++;
                 lib->substructure_transfers++;
                 if (out && out_n && *out_n < maxout) out[(*out_n)++] = tr;

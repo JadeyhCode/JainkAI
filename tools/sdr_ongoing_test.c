@@ -357,6 +357,55 @@ static void test_partial_loop(void) {
     free(e);
 }
 
+/* 7. 多步观测规划：单步动作无法区分隐藏状态，两步序列（Prep 后 Probe）能区分 */
+static void test_multistep_observation_loop(void) {
+    SYBrain *bp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bp);
+    /* 可见对象只有 2；隐藏状态差异在不可见的对象 1 上：A 有 P(1)，B 有 Q(1)。
+     * Prep(2)：有 P(1) 时加不可见的 R(1)（单步不可见差异）；
+     * Probe(2)：有 R(1) 时加可见的 Done(2)。
+     * 单步 Prep/Probe 都不能区分；先 Prep 再 Probe 才能区分。 */
+    SYRule rprep;
+    memset(&rprep, 0, sizeof rprep);
+    rprep.act = 0; rprep.narg = 1; rprep.np = 1;
+    rprep.pos[0] = sy_f(1, 1, 1, 0, 0);      /* P(1) 常量 */
+    rprep.na = 1; rprep.add[0] = sy_f(4, 1, 1, 0, 0);   /* 加 R(1) */
+    rprep.active = 1; rprep.support = 1;
+    bp->rules[bp->nr++] = rprep;
+    SYRule rprobe;
+    memset(&rprobe, 0, sizeof rprobe);
+    rprobe.act = 1; rprobe.narg = 1; rprobe.np = 1;
+    rprobe.pos[0] = sy_f(4, 1, 1, 0, 0);     /* R(1) 常量 */
+    rprobe.na = 1; rprobe.add[0] = sy_f(3, 1, SY_VAR_BASE, 0, 0);  /* 加 Done(?0) 可见 */
+    rprobe.active = 1; rprobe.support = 1;
+    bp->rules[bp->nr++] = rprobe;
+
+    OCLoop l;
+    oc_loop_init(&l, 4, 8);
+    l.bel.n = 2;
+    sy_set_init(&l.bel.hidden[0]);
+    sy_set_add(&l.bel.hidden[0], sy_f(1, 1, 1, 0, 0));   /* 状态 A：P(1) */
+    sy_set_init(&l.bel.hidden[1]);
+    sy_set_add(&l.bel.hidden[1], sy_f(2, 1, 1, 0, 0));   /* 状态 B：Q(1) */
+
+    OCObs o;
+    memset(&o, 0, sizeof o);
+    o.nvisible = 1; o.visible[0] = 2; o.complete = 0;   /* 只看得到对象 2 */
+    int acts[2] = { 0, 1 }, nargs[2] = { 1, 1 };
+    uint32_t vals[1] = { 2 };
+    int act = -1, narg = 0, worst = 0;
+    uint32_t args[3] = {0, 0, 0};
+    int picked = oc_loop_pick(&l, bp, &o, acts, nargs, 2, vals, 1, &act, &narg, args, &worst);
+    check(picked == 1 && act == 0, "单步无法区分时，两步规划选出 Prep 作为首动作");
+    check(worst < l.bel.n, "两步规划的首动作能缩小信念集");
+
+    /* 只允许 Probe（单步无法区分，且两步内仍无法区分）-> 返回 0 */
+    int only_probe[1] = { 1 }, probe_narg[1] = { 1 };
+    int picked2 = oc_loop_pick(&l, bp, &o, only_probe, probe_narg, 1, vals, 1, &act, &narg, args, &worst);
+    check(picked2 == 0, "单步无区分力且两步内无解时返回 0");
+    free(bp);
+}
+
 int main(void) {
     printf("== 阶段 C：部分可观测与变化环境 ==\n");
     test_change_aba();
@@ -365,6 +414,7 @@ int main(void) {
     test_belief_generation();
     test_restore_cost();
     test_partial_loop();
+    test_multistep_observation_loop();
     if (fails) { printf("FAIL sdr_ongoing (%d)\n", fails); return 1; }
     printf("PASS sdr_ongoing\n");
     return 0;
