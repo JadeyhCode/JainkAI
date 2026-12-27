@@ -109,6 +109,14 @@ static inline void oc_project(const SYSet *full, const OCObs *o, SYSet *out) {
     }
 }
 
+/* 信念集容量：按启动参数截断到 max_belief（保留前 max_belief 个候选） */
+static inline void oc_belief_cap(OCBellef *b, int max_belief) {
+    if (!b) return;
+    if (max_belief < 1) max_belief = 1;
+    if (max_belief > OC_MAXBELIEF) max_belief = OC_MAXBELIEF;
+    if (b->n > max_belief) b->n = max_belief;
+}
+
 /* 观测只更新与可见事实一致的信念；未看见的事实保持原样，不当作否定 */
 static inline void oc_belief_filter(OCBellef *b, const OCObs *o, const SYSet *observed) {
     int w = 0;
@@ -432,7 +440,7 @@ static inline int sy_demo_ongoing_cli(void) {
             if (done[i]) sy_set_add(&aft, sy_f(3, 1, (uint32_t)i, 0, 0));
         }
         uint32_t args[1] = { 3 };
-        int rr = oc_observe(e, 0, 1, args, &ob, &aft, 2);
+        int rr = oc_observe(e, 0, 1, args, &ob, &aft, 0);
         if (phase == 0 && e->current_ver == 0) { if (rr == 1) ok_a++; }
         if (phase == 1 && e->current_ver == 1) { if (rr == 1) ok_b++; }
         if (phase == 0 && t >= 8 && e->current_ver == 0) { if (rr == 1) ok_a2++; }

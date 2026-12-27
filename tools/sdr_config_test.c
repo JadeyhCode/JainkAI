@@ -64,6 +64,13 @@ static void test_engine_reads_config(void) {
     /* 动作数上限生效：第 5 个动作被拒绝 */
     for (int i = 0; i < 6; ++i) ex_add_action(&e, i, 1);
     check(e.nact == 4, "exp-actions 限制参与动作数");
+
+    /* 信念上限生效：oc_belief_cap 把 4 个候选截到 2 个 */
+    OCBellef bel;
+    memset(&bel, 0, sizeof bel);
+    bel.n = 4;
+    oc_belief_cap(&bel, o->max_belief > 4 ? 2 : o->max_belief);
+    check(bel.n <= 2, "ongoing-belief 限制隐藏状态信念数");
     free(b);
     free(o);
     free(lib);

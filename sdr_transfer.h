@@ -390,7 +390,9 @@ static inline int tr_transfer_one(TRLibrary *lib, int skill_idx, SYBrain *nb,
                 if (arr[i].pred == sk->preds[r]) { arity = arr[i].nargs; break; }
         }
         if (arity < 0) return 0;
-        s.ncand[r] = tr_collect_preds(nb, arity, s.cand[r], TR_MAXPRED);
+        int max_preds = lib->max_preds > 0 ? lib->max_preds : TR_MAXPRED;
+        if (max_preds > TR_MAXPRED) max_preds = TR_MAXPRED;
+        s.ncand[r] = tr_collect_preds(nb, arity, s.cand[r], max_preds);
         if (s.ncand[r] == 0) return 0;
     }
     /* 用一张新谓词候选表做单射递归（每个角色有自己的候选集） */
