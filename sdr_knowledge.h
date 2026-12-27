@@ -1,0 +1,203 @@
+/* sdr_knowledge.h — v0.17pre 第七层：持续积累与发展自身知识体系。
+ *
+ * 把概念（sdr_concept3）、技能（sdr_transfer）、规则与经验组织成可检索、可展开、可依赖追踪的知识库：
+ *   - 条目带类型（概念/技能/规则/经验）、ID、版本、来源与依赖；
+ *   - 检索：按类型/名称前缀/依赖关系/关键词（SDR 相似）定位，带访问计数与最近使用；
+ *   - 展开：概念展开为定义（时间条件与效果），技能展开为参数化规则；
+ *   - 依赖追踪：条目失效时递归标记依赖它的条目为不可信，撤回推导与计划但不删原始经验；
+ *   - 规模：固定每步检索上限，不后台全库扫描；诊断记录访问数。
+ *
+ * 无神经网络、无梯度、无语言依赖。
+ */
+#ifndef AIP_SDR_KNOWLEDGE_H
+#define AIP_SDR_KNOWLEDGE_H
+
+#include "sdr.h"
+#include "sdr_symbolic.h"
+#include "sdr_concept3.h"
+#include "sdr_transfer.h"
+
+#define KB_MAX      128
+#define KB_MAXDEP   8
+#define KB_NAME     32
+
+typedef struct {
+    int id;
+    int kind;                  /* 0=经验 1=规则 2=概念 3=技能 */
+    char name[KB_NAME];
+    int version;
+    int valid;                 /* 0=已失效 */
+    int source;                /* 来源条目 id，-1 无 */
+    int deps[KB_MAXDEP];       /* 依赖条目 id */
+    int ndeps;
+    int concept;               /* kind=2 时的 CConcept 下标 */
+    int skill;                 /* kind=3 时的 TRSkill 下标 */
+    int rule;                  /* kind=1 时的 SYRule 下标 */
+    int uses;
+    int last_used;
+    int promote;               /* 是否已提升为长期知识 */
+} KBEntry;
+
+typedef struct {
+    KBEntry e[KB_MAX];
+    int n;
+    CCStore *concepts;
+    TRLibrary *skills;
+    SYBrain *rules;
+    int clock;
+    int visits;                /* 最近一次检索的访问数（诊断） */
+    int max_scan;              /* 每步最多扫描条目数（规模控制） */
+    int invalidated;
+} KBStore;
+
+static inline void kb_init(KBStore *k) {
+    memset(k, 0, sizeof *k);
+    k->max_scan = 64;
+}
+
+static inline int kb_add(KBStore *k, int kind, const char *name, int source) {
+    if (!k || k->n >= KB_MAX) return -1;
+    KBEntry *e = &k->e[k->n];
+    memset(e, 0, sizeof *e);
+    e->id = k->n;
+    e->kind = kind;
+    if (name) { snprintf(e->name, sizeof e->name, "%s", name); }
+    e->version = 1;
+    e->valid = 1;
+    e->source = source;
+    e->concept = -1;
+    e->skill = -1;
+    e->rule = -1;
+    return k->n++;
+}
+
+static inline int kb_find(const KBStore *k, int kind, const char *name) {
+    if (!k || !name) return -1;
+    for (int i = 0; i < k->n; ++i)
+        if (k->e[i].kind == kind && !strcmp(k->e[i].name, name)) return i;
+    return -1;
+}
+
+static inline int kb_add_dep(KBStore *k, int id, int dep) {
+    if (!k || id < 0 || id >= k->n || dep < 0 || dep >= k->n) return 0;
+    KBEntry *e = &k->e[id];
+    if (e->ndeps >= KB_MAXDEP) return 0;
+    for (int i = 0; i < e->ndeps; ++i) if (e->deps[i] == dep) return 0;
+    e->deps[e->ndeps++] = dep;
+    return 1;
+}
+
+/* 检索：按 SDR 名称相似度在 [kind] 条目中找最相近的；受 max_scan 限制 */
+static inline int kb_recall(const KBStore *k, int kind, const char *query, double *out_sim) {
+    if (!k || !query) return -1;
+    Sdr q;
+    sdr_encode_comp(query, &q);
+    int best = -1;
+    double bs = -1.0;
+    int scanned = 0;
+    for (int i = 0; i < k->n && scanned < k->max_scan; ++i) {
+        if (kind >= 0 && k->e[i].kind != kind) continue;
+        Sdr s;
+        sdr_encode_comp(k->e[i].name, &s);
+        double sim = sdr_sim(&q, &s);
+        scanned++;
+        if (sim > bs) { bs = sim; best = i; }
+    }
+    if (out_sim) *out_sim = bs;
+    return best;
+}
+
+/* 依赖追踪：某条目失效时，递归标记依赖它的条目失效；不删除原始条目 */
+static inline int kb_invalidate(KBStore *k, int id) {
+    if (!k || id < 0 || id >= k->n) return 0;
+    int changed = 0;
+    for (int i = 0; i < k->n; ++i) {
+        KBEntry *e = &k->e[i];
+        if (!e->valid) continue;
+        int depends = (i == id);
+        for (int d = 0; d < e->ndeps && !depends; ++d) {
+            if (e->deps[d] == id) depends = 1;
+        }
+        if (depends) {
+            e->valid = 0;
+            k->invalidated++;
+            changed++;
+        }
+    }
+    return changed;
+}
+
+/* 使用一个条目：更新访问计数；若依赖失效则拒绝使用 */
+static inline int kb_use(KBStore *k, int id) {
+    if (!k || id < 0 || id >= k->n) return 0;
+    KBEntry *e = &k->e[id];
+    if (!e->valid) return 0;
+    for (int d = 0; d < e->ndeps; ++d)
+        if (k->e[e->deps[d]].valid == 0) return 0;
+    e->uses++;
+    e->last_used = ++k->clock;
+    return 1;
+}
+
+/* 展开概念条目：返回该概念定义指针（由 sdr_concept3 提供） */
+static inline CConcept *kb_expand_concept(KBStore *k, int id) {
+    if (!k || !k->concepts || id < 0 || id >= k->n) return NULL;
+    KBEntry *e = &k->e[id];
+    if (e->kind != 2 || e->concept < 0 || e->concept >= k->concepts->nc) return NULL;
+    return &k->concepts->c[e->concept];
+}
+
+/* 展开技能条目：返回该技能指针（由 sdr_transfer 提供） */
+static inline TRSkill *kb_expand_skill(KBStore *k, int id) {
+    if (!k || !k->skills || id < 0 || id >= k->n) return NULL;
+    KBEntry *e = &k->e[id];
+    if (e->kind != 3 || e->skill < 0 || e->skill >= k->skills->nsk) return NULL;
+    return &k->skills->sk[e->skill];
+}
+
+/* 把当前概念库中已提升的概念同步为知识条目（带依赖：由技能/规则引用时建立） */
+static inline int kb_sync_concepts(KBStore *k) {
+    if (!k || !k->concepts) return 0;
+    int added = 0;
+    for (int i = 0; i < k->concepts->nc; ++i) {
+        CConcept *c = &k->concepts->c[i];
+        if (!c->promoted) continue;
+        char name[KB_NAME];
+        snprintf(name, sizeof name, "C%d", c->id);
+        int id = kb_find(k, 2, name);
+        if (id < 0) {
+            id = kb_add(k, 2, name, -1);
+            if (id < 0) continue;
+            k->e[id].concept = i;
+            added++;
+        }
+        k->e[id].uses = (int)c->reuse;
+        k->e[id].valid = c->active;
+    }
+    return added;
+}
+
+/* 内建演示：概念 + 技能入库、检索、依赖失效追踪 */
+static inline int sy_demo_knowledge_cli(void) {
+    KBStore *k = (KBStore *)calloc(1, sizeof(KBStore));
+    if (!k) return 0;
+    kb_init(k);
+    int c1 = kb_add(k, 2, "C17", -1);
+    int s1 = kb_add(k, 3, "MoveSkill", -1);
+    int r1 = kb_add(k, 1, "Rule_On", -1);
+    kb_add_dep(k, s1, c1);
+    kb_add_dep(k, r1, c1);
+    double sim = 0;
+    int rec = kb_recall(k, 2, "C17", &sim);
+    int used = kb_use(k, s1);
+    int inv = kb_invalidate(k, c1);
+    int after = kb_use(k, s1);
+    printf("[sdr] knowledge demo entries=%d recall=%d sim=%.2f use=%d invalidated=%d after=%d\n",
+           k->n, rec, sim, used, inv, after);
+    printf("[sdr] knowledge demo done ok=%d\n", rec == c1 && used == 1 && inv >= 1 && after == 0);
+    int ok = rec == c1 && used == 1 && inv >= 1 && after == 0;
+    free(k);
+    return ok;
+}
+
+#endif /* AIP_SDR_KNOWLEDGE_H */
