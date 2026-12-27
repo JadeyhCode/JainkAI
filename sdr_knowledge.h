@@ -177,6 +177,62 @@ static inline int kb_sync_concepts(KBStore *k) {
     return added;
 }
 
+/* —— 内容自动关联：从内容推断条目依赖 ——
+ * 1) 概念与技能的谓词角色/效果谓词有交集 → 建立概念→技能依赖；
+ * 2) 规则与技能的谓词有交集 → 建立依赖；
+ * 3) 同一谓词的多个概念/技能之间建立「相关」弱依赖（仅用于检索提示，不传播失效）。
+ * 返回建立的依赖数。 */
+static inline int kb_autolink(KBStore *k) {
+    if (!k) return 0;
+    int added = 0;
+    /* 概念 ↔ 技能：按谓词 ID 交集 */
+    if (k->concepts && k->skills) {
+        for (int i = 0; i < k->n; ++i) {
+            KBEntry *e = &k->e[i];
+            if (e->kind != 3 || e->skill < 0 || e->skill >= k->skills->nsk) continue;
+            TRSkill *sk = &k->skills->sk[e->skill];
+            for (int j = 0; j < k->n; ++j) {
+                KBEntry *c = &k->e[j];
+                if (c->kind != 2 || c->concept < 0 || c->concept >= k->concepts->nc) continue;
+                CConcept *cc = &k->concepts->c[c->concept];
+                int shared = 0;
+                for (int q = 0; q < sk->nadd && !shared; ++q)
+                    for (int p = 0; p < cc->effect.na; ++p)
+                        if (sk->add[q].pred == cc->effect.add[p].pred) shared = 1;
+                for (int q = 0; q < sk->ndel && !shared; ++q)
+                    for (int p = 0; p < cc->effect.nd; ++p)
+                        if (sk->del[q].pred == cc->effect.del[p].pred) shared = 1;
+                for (int q = 0; q < sk->npos && !shared; ++q)
+                    for (int p = 0; p < cc->effect.np; ++p)
+                        if (sk->pos[q].pred == cc->effect.pos[p].pred) shared = 1;
+                if (shared && kb_add_dep(k, i, j)) added++;
+            }
+        }
+    }
+    /* 规则 ↔ 技能：按谓词交集 */
+    if (k->rules && k->skills) {
+        for (int i = 0; i < k->n; ++i) {
+            KBEntry *e = &k->e[i];
+            if (e->kind != 1 || e->rule < 0 || e->rule >= k->rules->nr) continue;
+            SYRule *ru = &k->rules->rules[e->rule];
+            for (int j = 0; j < k->n; ++j) {
+                KBEntry *s = &k->e[j];
+                if (s->kind != 3 || s->skill < 0 || s->skill >= k->skills->nsk) continue;
+                TRSkill *sk = &k->skills->sk[s->skill];
+                int shared = 0;
+                for (int q = 0; q < ru->np && !shared; ++q)
+                    for (int p = 0; p < sk->npos; ++p)
+                        if (ru->pos[q].pred == sk->pos[p].pred) shared = 1;
+                for (int q = 0; q < ru->na && !shared; ++q)
+                    for (int p = 0; p < sk->nadd; ++p)
+                        if (ru->add[q].pred == sk->add[p].pred) shared = 1;
+                if (shared && kb_add_dep(k, i, j)) added++;
+            }
+        }
+    }
+    return added;
+}
+
 /* 内建演示：概念 + 技能入库、检索、依赖失效追踪 */
 static inline int sy_demo_knowledge_cli(void) {
     KBStore *k = (KBStore *)calloc(1, sizeof(KBStore));

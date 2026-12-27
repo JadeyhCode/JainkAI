@@ -93,12 +93,46 @@ static void test_kb_transfer_value(void) {
     free(k);
 }
 
+/* 5. 内容自动关联：概念与技能的谓词交集建立依赖 */
+static void test_kb_autolink(void) {
+    CCStore *cs = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(cs);
+    cs->nc = 1;
+    cs->c[0].id = 1;
+    cs->c[0].active = 1;
+    cs->c[0].promoted = 1;
+    cs->c[0].effect.na = 1;
+    cs->c[0].effect.add[0] = sy_f(5, 1, SY_VAR_BASE, 0, 0);   /* 效果谓词 5 */
+    TRLibrary *lib = (TRLibrary *)calloc(1, sizeof(TRLibrary));
+    memset(lib, 0, sizeof *lib);
+    lib->nsk = 1;
+    lib->sk[0].nadd = 1;
+    lib->sk[0].add[0] = sy_f(5, 1, SY_VAR_BASE, 0, 0);        /* 技能效果谓词 5 */
+    lib->sk[0].npred = 1;
+    lib->sk[0].preds[0] = 5;
+    KBStore *k = (KBStore *)calloc(1, sizeof(KBStore));
+    kb_init(k);
+    k->concepts = cs;
+    k->skills = lib;
+    int cid = kb_add(k, 2, "C1", -1);
+    int sid = kb_add(k, 3, "S1", -1);
+    k->e[cid].concept = 0;
+    k->e[sid].skill = 0;
+    int linked = kb_autolink(k);
+    printf("  [info] autolink=%d deps=%d\n", linked, k->e[sid].ndeps);
+    check(linked >= 1 && k->e[sid].ndeps >= 1, "按谓词交集自动建立概念→技能依赖");
+    free(cs);
+    free(lib);
+    free(k);
+}
+
 int main(void) {
     printf("== 第七层：知识体系 ==\n");
     test_kb_basic();
     test_kb_scale();
     test_kb_concept_sync();
     test_kb_transfer_value();
+    test_kb_autolink();
     if (fails) { printf("FAIL sdr_knowledge (%d)\n", fails); return 1; }
     printf("PASS sdr_knowledge\n");
     return 0;

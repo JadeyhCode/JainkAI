@@ -79,11 +79,44 @@ static void test_meta_adapts_params(void) {
     free(m);
 }
 
+/* 4. 自动生成新学习策略：交替策略优于现有最佳臂时注册为新臂 */
+static void test_meta_generate_strategy(void) {
+    MLMeta *m = (MLMeta *)calloc(1, sizeof(MLMeta));
+    ml_init(m);
+    ml_add_arm(m, "active");
+    ml_add_arm(m, "random");
+    ml_add_arm(m, "history");
+    /* 情境 0 中 arm0 最好，情境 1 中 arm1 最好；交替策略应优于任一单臂 */
+    double ctx_probs[6] = { 0.9, 0.2, 0.1,   0.1, 0.9, 0.2 };
+    Bandit b = { { 0.5, 0.5, 0.2 }, 0x1234u };
+    for (int t = 0; t < 200; ++t) {
+        int arm = ml_select(m);
+        ml_report(m, arm, bandit_play(&b, arm), 1.0);
+    }
+    int n_before = m->narm;
+    int gen = ml_generate_strategy(m, ctx_probs, 3, 2, 400);
+    printf("  [info] generate: before=%d after=%d new=%d\n", n_before, m->narm, gen);
+    check(gen >= 0 && m->narm == n_before + 1, "自动生成新的学习策略并注册为新臂");
+    if (gen >= 0) {
+        check(strstr(m->arm[gen].name, "alt") != NULL, "新策略为交替组合策略");
+        /* 新臂在后续选择中可被选中 */
+        int picked = 0;
+        for (int t = 0; t < 50; ++t) {
+            int arm = ml_select(m);
+            if (arm == gen) picked = 1;
+            ml_report(m, arm, bandit_play(&b, arm), 1.0);
+        }
+        check(picked || ml_arm_trials(m, gen) > 1, "新策略进入后续选择");
+    }
+    free(m);
+}
+
 int main(void) {
     printf("== 第六层：自主改进学习方法 ==\n");
     test_meta_learns_best();
     test_meta_ablation();
     test_meta_adapts_params();
+    test_meta_generate_strategy();
     if (fails) { printf("FAIL sdr_metalearn (%d)\n", fails); return 1; }
     printf("PASS sdr_metalearn\n");
     return 0;

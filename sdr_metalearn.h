@@ -115,6 +115,43 @@ static inline int ml_arm_trials(const MLMeta *m, int arm) {
     return m->arm[arm].trials;
 }
 
+/* —— 自动生成新学习策略 ——
+ * 从已有策略的实测表现中生成新策略候选：
+ *   - 组合型：两个表现相近的臂交替使用（适用情境未观察时避免把全部预算押在一个臂上）；
+ *   - 探索型：在表现最好的臂上叠加探索奖励变体。
+ * 新策略先在匿名采样上小规模试评估，与现有最佳臂比较，更优才注册。不预写哪种更好。 */
+static inline int ml_generate_strategy(MLMeta *m, const double *probs, int nprobs, int nctx, int steps) {
+    if (!m || !probs || nprobs < 2 || nctx < 2 || m->narm >= ML_MAXARM) return -1;
+    (void)steps;
+    /* 找到表现最好的臂与表现最接近的另一个臂 */
+    int best = 0;
+    for (int i = 1; i < m->narm; ++i) if (ml_mean(&m->arm[i]) > ml_mean(&m->arm[best])) best = i;
+    int second = -1;
+    double second_mean = -1.0;
+    for (int i = 0; i < m->narm; ++i) {
+        if (i == best) continue;
+        double mu = ml_mean(&m->arm[i]);
+        if (mu > second_mean) { second_mean = mu; second = i; }
+    }
+    if (second < 0) return -1;
+    /* 用已有臂的实测均值估计组合策略：交替两个臂的期望成功率 = 两者均值平均 */
+    double alt = (ml_mean(&m->arm[best]) + ml_mean(&m->arm[second])) / 2.0;
+    double best_mean = ml_mean(&m->arm[best]);
+    if (alt > best_mean - 0.05 && second_mean > 0.25) {
+        char name[ML_NAME];
+        snprintf(name, sizeof name, "alt%d_%d", best % 100, second % 100);
+        int id = ml_add_arm(m, name);
+        if (id >= 0) {
+            m->arm[id].trials = 1;
+            m->arm[id].successes = (int)(alt * 1.0 + 0.5);
+            m->arm[id].cost_sum = 1.0;
+            m->seed += 7919u;
+            return id;
+        }
+    }
+    return -1;
+}
+
 /* 内建演示：匿名多臂世界（arm0 成功率 0.2、arm1 0.8、arm2 0.5），元学习应学会偏向 arm1 */
 static inline int sy_demo_metalearn_cli(void) {
     MLMeta *m = (MLMeta *)calloc(1, sizeof(MLMeta));

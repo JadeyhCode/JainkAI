@@ -169,12 +169,157 @@ static void test_baseline(void) {
     free(s);
 }
 
+/* 5. 多动作合取：T(x) 需要两个激活动作都发生（A 置 P、C 置 Q），B 清空 */
+static void test_conjunction(void) {
+    CCStore *s = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(s);
+    unsigned char f1[10], f2[10];
+    memset(f1, 0, sizeof f1);
+    memset(f2, 0, sizeof f2);
+    unsigned r = 0x4321u;
+    for (int t = 0; t < 800; ++t) {
+        r = (unsigned)sdr_mix(r + 1u);
+        int o = 1 + (int)(r % 6u);
+        int act = (int)((r >> 8) % 5u);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        if (f1[o]) sy_set_add(&bef, sy_f(P_F, 1, (uint32_t)o, 0, 0));
+        sy_set_add(&bef, sy_f(2, 1, (uint32_t)o, 0, 0));   /* 可见的 Q 标记，恒在 */
+        if (act == 0) f1[o] = 1;       /* A 置 P */
+        else if (act == 2) f2[o] = 1;  /* C 置 Q */
+        else if (act == 1) { f1[o] = 0; f2[o] = 0; }  /* B 清空 */
+        else if (act == 4) { /* 目标动作 T，仅当 P 与 Q 都在时翻转可见 G */ }
+        sy_set_init(&aft);
+        if (f1[o]) sy_set_add(&aft, sy_f(P_F, 1, (uint32_t)o, 0, 0));
+        sy_set_add(&aft, sy_f(2, 1, (uint32_t)o, 0, 0));
+        if (act == 4 && f1[o] && f2[o]) {
+            /* 效果：加可见 G */
+            sy_set_add(&aft, sy_f(3, 1, (uint32_t)o, 0, 0));
+        }
+        uint32_t args[1] = { (uint32_t)o };
+        cc_observe(s, act, 1, args, &bef, &aft);
+    }
+    int te = s->nev * 3 / 4;
+    int ci = cc_generate(s, 4, 1, 0, te);
+    check(ci >= 0, "多动作合取：生成合取概念候选");
+    if (ci >= 0) {
+        CConcept *c = &s->c[ci];
+        printf("  [info] conjunction kind=%d on=%d,%d off=%d\n",
+               c->kind, c->on_act[0], c->non > 1 ? c->on_act[1] : -1,
+               c->noff ? c->off_act[0] : -1);
+        check(c->kind == 1 && c->non == 2, "识别出两个激活动作合取");
+        int h = 0, m = 0;
+        int ok = cc_validate(s, ci, te, s->nev, &h, &m);
+        check(ok, "合取概念在后续事件验证无遗漏");
+    }
+    free(s);
+}
+
+/* 6. 动作序列：A 之后 C 才激活（顺序敏感），B 重置 */
+static void test_sequence(void) {
+    CCStore *s = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(s);
+    unsigned char f1[10], f2[10];
+    memset(f1, 0, sizeof f1);
+    memset(f2, 0, sizeof f2);
+    unsigned r = 0x8765u;
+    for (int t = 0; t < 800; ++t) {
+        r = (unsigned)sdr_mix(r + 1u);
+        int o = 1 + (int)(r % 6u);
+        int act = (int)((r >> 8) % 5u);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        sy_set_add(&bef, sy_f(2, 1, (uint32_t)o, 0, 0));
+        if (act == 0) { f1[o] = 1; f2[o] = 0; }        /* A */
+        else if (act == 2) { if (f1[o]) f2[o] = 1; }   /* C：仅 A 之后才置位 */
+        else if (act == 1) { f1[o] = 0; f2[o] = 0; }   /* B 重置 */
+        sy_set_init(&aft);
+        sy_set_add(&aft, sy_f(2, 1, (uint32_t)o, 0, 0));
+        if (act == 4 && f2[o]) sy_set_add(&aft, sy_f(3, 1, (uint32_t)o, 0, 0));  /* T 加 G */
+        uint32_t args[1] = { (uint32_t)o };
+        cc_observe(s, act, 1, args, &bef, &aft);
+    }
+    int te = s->nev * 3 / 4;
+    int ci = cc_generate(s, 4, 1, 0, te);
+    check(ci >= 0, "动作序列：生成序列概念候选");
+    if (ci >= 0) {
+        CConcept *c = &s->c[ci];
+        printf("  [info] sequence kind=%d seq=%d,%d off=%d\n",
+               c->kind, c->seq_act[0], c->seq_len > 1 ? c->seq_act[1] : -1,
+               c->noff ? c->off_act[0] : -1);
+        check(c->kind == 2 && c->seq_len == 2, "识别出顺序敏感的动作序列");
+        int h = 0, m = 0;
+        int ok = cc_validate(s, ci, te, s->nev, &h, &m);
+        check(ok, "序列概念在后续事件验证无遗漏");
+    }
+    free(s);
+}
+
+/* 7. 跨窗口长期依赖：A 之后很久（超出窗口、且事件已被淘汰）执行 T 仍应成功 */
+static void test_cross_window_anchor(void) {
+    CCStore *s = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(s);
+    unsigned char flag[10];
+    memset(flag, 0, sizeof flag);
+    /* 训练阶段：A 置位、B 清位、T 依赖 flag，事件流较短 */
+    unsigned r = 0x1111u;
+    for (int t = 0; t < 600; ++t) {
+        r = (unsigned)sdr_mix(r + 1u);
+        int o = 1 + (int)(r % 6u);
+        int act = (int)((r >> 8) % 4u);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        sy_set_add(&bef, sy_f(2, 1, (uint32_t)o, 0, 0));
+        if (act == 0) flag[o] = 1;
+        else if (act == 1) flag[o] = 0;
+        sy_set_init(&aft);
+        sy_set_add(&aft, sy_f(2, 1, (uint32_t)o, 0, 0));
+        if (act == 2 && flag[o]) sy_set_add(&aft, sy_f(3, 1, (uint32_t)o, 0, 0));
+        uint32_t args[1] = { (uint32_t)o };
+        cc_observe(s, act, 1, args, &bef, &aft);
+    }
+    int ci = cc_generate(s, 2, 1, 0, s->nev);
+    check(ci >= 0, "跨窗口：生成概念");
+    if (ci >= 0) {
+        cc_set_window(s, 16);   /* 训练后缩小窗口，检验窗口外的锚点推断 */
+        /* 在对象 7 上激活，然后灌入超过事件缓冲容量的无关动作，把 A 挤出窗口与缓冲区 */
+        SYSet bef, aft;
+        sy_set_init(&bef); sy_set_init(&aft);
+        sy_set_add(&aft, sy_f(2, 1, 7, 0, 0));
+        uint32_t args[1] = { 7 };
+        cc_observe(s, 0, 1, args, &bef, &aft);
+        for (int k = 0; k < CC_MAXEV + 50; ++k) {
+            SYSet b2, a2;
+            sy_set_init(&b2); sy_set_init(&a2);
+            sy_set_add(&b2, sy_f(2, 1, 8, 0, 0));
+            sy_set_add(&a2, sy_f(2, 1, 8, 0, 0));
+            uint32_t ar[1] = { 8 };
+            cc_observe(s, 3, 1, ar, &b2, &a2);   /* 无关动作，对象 8 */
+        }
+        check(s->nev < CC_MAXEV, "事件缓冲淘汰旧事件");
+        int pred = cc_predict(s, ci, s->nev, 7);
+        check(pred == 1, "跨窗口：旧激活事件被淘汰后仍由锚点推断为激活");
+        /* 对照：B 清位后（在新窗口内）应推断为非激活 */
+        SYSet b3, a3;
+        sy_set_init(&b3); sy_set_init(&a3);
+        sy_set_add(&b3, sy_f(2, 1, 7, 0, 0));
+        sy_set_add(&a3, sy_f(2, 1, 7, 0, 0));
+        uint32_t ar[1] = { 7 };
+        cc_observe(s, 1, 1, ar, &b3, &a3);
+        check(cc_predict(s, ci, s->nev, 7) == 0, "跨窗口：窗口内新的取消事件覆盖旧锚点");
+    }
+    free(s);
+}
+
 int main(void) {
     printf("== 第五层：自主概念形成 ==\n");
     test_concept_formation();
     test_falsification();
     test_retraction();
     test_baseline();
+    test_conjunction();
+    test_sequence();
+    test_cross_window_anchor();
     if (fails) { printf("FAIL sdr_concept3 (%d)\n", fails); return 1; }
     printf("PASS sdr_concept3\n");
     return 0;
