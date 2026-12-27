@@ -156,4 +156,10 @@ for sub in exp xfer ongoing; do
     printf '%s\n' "$out" | grep -q "sym $sub done ok=1"
 done
 echo 'PASS sdr_cmd（::sdr sym exp/xfer/ongoing 阶段 A/B/C 命令面）'
+# 第五至七层命令面
+for sub in concept meta knowledge; do
+    out=$(printf '::sdr sym %s\n::quit\n' "$sub" | "$BIN" --model model.bin 2>&1)
+    printf '%s\n' "$out" | grep -q "sym $sub done ok=1"
+done
+echo 'PASS sdr_cmd（::sdr sym concept/meta/knowledge 第五至七层命令面）'
 
