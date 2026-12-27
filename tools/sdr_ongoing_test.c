@@ -242,11 +242,72 @@ static void test_single_anomaly(void) {
     check(e->nver == 2, "连续达到阈值后分裂版本");
 }
 
+/* 4. 智能体自行生成隐藏状态候选（从动作模型预测），不再只依赖调用方给定 */
+static void test_belief_generation(void) {
+    SYBrain *bp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bp);
+    /* 规则：Act(x) 成功条件 P(x)，效果 Done(x) */
+    SYRule r;
+    memset(&r, 0, sizeof r);
+    r.act = 0; r.narg = 1; r.np = 1;
+    r.pos[0] = sy_f(1, 1, SY_VAR_BASE, 0, 0);
+    r.na = 1; r.add[0] = sy_f(3, 1, SY_VAR_BASE, 0, 0);
+    r.active = 1; r.support = 1;
+    bp->rules[bp->nr++] = r;
+
+    OCBellef bel;
+    memset(&bel, 0, sizeof bel);
+    /* 已知一个状态：对象 1 有 P，没有 Done */
+    sy_set_init(&bel.hidden[0]);
+    sy_set_add(&bel.hidden[0], sy_f(1, 1, 1, 0, 0));
+    bel.n = 1;
+    OCObs o;
+    memset(&o, 0, sizeof o);
+    o.nvisible = 1; o.visible[0] = 1; o.complete = 0;
+    uint32_t args[1] = { 1 };
+    int added = oc_predict_beliefs(&bel, bp, &o, 0, 1, args, 8);
+    check(added >= 1 && bel.n >= 2, "由动作模型预测生成新的隐藏状态候选");
+    int has_done = 0;
+    for (int i = 0; i < bel.n; ++i) if (sy_set_has(&bel.hidden[i], &(SYFact){3, 1, {1, 0, 0}})) has_done = 1;
+    check(has_done, "生成的状态包含动作效果 Done(1)");
+    free(bp);
+}
+
+/* 5. 恢复成本：当前版本仍一致时，oc_try_restore 不切换版本（低成本确认） */
+static void test_restore_cost(void) {
+    OCEngine *e = (OCEngine *)calloc(1, sizeof(OCEngine));
+    SYBrain *bp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bp);
+    e->brain = bp;
+    build_rule_a(e);
+    World w;
+    memset(&w, 0, sizeof w);
+    w.p[1] = 1; w.q[1] = 1; w.p[2] = 1; w.q[2] = 1; w.p[3] = 1;
+    w.phase = 0;
+    int cur_before = e->current_ver;
+    for (int rep = 0; rep < 3; ++rep) {
+        w.done[3] = 0;
+        OCObs ob;
+        visible_all(&w, &ob);
+        uint32_t args[1] = { 3 };
+        SYSet aft;
+        world_act(&w, 3, &aft);
+        oc_observe(e, 0, 1, args, &ob, &aft, 2);
+        int r = oc_try_restore(e, 0, 1, args, &ob, &aft);
+        check(r < 0 && e->current_ver == cur_before, "当前版本一致时不切换（低成本确认）");
+    }
+    check(e->restore_calls >= 3, "恢复尝试被计数");
+    free(e);
+    free(bp);
+}
+
 int main(void) {
     printf("== 阶段 C：部分可观测与变化环境 ==\n");
     test_change_aba();
     test_partial_observation();
     test_single_anomaly();
+    test_belief_generation();
+    test_restore_cost();
     if (fails) { printf("FAIL sdr_ongoing (%d)\n", fails); return 1; }
     printf("PASS sdr_ongoing\n");
     return 0;

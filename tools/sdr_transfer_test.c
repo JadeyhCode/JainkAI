@@ -181,11 +181,86 @@ static void test_inverted_rule(void) {
     free(bb);
 }
 
+/* 4. 效果结构相同、前置结构不同：整规则映射失败，但效果模板迁移 + 前置重学成功 */
+static void test_effect_only_transfer(void) {
+    Preds pa = { 1, 2 };
+    SYBrain *ba = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(ba);
+    learn_world(ba, &pa, 0, 600, 0x1234u);
+    TRLibrary lib;
+    memset(&lib, 0, sizeof lib);
+    for (int i = 0; i < ba->nr; ++i) tr_skill_add_rule(&lib, &ba->rules[i]);
+
+    /* 新世界：效果仍是「删 on(src,dst)、加 clear(dst)」，但前置改成只用 on(src,dst)（不再要求 clear(src)），
+     * 谓词与动作重命名：On=21, Clear=22, 动作 7。整规则映射会因前置结构不同而校验失败。 */
+    Preds pb = { 21, 22 };
+    SYBrain *bb = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bb);
+    W w;
+    w_stack(&w);
+    unsigned r = 0x77u;
+    for (int s = 0; s < 60; ++s) {
+        r = (unsigned)sdr_mix(r + 1u);
+        int src = (int)(r % 4u), dst = (int)((r >> 8) % 4u);
+        SYSet bef, aft;
+        facts(&w, &pb, &bef);
+        int ok = (src != dst && w.on[src] == dst);   /* 只要求 on，不要求 clear */
+        if (ok) { w.on[src] = -1; w.clear[dst] = 1; }
+        facts(&w, &pb, &aft);
+        uint32_t args[2] = { w.obj[src], w.obj[dst] };
+        sy_observe(bb, 7, 2, args, &bef, &aft);
+        if (s % 13 == 12) w_stack(&w);
+    }
+    TRTransfer res[4];
+    int nres = 0;
+    int installed = tr_transfer(&lib, bb, res, 4, &nres);
+    printf("  [info] effect-only: installed=%d effect_transfers=%d\n", installed, lib.effect_transfers);
+    check(installed >= 1, "前置结构不同时，效果模板迁移仍能安装规则");
+    check(lib.effect_transfers >= 1, "走的是效果模板迁移 + 前置重学路径");
+    check(nres >= 1 && res[0].ncons == res[0].nobs, "重学的前置在新世界观测上零矛盾");
+    free(ba);
+    free(bb);
+}
+
+/* 5. 跨元数/不同效果结构：不应安装错误规则，也不应崩溃 */
+static void test_cross_arity(void) {
+    Preds pa = { 1, 2 };
+    SYBrain *ba = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(ba);
+    learn_world(ba, &pa, 0, 600, 0x1234u);
+    TRLibrary lib;
+    memset(&lib, 0, sizeof lib);
+    for (int i = 0; i < ba->nr; ++i) tr_skill_add_rule(&lib, &ba->rules[i]);
+
+    /* 新世界：谓词改为二元/三元，效果结构不同（只置一个二元关系），动作 9 */
+    SYBrain *bb = (SYBrain *)calloc(1, sizeof(SYBrain));
+    sy_brain_init(bb);
+    unsigned r = 0x31u;
+    for (int s = 0; s < 40; ++s) {
+        r = (unsigned)sdr_mix(r + 1u);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        sy_set_add(&bef, sy_f(71, 2, 1, 2, 0));
+        sy_set_init(&aft);
+        sy_set_add(&aft, sy_f(72, 3, 1, 2, 3));
+        uint32_t args[2] = { 1, 2 };
+        sy_observe(bb, 9, 2, args, &bef, &aft);
+    }
+    TRTransfer res[4];
+    int nres = 0;
+    int installed = tr_transfer(&lib, bb, res, 4, &nres);
+    check(installed == 0 || (nres > 0 && res[0].ncons == res[0].nobs), "跨元数/不同效果结构不安装矛盾规则");
+    free(ba);
+    free(bb);
+}
+
 int main(void) {
     printf("== 阶段 B：关系结构迁移 ==\n");
     test_rename_relations();
     test_rename_objects();
     test_inverted_rule();
+    test_effect_only_transfer();
+    test_cross_arity();
     if (fails) { printf("FAIL sdr_transfer (%d)\n", fails); return 1; }
     printf("PASS sdr_transfer\n");
     return 0;

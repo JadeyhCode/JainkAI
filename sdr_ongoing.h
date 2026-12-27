@@ -128,6 +128,45 @@ static inline void oc_belief_filter(OCBellef *b, const OCObs *o, const SYSet *ob
     b->n = w;
 }
 
+/* 由动作模型预测生成隐藏状态候选：对每个候选动作/参数组合，在已知信念状态上应用规则，
+ * 把结果投影到可见范围后，与未变化的对象合并成新的可能状态。用于在看不到全部状态时
+ * 由智能体自己扩展信念集，而不是只依赖调用方给定。返回新增候选数。 */
+static inline int oc_predict_beliefs(OCBellef *b, const SYBrain *br, const OCObs *o,
+                                     int act, int narg, const uint32_t *args, int max_belief) {
+    if (!b || !br) return 0;
+    int before_n = b->n;
+    SYSet preds[OC_MAXBELIEF];
+    int np = 0;
+    for (int i = 0; i < before_n && np < OC_MAXBELIEF; ++i) {
+        SYBind sb;
+        sy_bind_init(&sb);
+        for (int q = 0; q < narg; ++q) sy_bind_set(&sb, q, args[q]);
+        int applied = 0;
+        SYSet nx;
+        sy_set_init(&nx);
+        for (int ri = 0; ri < br->nr; ++ri) {
+            const SYRule *r = &br->rules[ri];
+            if (!r->active || r->act != act || r->narg != narg) continue;
+            if (sy_apply_rule(r, &b->hidden[i], &sb, &nx)) { applied = 1; break; }
+        }
+        if (!applied) nx = b->hidden[i];
+        /* 隐藏状态只保留完整事实；可见投影由后续过滤负责 */
+        int dup = 0;
+        for (int k = 0; k < np; ++k) if (sy_set_eq(&preds[k], &nx)) dup = 1;
+        if (!dup) preds[np++] = nx;
+        (void)o;
+    }
+    int added = 0;
+    int cap = max_belief > 0 ? max_belief : OC_MAXBELIEF;
+    if (cap > OC_MAXBELIEF) cap = OC_MAXBELIEF;
+    for (int k = 0; k < np && b->n < cap; ++k) {
+        int dup = 0;
+        for (int i = 0; i < b->n; ++i) if (sy_set_eq(&b->hidden[i], &preds[k])) dup = 1;
+        if (!dup) { b->hidden[b->n++] = preds[k]; added++; }
+    }
+    return added;
+}
+
 /* 选择观测动作：对每个候选动作，按各可能状态下的可见结果分组，选最坏组最小的动作。
  * 返回该动作在候选状态上的预测分组数（1 = 无法区分）。 */
 static inline int oc_choose_observation(const OCBellef *b, const SYBrain *br, int act, int narg,
@@ -359,13 +398,33 @@ static inline int oc_needs_revision(const OCEngine *e, int threshold) {
     return (int)e->ver[e->current_ver].contradiction >= threshold && !e->changed;
 }
 
-/* 旧情境回归：检查所有被取代版本中是否有一条与当前观察一致，若有则恢复它（保留新版本）。 */
+/* 旧情境回归：在「当前版本」和「历史版本」之间切换，保留新版本。
+ * 先检查当前版本是否仍一致（一致就不切）；再检查被取代的旧版本，若有与当前观察一致则恢复它。
+ * 为避免每次观察都做 O(版本数) 的完整匹配，先用 contradiction 计数作为候选信号：
+ * 当前版本连续矛盾达到阈值（默认 2）才尝试恢复，把线性扫描限制在真正可能回归的时刻。 */
 static inline int oc_try_restore(OCEngine *e, int act, int narg, const uint32_t *args,
                                  const OCObs *before, const SYSet *after_visible) {
     if (!e) return -1;
     oc_apply_config(e);
     e->restore_calls++;
     if (e->ablate_restore || e->ablate_keep_all) return -1;
+    if (e->current_ver >= 0) {
+        const OCRuleVer *cur = &e->ver[e->current_ver];
+        if ((int)cur->contradiction < e->default_threshold && cur->support > 0) {
+            /* 当前版本仍占优：先确认它是否还一致，一致就不切（低成本确认） */
+            SYBind sb;
+            sy_bind_init(&sb);
+            for (int q = 0; q < narg; ++q) sy_bind_set(&sb, q, args[q]);
+            SYSet full_pred;
+            sy_set_init(&full_pred);
+            SYPre pre = { cur->rule.pos, cur->rule.np, cur->rule.neg, cur->rule.nn };
+            if (cur->rule.act == act && cur->rule.narg == narg &&
+                sy_pre_match(&pre, &before->facts, &sb, NULL))
+                sy_apply_rule(&cur->rule, &before->facts, &sb, &full_pred);
+            else full_pred = before->facts;
+            if (sy_set_eq(&full_pred, after_visible)) return -1;
+        }
+    }
     for (int i = 0; i < e->nver; ++i) {
         if (i == e->current_ver) continue;
         OCRuleVer *v = &e->ver[i];

@@ -42,6 +42,7 @@ typedef struct {
     int validated_maps;       /* 诊断：通过零矛盾校验的映射数 */
     int last_installed;       /* 诊断：上次迁移安装的规则数 */
     int last_sim_calls;       /* 诊断：上次迁移的 SDR 相似度计算次数 */
+    int effect_transfers;     /* 诊断：效果模板迁移（前置重学）安装数 */
     int max_skills;           /* 启动参数：技能库上限 */
     int max_preds;            /* 启动参数：谓词角色上限 */
     int cfg_ready;
@@ -291,16 +292,15 @@ static inline int tr_instantiate(const TRSkill *sk, const uint32_t *map, SYRule 
     return 1;
 }
 
-/* 校验映射：在动作 act 的全部观测上，规则预测与真实结果必须零矛盾且至少触发一次 */
-static inline int tr_validate(const TRSkill *sk, const uint32_t *map, const SYBrain *b,
-                              int act, int *out_nfire, int *out_ncons, int *out_nobs) {
-    SYRule r;
-    if (!tr_instantiate(sk, map, &r)) return 0;
+/* 校验一条具体规则：在动作 act 的全部观测上预测与真实结果零矛盾且至少触发一次 */
+static inline int tr_validate_rule(const SYRule *rule, const SYBrain *b, int act,
+                                   int *out_nfire, int *out_ncons, int *out_nobs) {
+    SYRule r = *rule;
     r.act = (uint16_t)act;
     int nfire = 0, ncons = 0, nobs = 0;
     for (int i = 0; i < b->nobs; ++i) {
         const SYObs *o = &b->obs[i];
-        if (o->act != act || o->narg != sk->narg) continue;
+        if (o->act != act || o->narg != r.narg) continue;
         nobs++;
         SYBind sb;
         sy_bind_init(&sb);
@@ -320,6 +320,14 @@ static inline int tr_validate(const TRSkill *sk, const uint32_t *map, const SYBr
     if (out_ncons) *out_ncons = ncons;
     if (out_nobs) *out_nobs = nobs;
     return nobs > 0 && ncons == nobs && nfire > 0;
+}
+
+/* 校验映射：把技能实例化为规则后校验 */
+static inline int tr_validate(const TRSkill *sk, const uint32_t *map, const SYBrain *b,
+                              int act, int *out_nfire, int *out_ncons, int *out_nobs) {
+    SYRule r;
+    if (!tr_instantiate(sk, map, &r)) return 0;
+    return tr_validate_rule(&r, b, act, out_nfire, out_ncons, out_nobs);
 }
 
 typedef struct {
@@ -432,6 +440,174 @@ static inline int tr_transfer_one(TRLibrary *lib, int skill_idx, SYBrain *nb,
     return 1;
 }
 
+/* —— 缓解「效果结构相同但前置结构不同」：只迁移效果模板，前置在新世界观测上重学 —— */
+typedef struct {
+    TRSkill *sk;
+    uint32_t map[TR_MAXPRED];
+    int role[TR_MAXPRED];
+    int nrole;
+    uint32_t cand[TR_MAXPRED][TR_MAXPRED];
+    int ncand[TR_MAXPRED];
+    int act, narg;
+    SYBrain *nb;
+    TRMapCand *out;
+    int nout, maxout;
+    int done;
+} TREffSearch;
+
+/* 在效果角色映射下，把技能的效果模板实例化为新世界谓词 */
+static inline int tr_effect_from_skill(const TRSkill *sk, const uint32_t *map,
+                                       SYFact *add, int *na, SYFact *del, int *nd) {
+    *na = 0; *nd = 0;
+    for (int i = 0; i < sk->nadd && *na < SY_MAXADD; ++i) {
+        int role = tr_skill_role(sk, sk->add[i].pred);
+        if (role < 0 || map[role] == 0) return 0;
+        add[*na] = sk->add[i];
+        add[(*na)++].pred = (uint16_t)map[role];
+    }
+    for (int i = 0; i < sk->ndel && *nd < SY_MAXDEL; ++i) {
+        int role = tr_skill_role(sk, sk->del[i].pred);
+        if (role < 0 || map[role] == 0) return 0;
+        del[*nd] = sk->del[i];
+        del[(*nd)++].pred = (uint16_t)map[role];
+    }
+    return (*na > 0 || *nd > 0);
+}
+
+/* 用效果模板 + 新世界观测重学前置，返回通过零矛盾校验的规则数 */
+static inline int tr_relearn_pre(const TRSkill *sk, const uint32_t *map, SYBrain *nb,
+                                 int act, int narg, SYRule *out_rule,
+                                 int *out_nfire, int *out_ncons, int *out_nobs) {
+    SYFact add[SY_MAXADD], del[SY_MAXDEL];
+    int na = 0, nd = 0;
+    if (!tr_effect_from_skill(sk, map, add, &na, del, &nd)) return 0;
+    SYBrain *tmp = (SYBrain *)calloc(1, sizeof(SYBrain));
+    if (!tmp) return 0;
+    sy_brain_init(tmp);
+    for (int i = 0; i < nb->nobs && tmp->nobs < SY_MAXOBS; ++i)
+        if (nb->obs[i].act == act && nb->obs[i].narg == narg) tmp->obs[tmp->nobs++] = nb->obs[i];
+    sy_learn_act(tmp, act);
+    int best = -1, best_fire = -1, best_cons = -1, best_obs = -1;
+    for (int i = 0; i < tmp->nr; ++i) {
+        SYRule r = tmp->rules[i];
+        if (r.act != act || r.narg != narg) continue;
+        r.na = (uint8_t)na; r.nd = (uint8_t)nd;
+        for (int k = 0; k < na; ++k) r.add[k] = add[k];
+        for (int k = 0; k < nd; ++k) r.del[k] = del[k];
+        int nf = 0, nc = 0, no = 0;
+        if (!tr_validate_rule(&r, nb, act, &nf, &nc, &no)) continue;
+        if (nf > best_fire) { best = i; best_fire = nf; best_cons = nc; best_obs = no; *out_rule = r; }
+    }
+    free(tmp);
+    if (best < 0) return 0;
+    if (out_nfire) *out_nfire = best_fire;
+    if (out_ncons) *out_ncons = best_cons;
+    if (out_nobs) *out_nobs = best_obs;
+    return 1;
+}
+
+static inline void tr_eff_rec(TREffSearch *s, int k) {
+    if (s->done || s->nout >= s->maxout) return;
+    if (k == s->nrole) {
+        SYRule r;
+        int nf = 0, nc = 0, no = 0;
+        if (!tr_relearn_pre(s->sk, s->map, s->nb, s->act, s->narg, &r, &nf, &nc, &no)) return;
+        TRMapCand *c = &s->out[s->nout++];
+        c->act = s->act;
+        c->narg = s->narg;
+        c->nfire = nf; c->ncons = nc; c->nobs = no;
+        for (int i = 0; i < s->sk->npred; ++i) c->map[i] = s->map[i];
+        return;
+    }
+    int role = s->role[k];
+    for (int j = 0; j < s->ncand[k]; ++j) {
+        uint32_t p = s->cand[k][j];
+        int used = 0;
+        for (int r2 = 0; r2 < k; ++r2) if (s->map[s->role[r2]] == p) used = 1;
+        if (used) continue;
+        s->map[role] = p;
+        tr_eff_rec(s, k + 1);
+        s->map[role] = 0;
+    }
+}
+
+/* 效果模板迁移：只映射效果谓词，前置由新世界观测重学；成功返回 1 */
+static inline int tr_transfer_effect_only(TRLibrary *lib, int skill_idx, SYBrain *nb,
+                                          int act, TRTransfer *res) {
+    if (!lib || skill_idx < 0 || skill_idx >= lib->nsk || !nb) return 0;
+    TRSkill *sk = &lib->sk[skill_idx];
+    if (sk->nadd == 0 && sk->ndel == 0) return 0;
+    TREffSearch s;
+    memset(&s, 0, sizeof s);
+    s.sk = sk;
+    s.act = act;
+    s.narg = sk->narg;
+    s.nb = nb;
+    s.maxout = 16;
+    TRMapCand cands[16];
+    s.out = cands;
+    /* 收集效果中出现的谓词角色 */
+    for (int pass = 0; pass < 2; ++pass) {
+        const SYFact *arr = pass == 0 ? sk->add : sk->del;
+        int cnt = pass == 0 ? sk->nadd : sk->ndel;
+        for (int i = 0; i < cnt; ++i) {
+            int role = tr_skill_role(sk, arr[i].pred);
+            if (role < 0) continue;
+            int found = 0;
+            for (int k = 0; k < s.nrole; ++k) if (s.role[k] == role) found = 1;
+            if (!found && s.nrole < TR_MAXPRED) s.role[s.nrole++] = role;
+        }
+    }
+    if (s.nrole == 0) return 0;
+    for (int k = 0; k < s.nrole; ++k) {
+        int role = s.role[k];
+        int arity = -1;
+        for (int pass = 0; pass < 4 && arity < 0; ++pass) {
+            const SYFact *arr = pass == 0 ? sk->pos : (pass == 1 ? sk->neg : (pass == 2 ? sk->add : sk->del));
+            int cnt = pass == 0 ? sk->npos : (pass == 1 ? sk->nneg : (pass == 2 ? sk->nadd : sk->ndel));
+            for (int i = 0; i < cnt; ++i)
+                if (arr[i].pred == sk->preds[role]) { arity = arr[i].nargs; break; }
+        }
+        if (arity < 0) return 0;
+        int max_preds = lib->max_preds > 0 ? lib->max_preds : TR_MAXPRED;
+        if (max_preds > TR_MAXPRED) max_preds = TR_MAXPRED;
+        s.ncand[k] = tr_collect_preds(nb, arity, s.cand[k], max_preds);
+        if (s.ncand[k] == 0) return 0;
+    }
+    tr_eff_rec(&s, 0);
+    if (s.nout == 0) return 0;
+    int best = 0;
+    for (int i = 1; i < s.nout; ++i) if (cands[i].nfire > cands[best].nfire) best = i;
+    SYRule r;
+    int nf = 0, nc = 0, no = 0;
+    if (!tr_relearn_pre(sk, cands[best].map, nb, act, sk->narg, &r, &nf, &nc, &no)) return 0;
+    r.act = (uint16_t)act;
+    if (nb->nr >= SY_MAXRULES) return 0;
+    for (int i = 0; i < nb->nr; ++i) {
+        if (nb->rules[i].act == r.act && nb->rules[i].np == r.np && nb->rules[i].nn == r.nn &&
+            nb->rules[i].na == r.na && nb->rules[i].nd == r.nd) {
+            int same = 1;
+            for (int k = 0; k < r.np && same; ++k) if (!sy_f_eq(&nb->rules[i].pos[k], &r.pos[k])) same = 0;
+            for (int k = 0; k < r.na && same; ++k) if (!sy_f_eq(&nb->rules[i].add[k], &r.add[k])) same = 0;
+            for (int k = 0; k < r.nd && same; ++k) if (!sy_f_eq(&nb->rules[i].del[k], &r.del[k])) same = 0;
+            if (same) return 0;
+        }
+    }
+    nb->rules[nb->nr++] = r;
+    if (res) {
+        memset(res, 0, sizeof *res);
+        res->installed = 1;
+        res->act = act;
+        res->narg = sk->narg;
+        res->npred = sk->npred;
+        res->nfire = nf;
+        res->ncons = nc;
+        res->nobs = no;
+        for (int i = 0; i < sk->npred; ++i) res->map[i] = cands[best].map[i];
+    }
+    return 1;
+}
+
 /* 迁移入口：对技能库每个技能，用新世界观测召回并尝试迁移到匹配动作。
  * 返回安装的规则数；lib 与 nb 均不被破坏（nb 只追加通过校验的规则）。 */
 static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int maxout, int *out_n) {
@@ -441,6 +617,7 @@ static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int 
     int installed = 0;
     lib->recall_candidates = 0;
     lib->validated_maps = 0;
+    lib->effect_transfers = 0;
     lib->last_sim_calls = 0;
     for (int si = 0; si < lib->nsk; ++si) {
         TRSkill *sk = &lib->sk[si];
@@ -463,6 +640,10 @@ static inline int tr_transfer(TRLibrary *lib, SYBrain *nb, TRTransfer *out, int 
             if (tr_transfer_one(lib, si, nb, acts[ai], &tr)) {
                 installed++;
                 lib->validated_maps++;
+                if (out && out_n && *out_n < maxout) out[(*out_n)++] = tr;
+            } else if (tr_transfer_effect_only(lib, si, nb, acts[ai], &tr)) {
+                installed++;
+                lib->effect_transfers++;
                 if (out && out_n && *out_n < maxout) out[(*out_n)++] = tr;
             }
         }
