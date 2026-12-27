@@ -23,6 +23,7 @@
 #include "sdr_social.h"
 #include "sdr_ref.h"
 #include "sdr_symbolic.h"
+#include "sdr_concept3.h"
 #include "sdr_experiment.h"
 #include "sdr_transfer.h"
 #include "sdr_ongoing.h"
@@ -758,8 +759,9 @@ static inline void sdr_cmd(const char *arg) {
         while (*rest == ' ' || *rest == '\t') rest++;
         char sub[16] = {0};
         if (sscanf(rest, "%15s", sub) < 1 || (strcmp(sub, "demo") != 0 && strcmp(sub, "exp") != 0 &&
-                                              strcmp(sub, "xfer") != 0 && strcmp(sub, "ongoing") != 0)) {
-            puts("[sdr] sym 用法：demo（未见对象归纳与规划）| exp（自主辨别实验）| xfer（关系结构迁移）| ongoing（部分可观测与变化环境）");
+                                              strcmp(sub, "xfer") != 0 && strcmp(sub, "ongoing") != 0 &&
+                                              strcmp(sub, "concept") != 0)) {
+            puts("[sdr] sym 用法：demo（未见对象归纳与规划）| exp（自主辨别实验）| xfer（关系结构迁移）| ongoing（部分可观测与变化环境）| concept（自主概念形成）");
             return;
         }
         if (!strcmp(sub, "exp")) {
@@ -775,6 +777,11 @@ static inline void sdr_cmd(const char *arg) {
         if (!strcmp(sub, "ongoing")) {
             int ok = sy_demo_ongoing_cli();
             printf("[sdr] sym ongoing done ok=%d\n", ok);
+            return;
+        }
+        if (!strcmp(sub, "concept")) {
+            int ok = sy_demo_concept_cli();
+            printf("[sdr] sym concept done ok=%d\n", ok);
             return;
         }
         int ok = sy_demo_blocks_cli();

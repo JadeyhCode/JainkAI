@@ -1,0 +1,181 @@
+/* 第五层：自主概念形成（匿名可控世界，不预写规则）。
+ * 世界：A 激活对象、B 取消对象；T(x) 成功当且仅当 x 处于激活状态；Other(x) 复用同一状态。
+ */
+#include "../sdr.h"
+#include "../sdr_symbolic.h"
+#include "../sdr_concept3.h"
+#include <stdio.h>
+
+static int fails = 0;
+static void check(int ok, const char *what) {
+    printf("  [%s] %s\n", ok ? "OK" : "FAIL", what);
+    if (!ok) fails++;
+}
+
+enum { P_F = 1, P_G = 2, P_H = 3 };
+enum { A_SET = 0, A_CLR = 1, A_T = 2, A_NOISE = 3, A_OTHER = 4 };
+
+typedef struct {
+    unsigned char flag[10], g[10], h[10];
+    int noise_only;      /* 1=纯随机世界：T 的结果与 flag 无关 */
+    unsigned r;
+} CWorld;
+
+static void cw_init(CWorld *w, unsigned seed, int noise_only) {
+    memset(w, 0, sizeof *w);
+    w->noise_only = noise_only;
+    w->r = seed;
+}
+
+static void cw_facts(const CWorld *w, int obj, SYSet *out) {
+    sy_set_init(out);
+    sy_set_add(out, sy_f(P_F, 1, (uint32_t)obj, 0, 0));
+    if (w->g[obj]) sy_set_add(out, sy_f(P_G, 1, (uint32_t)obj, 0, 0));
+    if (w->h[obj]) sy_set_add(out, sy_f(P_H, 1, (uint32_t)obj, 0, 0));
+}
+
+static int cw_step(CWorld *w, int act, int obj, SYSet *bef, SYSet *aft) {
+    cw_facts(w, obj, bef);
+    int effect = 0;
+    if (act == A_SET) { w->flag[obj] = 1; effect = 1; }
+    else if (act == A_CLR) { w->flag[obj] = 0; effect = 1; }
+    else if (act == A_T) {
+        w->r = (unsigned)sdr_mix(w->r + 1u);
+        int ok = w->noise_only ? ((w->r >> 5) & 1) : w->flag[obj];
+        if (ok) { w->g[obj] = (unsigned char)!w->g[obj]; effect = 1; }
+    } else if (act == A_OTHER) {
+        if (w->flag[obj]) { w->h[obj] = (unsigned char)!w->h[obj]; effect = 1; }
+    } else {
+        w->r = (unsigned)sdr_mix(w->r + 1u);   /* 无关动作：随机扰动 */
+    }
+    cw_facts(w, obj, aft);
+    return effect;
+}
+
+/* 生成一段连续交互流并喂给概念存储 */
+static void cw_run(CCStore *s, CWorld *w, int steps, unsigned seed) {
+    unsigned r = seed;
+    for (int t = 0; t < steps; ++t) {
+        r = (unsigned)sdr_mix(r + 1u);
+        int obj = 1 + (int)(r % 6u);
+        int act = (int)((r >> 8) % 5u);
+        SYSet bef, aft;
+        cw_step(w, act, obj, &bef, &aft);
+        uint32_t args[1] = { (uint32_t)obj };
+        cc_observe(s, act, 1, args, &bef, &aft);
+    }
+}
+
+/* 1. 概念形成、验证、提升与复用 */
+static void test_concept_formation(void) {
+    CCStore *s = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(s);
+    CWorld w;
+    cw_init(&w, 0x1234u, 0);
+    cw_run(s, &w, 600, 0x1234u);
+    int train_end = s->nev * 3 / 4;
+    int ci = cc_generate(s, A_T, 1, 0, train_end);
+    check(ci >= 0, "从连续事件流自主生成概念候选");
+    if (ci >= 0) {
+        CConcept *c = &s->c[ci];
+        int found_set = 0, found_clr = 0;
+        for (int k = 0; k < c->non; ++k) if (c->on_act[k] == A_SET) found_set = 1;
+        for (int k = 0; k < c->noff; ++k) if (c->off_act[k] == A_CLR) found_clr = 1;
+        printf("  [info] generated on=%d off=%d mode=%d\n",
+               c->non ? c->on_act[0] : -1, c->noff ? c->off_act[0] : -1, c->mode);
+        check(found_set, "概念自己找到激活动作 A（未告知）");
+        check(found_clr, "概念自己找到取消动作 B（未告知）");
+        int h = 0, m = 0;
+        int ok = cc_validate(s, ci, train_end, s->nev, &h, &m);
+        check(ok, "概念在后续事件上验证零遗漏");
+        int prom = cc_promote(s, ci, train_end, s->nev);
+        check(prom && c->promoted, "验证优于多数类基线后提升为长期概念");
+        int rh = 0, rm = 0;
+        int reuse = cc_reuse(s, ci, A_OTHER, 1, 0, train_end, s->nev, &rh, &rm);
+        check(reuse && rh > 0, "同一状态条件复用于另一动作并验证成功");
+        check(c->reuse >= 1, "复用计数增加");
+        check(cc_predict(s, ci, s->nev, 1) >= 0, "可用概念对未来对象状态做预测");
+    }
+    free(s);
+}
+
+/* 2. 主动证伪：打乱动作/对象后概念失效 */
+static void test_falsification(void) {
+    CCStore *s = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(s);
+    CWorld w;
+    cw_init(&w, 0x1234u, 0);
+    cw_run(s, &w, 600, 0x1234u);
+    int train_end = s->nev * 3 / 4;
+    int ci = cc_generate(s, A_T, 1, 0, train_end);
+    check(ci >= 0, "生成概念候选");
+    if (ci >= 0) {
+        int h = 0, m = 0;
+        cc_validate(s, ci, train_end, s->nev, &h, &m);
+        check(m == 0, "原始世界验证无遗漏");
+        /* 反转世界：T 的结果与 flag 无关（纯随机），概念应被证伪 */
+        CCStore *s2 = (CCStore *)calloc(1, sizeof(CCStore));
+        cc_init(s2);
+        CWorld w2;
+        cw_init(&w2, 0x99u, 1);
+        cw_run(s2, &w2, 600, 0x99u);
+        int ci2 = cc_generate(s2, A_T, 1, 0, s2->nev * 3 / 4);
+        check(ci2 < 0, "纯随机世界不应生成能完全区分的概念");
+        free(s2);
+    }
+    free(s);
+}
+
+/* 3. 概念撤回：后续观测与概念矛盾超过支持则撤回，保留定义 */
+static void test_retraction(void) {
+    CCStore *s = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(s);
+    CWorld w;
+    cw_init(&w, 0x1234u, 0);
+    cw_run(s, &w, 400, 0x1234u);
+    int train_end = s->nev * 3 / 4;
+    int ci = cc_generate(s, A_T, 1, 0, train_end);
+    check(ci >= 0, "生成概念");
+    if (ci >= 0) {
+        cc_promote(s, ci, train_end, s->nev);
+        /* 切换世界：T 不再依赖 flag；进入新情境时清空证据重新累计 */
+        cc_reset_evidence(s, ci);
+        w.noise_only = 1;
+        cw_run(s, &w, 400, 0x5678u);
+        check(!s->c[ci].active, "矛盾累积后概念被撤回");
+        check(s->retractions >= 1, "撤回计数增加");
+        check(s->c[ci].on_act[0] == A_SET, "撤回后定义仍保留");
+        check(s->c[ci].contradiction > 0, "保留反驳证据");
+    }
+    free(s);
+}
+
+/* 4. 多数类基线：概念必须优于“总是猜多数类” */
+static void test_baseline(void) {
+    CCStore *s = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(s);
+    CWorld w;
+    cw_init(&w, 0x1234u, 0);
+    cw_run(s, &w, 600, 0x1234u);
+    int train_end = s->nev * 3 / 4;
+    int ci = cc_generate(s, A_T, 1, 0, train_end);
+    if (ci >= 0) {
+        int h = 0, m = 0;
+        cc_validate(s, ci, train_end, s->nev, &h, &m);
+        int base = cc_baseline(s, A_T, 1, train_end, s->nev);
+        printf("  [info] concept hits=%d baseline=%d misses=%d\n", h, base, m);
+        check(h > base, "概念命中数优于多数类基线");
+    }
+    free(s);
+}
+
+int main(void) {
+    printf("== 第五层：自主概念形成 ==\n");
+    test_concept_formation();
+    test_falsification();
+    test_retraction();
+    test_baseline();
+    if (fails) { printf("FAIL sdr_concept3 (%d)\n", fails); return 1; }
+    printf("PASS sdr_concept3\n");
+    return 0;
+}
