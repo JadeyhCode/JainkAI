@@ -644,3 +644,4 @@ sdr_ongoing|sh tools/sdr_ongoing_check.sh
 sdr_eval_ablation|sh tools/sdr_eval_ablation_check.sh
 sdr_config|sh tools/sdr_config_check.sh
 sdr_concept3|sh tools/sdr_concept3_check.sh
+sdr_metalearn|sh tools/sdr_metalearn_check.sh
