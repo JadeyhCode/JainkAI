@@ -1,5 +1,6 @@
 #!/bin/sh
 # aip_server — 本地 OpenAI 兼容服务端端到端（--serve <port>）
+# 覆盖：models / chat / 文件输入 / 长文检索 / tools 白名单 / tool_calls / agent 循环 / 流式 / 404
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/aip_server_bin
@@ -32,7 +33,98 @@ curl -s -X POST "http://127.0.0.1:$PORT/v1/tools/execute" \
   -H 'Content-Type: application/json' \
   -d '{"name":"sym","arguments":"write on"}' > /tmp/aip_server_tool2.json
 grep -q 'only read-only subcommands' /tmp/aip_server_tool2.json
+# 文件输入：上传后提问，陈述行进图
+curl -s -X POST "http://127.0.0.1:$PORT/v1/files" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"facts.txt","content":"鸭嘴兽 属于 哺乳动物\n企鹅 会 游泳"}' > /tmp/aip_server_file.json
+grep -q '"id":"facts.txt"' /tmp/aip_server_file.json
+curl -s -X POST "http://127.0.0.1:$PORT/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"x","messages":[{"role":"user","content":"鸭嘴兽 属于 哺乳动物 吗"}],"files":["facts.txt"]}' > /tmp/aip_server_filechat.json
+grep -q '鸭嘴兽' /tmp/aip_server_filechat.json
+grep -q '哺乳动物' /tmp/aip_server_filechat.json
+# content 数组里的 file 引用（OpenAI multimodal 形态）
+curl -s -X POST "http://127.0.0.1:$PORT/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"x","messages":[{"role":"user","content":[{"type":"text","text":"企鹅 会 游泳 吗"},{"type":"file","file":{"filename":"facts.txt"}}]}]}' > /tmp/aip_server_contentarr.json
+grep -q '企鹅' /tmp/aip_server_contentarr.json
+grep -q '游泳' /tmp/aip_server_contentarr.json
+# 路径穿越必须被拒绝
+curl -s -X POST "http://127.0.0.1:$PORT/v1/files" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"evil.txt","path":"../../etc/passwd"}' > /tmp/aip_server_filebad.json
+grep -q 'path must be relative' /tmp/aip_server_filebad.json
+# OpenAI tools：显式 TOOL_CALL 返回 tool_calls；未授权工具返回 400
+curl -s -X POST "http://127.0.0.1:$PORT/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"x","messages":[{"role":"user","content":"TOOL_CALL rel 猫 属于 动物 吗"}],"tools":[{"type":"function","function":{"name":"rel","parameters":{}}}]}' > /tmp/aip_server_tc.json
+grep -q '"tool_calls"' /tmp/aip_server_tc.json
+grep -q '"name":"rel"' /tmp/aip_server_tc.json
+code=$(curl -s -o /tmp/aip_server_tc_bad.json -w '%{http_code}' -X POST "http://127.0.0.1:$PORT/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"x","messages":[{"role":"user","content":"TOOL_CALL exec ls"}],"tools":[{"type":"function","function":{"name":"rel"}}]}')
+[ "$code" = "400" ]
+grep -q 'not allowed' /tmp/aip_server_tc_bad.json
+# 标准工具回合：role=tool 的结果当学习材料
+curl -s -X POST "http://127.0.0.1:$PORT/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"x","messages":[{"role":"user","content":"树懒 属于 哺乳动物 吗"},{"role":"tool","content":"树懒 属于 哺乳动物"}]}' > /tmp/aip_server_toolturn.json
+grep -q '树懒' /tmp/aip_server_toolturn.json
+# 代理循环：任务带工具指令 → 执行 → 回灌 → 回答
+curl -s -X POST "http://127.0.0.1:$PORT/v1/agent/run" \
+  -H 'Content-Type: application/json' \
+  -d '{"task":"TOOL_CALL read_file _t/srv_files/facts.txt\n鸭嘴兽 属于 哺乳动物 吗","max_turns":3}' > /tmp/aip_server_agent.json
+grep -q '"answer"' /tmp/aip_server_agent.json
+grep -q '鸭嘴兽' /tmp/aip_server_agent.json
+grep -q 'TOOL_CALL read_file' /tmp/aip_server_agent.json
+# 长文：200 行无关文本 + 末尾事实，检索后仍能答
+python3 - "$PORT" <<'PY'
+import json, sys, urllib.request
+port = sys.argv[1]
+base = f"http://127.0.0.1:{port}"
+def post(path, obj):
+    req = urllib.request.Request(base + path, data=json.dumps(obj).encode(),
+                                 headers={'Content-Type': 'application/json'})
+    return json.loads(urllib.request.urlopen(req, timeout=120).read())
+# 用前文未出现过的实体做长文检索，避免被其他用例提前教过
+content = "\n".join([f"这是第{i}行无关的说明文字，内容只是填充。" for i in range(200)] + ["水獭 属于 哺乳动物"])
+post('/v1/files', {'name': 'long.txt', 'content': content})
+r0 = post('/v1/chat/completions', {'model': 'x',
+    'messages': [{'role': 'user', 'content': '水獭 属于 哺乳动物 吗'}]})
+c0 = r0['choices'][0]['message']['content']
+assert '水獭' not in c0 or '不' in c0 or '没' in c0, c0
+r = post('/v1/chat/completions', {'model': 'x',
+    'messages': [{'role': 'user', 'content': '水獭 属于 哺乳动物 吗'}], 'files': ['long.txt']})
+c = r['choices'][0]['message']['content']
+assert '水獭' in c and '哺乳动物' in c, c
+print('PASS long-context retrieval:', c[:40])
+PY
+# 工具消融：同一问题，不带工具指令答不出，带工具指令（读未见文件）能答
+python3 - "$PORT" <<'PYABL'
+import json, sys, urllib.request
+port = sys.argv[1]
+base = f"http://127.0.0.1:{port}"
+def post(path, obj):
+    req = urllib.request.Request(base + path, data=json.dumps(obj).encode(),
+                                 headers={'Content-Type': 'application/json'})
+    return json.loads(urllib.request.urlopen(req, timeout=120).read())
+open('_t/srv_files/ablation.txt', 'w').write('穿山甲 属于 哺乳动物\n')
+r0 = post('/v1/agent/run', {'task': '穿山甲 属于 哺乳动物 吗', 'max_turns': 2})
+a0 = r0['answer']
+assert '穿山甲' not in a0 or '不' in a0 or '没' in a0, a0
+r1 = post('/v1/agent/run', {'task': 'TOOL_CALL read_file _t/srv_files/ablation.txt\n穿山甲 属于 哺乳动物 吗', 'max_turns': 3})
+a1 = r1['answer']
+assert '穿山甲' in a1 and '哺乳动物' in a1, a1
+assert 'TOOL_CALL read_file' in r1['trajectory'], r1['trajectory']
+print('PASS tool ablation:', a0[:30], '=>', a1[:30])
+PYABL
+# 流式 SSE
+curl -s -N -X POST "http://127.0.0.1:$PORT/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"x","messages":[{"role":"user","content":"猫 属于 动物 吗"}],"stream":true}' > /tmp/aip_server_sse.txt
+grep -q 'data: ' /tmp/aip_server_sse.txt
+grep -q '\[DONE\]' /tmp/aip_server_sse.txt
 # 404
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/nope")
 [ "$code" = "404" ]
-echo 'PASS aip_server（--serve：models / chat/completions / tools 只读白名单 / 404）'
+echo 'PASS aip_server（--serve：models / chat / files / longctx / tools / tool_calls / agent / SSE / 404）'

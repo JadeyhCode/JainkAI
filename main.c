@@ -1487,7 +1487,7 @@ static const UsageDef USAGE[] = {
     { "AIPoject <语料> --save <文件>",        "训练后把快照存到指定路径" },
     { "AIPoject --model <文件>",              "启动时从指定模型文件加载" },
     { "AIPoject --sdr-<参数> <值>",           "自主发现智能体启动参数（exp-depth|exp-states|exp-hypotheses|exp-actions|exp-log|exp-samples|exp-pool|exp-candidates|ongoing-versions|ongoing-belief|ongoing-recent|ongoing-log|ongoing-threshold|transfer-skills|transfer-preds）" },
-    { "AIPoject --serve <端口>",               "启动本地 OpenAI 兼容 HTTP 服务（127.0.0.1，/v1/models、/v1/chat/completions、/v1/tools/execute）" },
+    { "AIPoject --serve <端口>",               "启动本地 OpenAI 兼容 HTTP 服务（127.0.0.1）：/v1/models、/v1/chat/completions、/v1/files、/v1/tools/execute、/v1/agent/run" },
     { "AIPoject -h | --help",                 "只打印这份帮助就退出" },
     { NULL, NULL }
 };
