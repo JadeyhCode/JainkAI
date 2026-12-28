@@ -40,6 +40,8 @@ typedef struct {
     int switches;              /* 策略切换次数 */
     int min_trials;            /* 选择前的最少探索次数 */
     unsigned seed;
+    /* 组合策略：轮转使用若干臂（len 个），由元学习自己生成 */
+    int rot[ML_MAXARM], nrot;
 } MLMeta;
 
 static inline void ml_init(MLMeta *m) {
@@ -145,6 +147,41 @@ static inline int ml_generate_strategy(MLMeta *m, const double *probs, int nprob
             m->arm[id].trials = 1;
             m->arm[id].successes = (int)(alt * 1.0 + 0.5);
             m->arm[id].cost_sum = 1.0;
+            m->seed += 7919u;
+            return id;
+        }
+    }
+    return -1;
+}
+
+/* 生成多臂轮转策略：从已有臂中选表现最好的前 k 个（k=2..3），组成轮转序列。
+ * 与交替组合相比支持三个臂；先按实测均值评估组合收益，优于当前最佳才注册。
+ * 返回新臂下标，未生成返回 -1。 */
+static inline int ml_generate_rotation(MLMeta *m, const double *probs, int nprobs, int nctx, int steps) {
+    if (!m || !probs || nprobs < 2 || nctx < 2 || m->narm >= ML_MAXARM) return -1;
+    (void)steps;
+    int order[ML_MAXARM], n = 0;
+    for (int i = 0; i < m->narm; ++i) order[n++] = i;
+    for (int i = 0; i < n; ++i)
+        for (int j = i + 1; j < n; ++j)
+            if (ml_mean(&m->arm[order[j]]) > ml_mean(&m->arm[order[i]])) {
+                int t = order[i]; order[i] = order[j]; order[j] = t;
+            }
+    if (n < 2) return -1;
+    int k = n >= 3 ? 3 : 2;
+    double sum = 0.0;
+    for (int i = 0; i < k; ++i) sum += ml_mean(&m->arm[order[i]]);
+    double combo = sum / (double)k;
+    if (combo > ml_mean(&m->arm[order[0]]) - 0.05) {
+        char name[ML_NAME];
+        snprintf(name, sizeof name, "rot%d_%d_%d", order[0] % 100, order[1] % 100,
+                 k >= 3 ? order[2] % 100 : 0);
+        int id = ml_add_arm(m, name);
+        if (id >= 0) {
+            m->arm[id].trials = 1;
+            m->arm[id].successes = (int)(combo + 0.5);
+            m->arm[id].cost_sum = 1.0;
+            m->rot[m->nrot++] = id;
             m->seed += 7919u;
             return id;
         }

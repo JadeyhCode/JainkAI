@@ -311,6 +311,131 @@ static void test_cross_window_anchor(void) {
     free(s);
 }
 
+/* 8. 三个动作合取：T(x) 需要 A、C、D 三个激活动作都发生 */
+static void test_three_conjunction(void) {
+    CCStore *s = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(s);
+    unsigned char f1[10], f2[10], f3[10];
+    memset(f1, 0, sizeof f1); memset(f2, 0, sizeof f2); memset(f3, 0, sizeof f3);
+    unsigned r = 0x2468u;
+    for (int t = 0; t < 1200; ++t) {
+        r = (unsigned)sdr_mix(r + 1u);
+        int o = 1 + (int)(r % 6u);
+        int act = (int)((r >> 8) % 7u);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        sy_set_add(&bef, sy_f(2, 1, (uint32_t)o, 0, 0));
+        if (act == 0) f1[o] = 1;
+        else if (act == 2) f2[o] = 1;
+        else if (act == 3) f3[o] = 1;
+        else if (act == 1) { f1[o] = 0; f2[o] = 0; f3[o] = 0; }
+        sy_set_init(&aft);
+        sy_set_add(&aft, sy_f(2, 1, (uint32_t)o, 0, 0));
+        if (act == 6 && f1[o] && f2[o] && f3[o]) sy_set_add(&aft, sy_f(3, 1, (uint32_t)o, 0, 0));
+        uint32_t args[1] = { (uint32_t)o };
+        cc_observe(s, act, 1, args, &bef, &aft);
+    }
+    int te = s->nev * 3 / 4;
+    int ci = cc_generate(s, 6, 1, 0, te);
+    check(ci >= 0, "三动作合取：生成合取概念候选");
+    if (ci >= 0) {
+        CConcept *c = &s->c[ci];
+        printf("  [info] three-conj kind=%d non=%d on=%d,%d,%d off=%d\n",
+               c->kind, c->non, c->on_act[0], c->on_act[1], c->on_act[2],
+               c->noff ? c->off_act[0] : -1);
+        check(c->kind == 1 && c->non == 3, "识别出三个激活动作合取");
+        int h = 0, m = 0;
+        check(cc_validate(s, ci, te, s->nev, &h, &m), "三动作合取概念验证无遗漏");
+    }
+    free(s);
+}
+
+/* 9. 三步动作序列：A→B→C 才激活 */
+static void test_three_sequence(void) {
+    CCStore *s = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(s);
+    unsigned char p1[10], p2[10], p3[10];
+    memset(p1, 0, sizeof p1); memset(p2, 0, sizeof p2); memset(p3, 0, sizeof p3);
+    unsigned r = 0x1357u;
+    for (int t = 0; t < 1500; ++t) {
+        r = (unsigned)sdr_mix(r + 1u);
+        int o = 1 + (int)(r % 6u);
+        int act = (int)((r >> 8) % 7u);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        sy_set_add(&bef, sy_f(2, 1, (uint32_t)o, 0, 0));
+        if (act == 0) { p1[o] = 1; p2[o] = 0; p3[o] = 0; }
+        else if (act == 2) { if (p1[o]) p2[o] = 1; }
+        else if (act == 3) { if (p2[o]) p3[o] = 1; }
+        else if (act == 1) { p1[o] = 0; p2[o] = 0; p3[o] = 0; }
+        sy_set_init(&aft);
+        sy_set_add(&aft, sy_f(2, 1, (uint32_t)o, 0, 0));
+        if (act == 6 && p3[o]) sy_set_add(&aft, sy_f(3, 1, (uint32_t)o, 0, 0));
+        uint32_t args[1] = { (uint32_t)o };
+        cc_observe(s, act, 1, args, &bef, &aft);
+    }
+    int te = s->nev * 3 / 4;
+    int ci = cc_generate(s, 6, 1, 0, te);
+    check(ci >= 0, "三步序列：生成序列概念候选");
+    if (ci >= 0) {
+        CConcept *c = &s->c[ci];
+        printf("  [info] three-seq kind=%d len=%d seq=%d,%d,%d off=%d\n",
+               c->kind, c->seq_len, c->seq_act[0], c->seq_act[1], c->seq_act[2],
+               c->noff ? c->off_act[0] : -1);
+        check(c->kind == 2 && c->seq_len == 3, "识别出三步动作序列");
+        int h = 0, m = 0;
+        check(cc_validate(s, ci, te, s->nev, &h, &m), "三步序列概念验证无遗漏");
+    }
+    free(s);
+}
+
+/* 10. 锚点越界：超出稠密表范围的对象仍能通过稀疏锚点跨窗口推断 */
+static void test_anchor_overflow(void) {
+    CCStore *s = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(s);
+    unsigned char flag[200];
+    memset(flag, 0, sizeof flag);
+    unsigned r = 0x9999u;
+    for (int t = 0; t < 600; ++t) {
+        r = (unsigned)sdr_mix(r + 1u);
+        int o = 1 + (int)(r % 6u);
+        int act = (int)((r >> 8) % 4u);
+        SYSet bef, aft;
+        sy_set_init(&bef);
+        sy_set_add(&bef, sy_f(2, 1, (uint32_t)o, 0, 0));
+        if (act == 0) flag[o] = 1;
+        else if (act == 1) flag[o] = 0;
+        sy_set_init(&aft);
+        sy_set_add(&aft, sy_f(2, 1, (uint32_t)o, 0, 0));
+        if (act == 2 && flag[o]) sy_set_add(&aft, sy_f(3, 1, (uint32_t)o, 0, 0));
+        uint32_t args[1] = { (uint32_t)o };
+        cc_observe(s, act, 1, args, &bef, &aft);
+    }
+    int ci = cc_generate(s, 2, 1, 0, s->nev);
+    check(ci >= 0, "锚点越界：生成概念");
+    if (ci >= 0) {
+        cc_set_window(s, 16);
+        /* 对象 500 超出 CC_MAXOBJ=128：写入稀疏锚点 */
+        SYSet bef, aft;
+        sy_set_init(&bef); sy_set_init(&aft);
+        sy_set_add(&aft, sy_f(2, 1, 500, 0, 0));
+        uint32_t args[1] = { 500 };
+        cc_observe(s, 0, 1, args, &bef, &aft);
+        for (int k = 0; k < CC_MAXEV + 50; ++k) {
+            SYSet b2, a2;
+            sy_set_init(&b2); sy_set_init(&a2);
+            sy_set_add(&b2, sy_f(2, 1, 8, 0, 0));
+            sy_set_add(&a2, sy_f(2, 1, 8, 0, 0));
+            uint32_t ar[1] = { 8 };
+            cc_observe(s, 3, 1, ar, &b2, &a2);
+        }
+        check(s->n_anchor_sp >= 1, "超出稠密表的对象写入稀疏锚点");
+        int pred = cc_predict(s, ci, s->nev, 500);
+        check(pred == 1, "越界对象跨窗口仍由稀疏锚点推断为激活");
+    }
+    free(s);
+}
+
 int main(void) {
     printf("== 第五层：自主概念形成 ==\n");
     test_concept_formation();
@@ -320,6 +445,9 @@ int main(void) {
     test_conjunction();
     test_sequence();
     test_cross_window_anchor();
+    test_three_conjunction();
+    test_three_sequence();
+    test_anchor_overflow();
     if (fails) { printf("FAIL sdr_concept3 (%d)\n", fails); return 1; }
     printf("PASS sdr_concept3\n");
     return 0;

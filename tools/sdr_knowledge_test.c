@@ -126,6 +126,38 @@ static void test_kb_autolink(void) {
     free(k);
 }
 
+/* 6. 概念↔概念自动关联与依赖扩展检索 */
+static void test_kb_related_recall(void) {
+    CCStore *cs = (CCStore *)calloc(1, sizeof(CCStore));
+    cc_init(cs);
+    cs->nc = 2;
+    cs->c[0].id = 1; cs->c[0].active = 1; cs->c[0].promoted = 1;
+    cs->c[0].effect.na = 1;
+    cs->c[0].effect.add[0] = sy_f(5, 1, SY_VAR_BASE, 0, 0);
+    cs->c[1].id = 2; cs->c[1].active = 1; cs->c[1].promoted = 1;
+    cs->c[1].effect.na = 1;
+    cs->c[1].effect.add[0] = sy_f(5, 1, SY_VAR_BASE, 0, 0);
+    KBStore *k = (KBStore *)calloc(1, sizeof(KBStore));
+    kb_init(k);
+    k->concepts = cs;
+    k->max_scan = 16;
+    int c1 = kb_add(k, 2, "C1", -1);
+    int c2 = kb_add(k, 2, "C2", -1);
+    k->e[c1].concept = 0;
+    k->e[c2].concept = 1;
+    int linked = kb_autolink(k);
+    printf("  [info] concept-concept autolink=%d deps=%d,%d\n", linked, k->e[c1].ndeps, k->e[c2].ndeps);
+    check(linked >= 1, "按效果谓词交集自动建立概念↔概念关联");
+    int ids[8];
+    int visits = 0;
+    int n = kb_recall_related(k, 2, "C1", ids, 8, &visits);
+    printf("  [info] related recall n=%d visits=%d ids=%d,%d\n", n, visits, ids[0], n > 1 ? ids[1] : -1);
+    check(n >= 2, "依赖扩展检索能召回相关概念");
+    check(visits <= k->max_scan, "依赖扩展检索受 max_scan 限制");
+    free(cs);
+    free(k);
+}
+
 int main(void) {
     printf("== 第七层：知识体系 ==\n");
     test_kb_basic();
@@ -133,6 +165,7 @@ int main(void) {
     test_kb_concept_sync();
     test_kb_transfer_value();
     test_kb_autolink();
+    test_kb_related_recall();
     if (fails) { printf("FAIL sdr_knowledge (%d)\n", fails); return 1; }
     printf("PASS sdr_knowledge\n");
     return 0;

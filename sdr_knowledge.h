@@ -107,6 +107,50 @@ static inline int kb_recall(const KBStore *k, int kind, const char *query, doubl
     return best;
 }
 
+/* 带依赖扩展的检索：先按名称相似度直接命中，再沿命中条目的依赖（含反向依赖）扩展，
+ * 总访问数受 max_scan 限制。返回命中条目下标，out_visits 写实际访问数。 */
+static inline int kb_recall_related(const KBStore *k, int kind, const char *query,
+                                    int *out_ids, int max_ids, int *out_visits) {
+    if (!k || !query || !out_ids || max_ids <= 0) return 0;
+    double sim = 0;
+    int seed = kb_recall(k, kind, query, &sim);
+    int n = 0, visits = 0;
+    if (seed < 0) { if (out_visits) *out_visits = 0; return 0; }
+    out_ids[n++] = seed;
+    visits++;
+    int queue[KB_MAX];
+    int qh = 0, qt = 0;
+    queue[qt++] = seed;
+    while (qh < qt && n < max_ids && visits < k->max_scan) {
+        int cur = queue[qh++];
+        /* 正向依赖：cur 依赖的条目 */
+        for (int d = 0; d < k->e[cur].ndeps && n < max_ids && visits < k->max_scan; ++d) {
+            int dep = k->e[cur].deps[d];
+            int seen = 0;
+            for (int i = 0; i < n; ++i) if (out_ids[i] == dep) seen = 1;
+            if (seen) continue;
+            out_ids[n++] = dep;
+            queue[qt++] = dep;
+            visits++;
+        }
+        /* 反向依赖：依赖 cur 的条目 */
+        for (int i = 0; i < k->n && n < max_ids && visits < k->max_scan; ++i) {
+            if (i == cur) continue;
+            int depends = 0;
+            for (int d = 0; d < k->e[i].ndeps; ++d) if (k->e[i].deps[d] == cur) depends = 1;
+            if (!depends) continue;
+            int seen = 0;
+            for (int j = 0; j < n; ++j) if (out_ids[j] == i) seen = 1;
+            if (seen) continue;
+            out_ids[n++] = i;
+            queue[qt++] = i;
+            visits++;
+        }
+    }
+    if (out_visits) *out_visits = visits;
+    return n;
+}
+
 /* 依赖追踪：某条目失效时，递归标记依赖它的条目失效；不删除原始条目 */
 static inline int kb_invalidate(KBStore *k, int id) {
     if (!k || id < 0 || id >= k->n) return 0;
@@ -207,6 +251,40 @@ static inline int kb_autolink(KBStore *k) {
                         if (sk->pos[q].pred == cc->effect.pos[p].pred) shared = 1;
                 if (shared && kb_add_dep(k, i, j)) added++;
             }
+        }
+    }
+    /* 概念 ↔ 概念：效果谓词有交集 → 建立相关依赖（仅检索提示，会传播失效） */
+    if (k->concepts) {
+        for (int i = 0; i < k->n; ++i) {
+            KBEntry *a = &k->e[i];
+            if (a->kind != 2 || a->concept < 0 || a->concept >= k->concepts->nc) continue;
+            CConcept *ca = &k->concepts->c[a->concept];
+            for (int j = i + 1; j < k->n; ++j) {
+                KBEntry *b = &k->e[j];
+                if (b->kind != 2 || b->concept < 0 || b->concept >= k->concepts->nc) continue;
+                CConcept *cb = &k->concepts->c[b->concept];
+                int shared = 0;
+                for (int q = 0; q < ca->effect.na && !shared; ++q)
+                    for (int p = 0; p < cb->effect.na; ++p)
+                        if (ca->effect.add[q].pred == cb->effect.add[p].pred) shared = 1;
+                for (int q = 0; q < ca->effect.nd && !shared; ++q)
+                    for (int p = 0; p < cb->effect.nd; ++p)
+                        if (ca->effect.del[q].pred == cb->effect.del[p].pred) shared = 1;
+                if (shared && kb_add_dep(k, j, i)) added++;
+            }
+        }
+    }
+    /* 经验 ↔ 规则：经验条目带来源概念/规则下标时建立依赖（无下标则跳过） */
+    for (int i = 0; i < k->n; ++i) {
+        KBEntry *e = &k->e[i];
+        if (e->kind != 0) continue;
+        if (e->concept >= 0) {
+            for (int j = 0; j < k->n; ++j)
+                if (k->e[j].kind == 2 && k->e[j].concept == e->concept && kb_add_dep(k, i, j)) added++;
+        }
+        if (e->rule >= 0) {
+            for (int j = 0; j < k->n; ++j)
+                if (k->e[j].kind == 1 && k->e[j].rule == e->rule && kb_add_dep(k, i, j)) added++;
         }
     }
     /* 规则 ↔ 技能：按谓词交集 */

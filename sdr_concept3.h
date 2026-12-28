@@ -21,9 +21,10 @@
 
 #define CC_MAXEV    2048
 #define CC_MAXCON   32
-#define CC_MAXACT   24
-#define CC_MAXOBJ   64
+#define CC_MAXACT   32
+#define CC_MAXOBJ   128
 #define CC_MAXSEQ   4
+#define CC_MAXANCHOR 512
 #define CC_WINDOW   512
 
 typedef struct {
@@ -49,6 +50,14 @@ typedef struct {
     uint64_t last;
 } CConcept;
 
+/* 稀疏锚点：超出稠密表范围的对象/动作，仍记录最后一次出现时间（跨窗口长期依赖） */
+typedef struct {
+    uint32_t obj;
+    int act;
+    int clock_any;
+    int clock_arg0;
+} CCAnchor;
+
 typedef struct {
     CEvent ev[CC_MAXEV];
     int nev;
@@ -61,6 +70,8 @@ typedef struct {
     /* 锚点：缓冲区之前每个对象各动作最后一次出现的时间（跨窗口长期依赖） */
     int anchor_any[CC_MAXOBJ][CC_MAXACT];
     int anchor_arg0[CC_MAXOBJ][CC_MAXACT];
+    CCAnchor anchor_sp[CC_MAXANCHOR];
+    int n_anchor_sp;
 } CCStore;
 
 static inline void cc_init(CCStore *s) {
@@ -83,20 +94,54 @@ static inline int cc_act_in(const int *arr, int n, int act) {
     return 0;
 }
 
+/* 读取锚点：稠密表优先，超出范围的对象/动作走稀疏表 */
+static inline int cc_anchor_get(const CCStore *s, uint32_t obj, int act, int mode) {
+    if (obj < CC_MAXOBJ && act >= 0 && act < CC_MAXACT)
+        return mode == 1 ? s->anchor_arg0[obj][act] : s->anchor_any[obj][act];
+    for (int i = 0; i < s->n_anchor_sp; ++i) {
+        const CCAnchor *a = &s->anchor_sp[i];
+        if (a->obj == obj && a->act == act)
+            return mode == 1 ? a->clock_arg0 : a->clock_any;
+    }
+    return 0;
+}
+
+/* 记录锚点：稠密表放不下的对象/动作写入稀疏表（最多 CC_MAXANCHOR 条） */
+static inline void cc_anchor_put(CCStore *s, uint32_t obj, int act, int clock, int arg0) {
+    if (obj < CC_MAXOBJ && act >= 0 && act < CC_MAXACT) {
+        if (clock > s->anchor_any[obj][act]) s->anchor_any[obj][act] = clock;
+        if (arg0 && clock > s->anchor_arg0[obj][act]) s->anchor_arg0[obj][act] = clock;
+        return;
+    }
+    for (int i = 0; i < s->n_anchor_sp; ++i) {
+        CCAnchor *a = &s->anchor_sp[i];
+        if (a->obj == obj && a->act == act) {
+            if (clock > a->clock_any) a->clock_any = clock;
+            if (arg0 && clock > a->clock_arg0) a->clock_arg0 = clock;
+            return;
+        }
+    }
+    if (s->n_anchor_sp >= CC_MAXANCHOR) return;
+    CCAnchor *a = &s->anchor_sp[s->n_anchor_sp++];
+    a->obj = obj;
+    a->act = act;
+    a->clock_any = clock;
+    a->clock_arg0 = arg0 ? clock : 0;
+}
+
 /* 从锚点（缓冲区之前最后一次出现的动作时间）推断状态 */
 static inline int cc_state_anchor(const CCStore *s, const CConcept *c, uint32_t obj) {
-    if (obj >= CC_MAXOBJ) return 0;
-    const int *tab = (c->mode == 1) ? s->anchor_arg0[obj] : s->anchor_any[obj];
     int last_off = 0;
     for (int k = 0; k < c->noff; ++k) {
         int a = c->off_act[k];
-        if (a >= 0 && a < CC_MAXACT && tab[a] > last_off) last_off = tab[a];
+        int t = cc_anchor_get(s, obj, a, c->mode);
+        if (t > last_off) last_off = t;
     }
     if (c->kind == 1) {
         for (int k = 0; k < c->non; ++k) {
             int a = c->on_act[k];
-            if (a < 0 || a >= CC_MAXACT) return 0;
-            if (tab[a] <= last_off || tab[a] == 0) return 0;
+            int t = cc_anchor_get(s, obj, a, c->mode);
+            if (t == 0 || t <= last_off) return 0;
         }
         return c->non > 0;
     }
@@ -104,20 +149,22 @@ static inline int cc_state_anchor(const CCStore *s, const CConcept *c, uint32_t 
         int prev = last_off;
         for (int k = 0; k < c->seq_len; ++k) {
             int a = c->seq_act[k];
-            if (a < 0 || a >= CC_MAXACT) return 0;
-            if (tab[a] <= prev || tab[a] == 0) return 0;
-            prev = tab[a];
+            int t = cc_anchor_get(s, obj, a, c->mode);
+            if (t == 0 || t <= prev) return 0;
+            prev = t;
         }
         return c->seq_len > 0;
     }
     int latest = 0, latest_act = -1;
     for (int k = 0; k < c->non; ++k) {
         int a = c->on_act[k];
-        if (a >= 0 && a < CC_MAXACT && tab[a] > latest) { latest = tab[a]; latest_act = a; }
+        int t = cc_anchor_get(s, obj, a, c->mode);
+        if (t > latest) { latest = t; latest_act = a; }
     }
     for (int k = 0; k < c->noff; ++k) {
         int a = c->off_act[k];
-        if (a >= 0 && a < CC_MAXACT && tab[a] > latest) { latest = tab[a]; latest_act = a; }
+        int t = cc_anchor_get(s, obj, a, c->mode);
+        if (t > latest) { latest = t; latest_act = a; }
     }
     if (latest == 0) return 0;
     return cc_act_in(c->on_act, c->non, latest_act);
@@ -201,9 +248,26 @@ static inline int cc_eval_def(const CCStore *s, const CConcept *c, int from, int
     return hits;
 }
 
+/* 记录一个通过完全区分检验的候选：按「更简单优先」保留（kind 小优先，
+ * 同 kind 下动作数少优先，再取消动作少优先）。 */
+static inline void cc_consider(const CConcept *cand, CConcept *best, int *best_hits,
+                               int *best_kind, int *best_n, int *best_off, int hits) {
+    int n = cand->kind == 2 ? cand->seq_len : cand->non;
+    if (*best_hits < 0 || cand->kind < *best_kind ||
+        (cand->kind == *best_kind && n < *best_n) ||
+        (cand->kind == *best_kind && n == *best_n && cand->noff < *best_off)) {
+        *best = *cand;
+        *best_hits = hits;
+        *best_kind = cand->kind;
+        *best_n = n;
+        *best_off = cand->noff;
+    }
+}
+
 /* 生成候选概念：在 [0, train_end) 上拟合，要求完全区分目标动作的成功/失败样本。
- * 依次尝试：单一动作（kind 0）→ 多动作合取（kind 1）→ 动作序列（kind 2）；
- * 自动尝试两种对象涉及方式（任一参数 / 仅 args[0]）。返回概念下标，失败 -1。 */
+ * 依次尝试：单一动作（kind 0）→ 多动作合取（kind 1，2 或 3 个激活动作）→
+ * 动作序列（kind 2，长度 2 或 3，顺序敏感）；自动尝试两种对象涉及方式
+ * （任一参数 / 仅 args[0]）。返回概念下标，失败 -1。 */
 static inline int cc_generate(CCStore *s, int target_act, int target_narg, int arg_slot, int train_end) {
     if (!s || arg_slot < 0 || arg_slot >= target_narg) return -1;
     if (train_end > s->nev) train_end = s->nev;
@@ -214,7 +278,7 @@ static inline int cc_generate(CCStore *s, int target_act, int target_narg, int a
         if (e->has_effect) npos++; else nneg++;
     }
     if (npos < 2 || nneg < 2) return -1;
-    /* 收集动作（按出现频率降序，最多 4 个用于组合枚举） */
+    /* 收集动作（按出现频率降序，最多 5 个用于组合枚举） */
     int acts[CC_MAXACT], freq[CC_MAXACT], nact = 0;
     for (int i = 0; i < train_end; ++i) {
         const CEvent *e = &s->ev[i];
@@ -231,17 +295,17 @@ static inline int cc_generate(CCStore *s, int target_act, int target_narg, int a
         int t = acts[i]; acts[i] = acts[bi]; acts[bi] = t;
         t = freq[i]; freq[i] = freq[bi]; freq[bi] = t;
     }
-    int nuse = nact > 4 ? 4 : nact;
+    int nuse = nact > 8 ? 8 : nact;
     int total_targets = npos + nneg;
     CConcept best;
     memset(&best, 0, sizeof best);
-    int best_hits = -1, best_kind = 99, best_off = 99;
+    int best_hits = -1, best_kind = 99, best_n = 99, best_off = 99;
+    CConcept cand;
     for (int mode = 0; mode <= 1; ++mode) {
         /* kind 0: 单一激活动作，可选取消动作 */
-        for (int ai = 0; ai < nuse; ++ai) {
+        for (int ai = 0; ai < nuse; ++ai)
             for (int oi = -1; oi < nuse; ++oi) {
                 if (oi == ai) continue;
-                CConcept cand;
                 memset(&cand, 0, sizeof cand);
                 cand.target_act = target_act; cand.target_narg = target_narg;
                 cand.arg_slot = arg_slot; cand.mode = mode; cand.kind = 0;
@@ -249,59 +313,87 @@ static inline int cc_generate(CCStore *s, int target_act, int target_narg, int a
                 if (oi >= 0) { cand.off_act[0] = acts[oi]; cand.noff = 1; }
                 int h = 0, tot = 0;
                 cc_eval_def(s, &cand, 0, train_end, &h, &tot);
-                if (tot == total_targets && h == total_targets) {
-                    int offn = cand.noff;
-                    if (best_hits < 0 || best_kind > 0 ||
-                        (best_kind == 0 && offn < best_off)) {
-                        best = cand; best_hits = h; best_kind = 0; best_off = offn;
-                    }
-                }
+                if (tot == total_targets && h == total_targets)
+                    cc_consider(&cand, &best, &best_hits, &best_kind, &best_n, &best_off, h);
+            }
+        /* kind 1: 2 或 3 个激活动作合取（自上次取消后都出现），可选取消动作 */
+        for (int sz = 2; sz <= 3 && sz <= nuse; ++sz) {
+            if (sz == 2) {
+                for (int ai = 0; ai < nuse; ++ai)
+                    for (int bi = ai + 1; bi < nuse; ++bi)
+                        for (int oi = -1; oi < nuse; ++oi) {
+                            if (oi == ai || oi == bi) continue;
+                            memset(&cand, 0, sizeof cand);
+                            cand.target_act = target_act; cand.target_narg = target_narg;
+                            cand.arg_slot = arg_slot; cand.mode = mode; cand.kind = 1;
+                            cand.on_act[0] = acts[ai]; cand.on_act[1] = acts[bi]; cand.non = 2;
+                            if (oi >= 0) { cand.off_act[0] = acts[oi]; cand.noff = 1; }
+                            int h = 0, tot = 0;
+                            cc_eval_def(s, &cand, 0, train_end, &h, &tot);
+                            if (tot == total_targets && h == total_targets)
+                                cc_consider(&cand, &best, &best_hits, &best_kind, &best_n, &best_off, h);
+                        }
+            } else {
+                for (int ai = 0; ai < nuse; ++ai)
+                    for (int bi = ai + 1; bi < nuse; ++bi)
+                        for (int ci = bi + 1; ci < nuse; ++ci)
+                            for (int oi = -1; oi < nuse; ++oi) {
+                                if (oi == ai || oi == bi || oi == ci) continue;
+                                memset(&cand, 0, sizeof cand);
+                                cand.target_act = target_act; cand.target_narg = target_narg;
+                                cand.arg_slot = arg_slot; cand.mode = mode; cand.kind = 1;
+                                cand.on_act[0] = acts[ai]; cand.on_act[1] = acts[bi];
+                                cand.on_act[2] = acts[ci]; cand.non = 3;
+                                if (oi >= 0) { cand.off_act[0] = acts[oi]; cand.noff = 1; }
+                                int h = 0, tot = 0;
+                                cc_eval_def(s, &cand, 0, train_end, &h, &tot);
+                                if (tot == total_targets && h == total_targets)
+                                    cc_consider(&cand, &best, &best_hits, &best_kind, &best_n, &best_off, h);
+                            }
             }
         }
-        /* kind 1: 两个激活动作合取（自上次取消后都出现），可选取消动作 */
-        for (int ai = 0; ai < nuse; ++ai)
-            for (int bi = ai + 1; bi < nuse; ++bi)
-                for (int oi = -1; oi < nuse; ++oi) {
-                    if (oi == ai || oi == bi) continue;
-                    CConcept cand;
-                    memset(&cand, 0, sizeof cand);
-                    cand.target_act = target_act; cand.target_narg = target_narg;
-                    cand.arg_slot = arg_slot; cand.mode = mode; cand.kind = 1;
-                    cand.on_act[0] = acts[ai]; cand.on_act[1] = acts[bi]; cand.non = 2;
-                    if (oi >= 0) { cand.off_act[0] = acts[oi]; cand.noff = 1; }
-                    int h = 0, tot = 0;
-                    cc_eval_def(s, &cand, 0, train_end, &h, &tot);
-                    if (tot == total_targets && h == total_targets) {
-                        int offn = cand.noff;
-                        if (best_hits < 0 || best_kind > 1 ||
-                            (best_kind == 1 && offn < best_off)) {
-                            best = cand; best_hits = h; best_kind = 1; best_off = offn;
+        /* kind 2: 2 或 3 步动作序列（顺序敏感），可选取消动作 */
+        for (int len = 2; len <= 3 && len <= nuse; ++len) {
+            if (len == 2) {
+                for (int ai = 0; ai < nuse; ++ai)
+                    for (int bi = 0; bi < nuse; ++bi) {
+                        if (ai == bi) continue;
+                        for (int oi = -1; oi < nuse; ++oi) {
+                            if (oi == ai || oi == bi) continue;
+                            memset(&cand, 0, sizeof cand);
+                            cand.target_act = target_act; cand.target_narg = target_narg;
+                            cand.arg_slot = arg_slot; cand.mode = mode; cand.kind = 2;
+                            cand.seq_act[0] = acts[ai]; cand.seq_act[1] = acts[bi]; cand.seq_len = 2;
+                            if (oi >= 0) { cand.off_act[0] = acts[oi]; cand.noff = 1; }
+                            int h = 0, tot = 0;
+                            cc_eval_def(s, &cand, 0, train_end, &h, &tot);
+                            if (tot == total_targets && h == total_targets)
+                                cc_consider(&cand, &best, &best_hits, &best_kind, &best_n, &best_off, h);
                         }
                     }
-                }
-        /* kind 2: 动作序列（A 之后 B），可选取消动作 */
-        for (int ai = 0; ai < nuse; ++ai)
-            for (int bi = 0; bi < nuse; ++bi) {
-                if (ai == bi) continue;
-                for (int oi = -1; oi < nuse; ++oi) {
-                    if (oi == ai || oi == bi) continue;
-                    CConcept cand;
-                    memset(&cand, 0, sizeof cand);
-                    cand.target_act = target_act; cand.target_narg = target_narg;
-                    cand.arg_slot = arg_slot; cand.mode = mode; cand.kind = 2;
-                    cand.seq_act[0] = acts[ai]; cand.seq_act[1] = acts[bi]; cand.seq_len = 2;
-                    if (oi >= 0) { cand.off_act[0] = acts[oi]; cand.noff = 1; }
-                    int h = 0, tot = 0;
-                    cc_eval_def(s, &cand, 0, train_end, &h, &tot);
-                    if (tot == total_targets && h == total_targets) {
-                        int offn = cand.noff;
-                        if (best_hits < 0 || best_kind > 2 ||
-                            (best_kind == 2 && offn < best_off)) {
-                            best = cand; best_hits = h; best_kind = 2; best_off = offn;
+            } else {
+                for (int ai = 0; ai < nuse; ++ai)
+                    for (int bi = 0; bi < nuse; ++bi) {
+                        if (ai == bi) continue;
+                        for (int ci = 0; ci < nuse; ++ci) {
+                            if (ci == ai || ci == bi) continue;
+                            for (int oi = -1; oi < nuse; ++oi) {
+                                if (oi == ai || oi == bi || oi == ci) continue;
+                                memset(&cand, 0, sizeof cand);
+                                cand.target_act = target_act; cand.target_narg = target_narg;
+                                cand.arg_slot = arg_slot; cand.mode = mode; cand.kind = 2;
+                                cand.seq_act[0] = acts[ai]; cand.seq_act[1] = acts[bi];
+                                cand.seq_act[2] = acts[ci]; cand.seq_len = 3;
+                                if (oi >= 0) { cand.off_act[0] = acts[oi]; cand.noff = 1; }
+                                int h = 0, tot = 0;
+                                cc_eval_def(s, &cand, 0, train_end, &h, &tot);
+                                if (tot == total_targets && h == total_targets)
+                                    cc_consider(&cand, &best, &best_hits, &best_kind, &best_n, &best_off, h);
+                            }
                         }
                     }
-                }
             }
+        }
     }
     if (best_hits < 0) return -1;
     if (s->nc >= CC_MAXCON) return -1;
@@ -329,11 +421,10 @@ static inline int cc_observe(CCStore *s, int act, int narg, const uint32_t *args
         /* 淘汰旧事件前，把它们压缩进锚点（跨窗口长期依赖） */
         for (int i = 0; i < CC_MAXEV - keep; ++i) {
             const CEvent *e = &s->ev[i];
+            if (e->act < 0) continue;
             for (int q = 0; q < e->narg; ++q) {
                 uint32_t o = e->args[q];
-                if (o >= CC_MAXOBJ || e->act < 0 || e->act >= CC_MAXACT) continue;
-                if (e->clock > s->anchor_any[o][e->act]) s->anchor_any[o][e->act] = e->clock;
-                if (q == 0 && e->clock > s->anchor_arg0[o][e->act]) s->anchor_arg0[o][e->act] = e->clock;
+                cc_anchor_put(s, o, e->act, e->clock, q == 0);
             }
         }
         memmove(&s->ev[0], &s->ev[CC_MAXEV - keep], sizeof(CEvent) * (size_t)keep);

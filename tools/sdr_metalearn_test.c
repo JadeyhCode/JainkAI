@@ -111,12 +111,34 @@ static void test_meta_generate_strategy(void) {
     free(m);
 }
 
+/* 5. 多臂轮转策略：三个臂组成轮转组合并注册 */
+static void test_meta_generate_rotation(void) {
+    MLMeta *m = (MLMeta *)calloc(1, sizeof(MLMeta));
+    ml_init(m);
+    ml_add_arm(m, "a");
+    ml_add_arm(m, "b");
+    ml_add_arm(m, "c");
+    double ctx[9] = { 0.9, 0.2, 0.2,  0.2, 0.9, 0.2,  0.2, 0.2, 0.9 };
+    Bandit b = { { 0.5, 0.5, 0.5 }, 0x1234u };
+    for (int t = 0; t < 200; ++t) {
+        int arm = ml_select(m);
+        ml_report(m, arm, bandit_play(&b, arm), 1.0);
+    }
+    int n_before = m->narm;
+    int gen = ml_generate_rotation(m, ctx, 3, 3, 300);
+    printf("  [info] rotation: before=%d after=%d new=%d\n", n_before, m->narm, gen);
+    check(gen >= 0 && m->narm == n_before + 1, "生成多臂轮转组合策略并注册");
+    if (gen >= 0) check(strstr(m->arm[gen].name, "rot") != NULL, "新策略为多臂轮转组合");
+    free(m);
+}
+
 int main(void) {
     printf("== 第六层：自主改进学习方法 ==\n");
     test_meta_learns_best();
     test_meta_ablation();
     test_meta_adapts_params();
     test_meta_generate_strategy();
+    test_meta_generate_rotation();
     if (fails) { printf("FAIL sdr_metalearn (%d)\n", fails); return 1; }
     printf("PASS sdr_metalearn\n");
     return 0;
