@@ -49,6 +49,22 @@ curl -s -X POST "http://127.0.0.1:$PORT/v1/chat/completions" \
   -d '{"model":"x","messages":[{"role":"user","content":[{"type":"text","text":"企鹅 会 游泳 吗"},{"type":"file","file":{"filename":"facts.txt"}}]}]}' > /tmp/aip_server_contentarr.json
 grep -q '企鹅' /tmp/aip_server_contentarr.json
 grep -q '游泳' /tmp/aip_server_contentarr.json
+# base64 上传（data 字段）也走同一条路
+python3 - "$PORT" <<'PYB64'
+import base64, json, sys, urllib.request
+port = sys.argv[1]
+base = f"http://127.0.0.1:{port}"
+def post(path, obj):
+    req = urllib.request.Request(base + path, data=json.dumps(obj).encode(),
+                                 headers={'Content-Type': 'application/json'})
+    return json.loads(urllib.request.urlopen(req, timeout=120).read())
+r = post('/v1/files', {'name': 'b64.txt', 'data': base64.b64encode('袋熊 属于 哺乳动物\n'.encode()).decode()})
+assert r['id'] == 'b64.txt', r
+c = post('/v1/chat/completions', {'model': 'x',
+    'messages': [{'role': 'user', 'content': '袋熊 属于 哺乳动物 吗'}], 'files': ['b64.txt']})['choices'][0]['message']['content']
+assert '袋熊' in c and '哺乳动物' in c, c
+print('PASS base64 file upload:', c[:40])
+PYB64
 # 路径穿越必须被拒绝
 curl -s -X POST "http://127.0.0.1:$PORT/v1/files" \
   -H 'Content-Type: application/json' \

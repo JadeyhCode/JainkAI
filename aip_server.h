@@ -679,7 +679,9 @@ static inline int aipsrv_save_file(const char *json, char *out_id, size_t idcap,
     aipsrv_json_get_str(json, "\"name\"", name, sizeof name);
     char *content = (char *)malloc(AIPSRV_MAXBODY + 1);
     if (!content) return 0;
+    size_t clen = 0;
     int has_content = aipsrv_json_get_str(json, "\"content\"", content, AIPSRV_MAXBODY + 1);
+    if (has_content) clen = strlen(content);
     char path[512] = {0};
     int has_path = aipsrv_json_get_str(json, "\"path\"", path, sizeof path);
     char *b64 = (char *)malloc(AIPSRV_MAXBODY * 2);
@@ -687,6 +689,7 @@ static inline int aipsrv_save_file(const char *json, char *out_id, size_t idcap,
         if (aipsrv_json_get_str(json, "\"data\"", b64, AIPSRV_MAXBODY * 2)) {
             size_t bn = aipsrv_b64decode(b64, (unsigned char *)content, AIPSRV_MAXBODY);
             content[bn] = 0;
+            clen = bn;
             has_content = bn > 0;
         }
     }
@@ -703,6 +706,7 @@ static inline int aipsrv_save_file(const char *json, char *out_id, size_t idcap,
         size_t n = fread(content, 1, AIPSRV_MAXBODY, f);
         fclose(f);
         content[n] = 0;
+        clen = n;
         has_content = 1;
         if (!name[0]) {
             const char *b = strrchr(path, '/');
@@ -725,9 +729,9 @@ static inline int aipsrv_save_file(const char *json, char *out_id, size_t idcap,
     snprintf(dest, sizeof dest, "_t/srv_files/%s", safe);
     FILE *f = fopen(dest, "wb");
     if (!f) { if (out_msg && mcap) snprintf(out_msg, mcap, "cannot write %.200s", dest); free(content); return 0; }
-    fwrite(content, 1, strlen(content), f);
+    fwrite(content, 1, clen, f);
     fclose(f);
-    if (out_msg && mcap) snprintf(out_msg, mcap, "stored %s", safe);
+    if (out_msg && mcap) snprintf(out_msg, mcap, "stored %s (%zu bytes)", safe, clen);
     free(content);
     return 1;
 }
@@ -1061,7 +1065,9 @@ static inline void aipsrv_handle(AipServer *s, int fd) {
         char *prompt = (char *)malloc(AIPSRV_MAXPROMPT);
         if (traj && answer && prompt) {
             traj[0] = 0; answer[0] = 0;
+            int used_turns = 0;
             for (int t = 0; t < max_turns; ++t) {
+                used_turns = t + 1;
                 char rest[AIPSRV_MAXPROMPT] = {0};
                 char req_name[64] = {0}, req_args[2048] = {0};
                 /* 任务本身可带 `TOOL_CALL name args` 行：先执行，再问剩下的 */
@@ -1115,7 +1121,7 @@ static inline void aipsrv_handle(AipServer *s, int fd) {
                 if (out) {
                     int m = snprintf(out, ocap,
                         "{\"answer\":\"%s\",\"trajectory\":\"%s\",\"turns\":%d}",
-                        ea, et, max_turns);
+                        ea, et, used_turns);
                     aipsrv_http(fd, "200 OK", "application/json", out, (size_t)m);
                     free(out);
                 }
