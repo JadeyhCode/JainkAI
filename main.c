@@ -35,6 +35,7 @@
 #include "effect.h"      /* §7.074 P1 效果执行器（schema post 数据） */
 #include "induce.h"      /* §7.085 P3 行为归纳（只建议 + 待证） */
 #include "sdr_cmd.h"     /* v0.17a：SDR + 联想记忆 */
+#include "aip_server.h"  /* v0.17a：本地 OpenAI 兼容 HTTP 服务 */
 #include "cmp.h"        /* §7.088 P1 比较/时间线（::cmp） */
 #include "path.h"       /* §7.090 类型化路径相似（::pathsim/::pathsig） */
 #include "ir.h"         /* §7.097 P4 IR 边界（::ir，只读） */
@@ -1486,6 +1487,7 @@ static const UsageDef USAGE[] = {
     { "AIPoject <语料> --save <文件>",        "训练后把快照存到指定路径" },
     { "AIPoject --model <文件>",              "启动时从指定模型文件加载" },
     { "AIPoject --sdr-<参数> <值>",           "自主发现智能体启动参数（exp-depth|exp-states|exp-hypotheses|exp-actions|exp-log|exp-samples|exp-pool|exp-candidates|ongoing-versions|ongoing-belief|ongoing-recent|ongoing-log|ongoing-threshold|transfer-skills|transfer-preds）" },
+    { "AIPoject --serve <端口>",               "启动本地 OpenAI 兼容 HTTP 服务（127.0.0.1，/v1/models、/v1/chat/completions、/v1/tools/execute）" },
     { "AIPoject -h | --help",                 "只打印这份帮助就退出" },
     { NULL, NULL }
 };
@@ -4656,6 +4658,7 @@ int main(int argc, char **argv) {
     const char *save_after_train = NULL;
     int    batch = 0;
     size_t interval = 200;
+    int    serve_port = 0;
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--model") == 0 && i + 1 < argc) { model_path = argv[++i]; continue; }
@@ -4673,6 +4676,10 @@ int main(int argc, char **argv) {
             int rc = sdr_config_parse_flag(sdr_config(), flag, val);
             if (rc == 0) { fprintf(stderr, "[sdr] 未知启动参数：%s\n", flag); return 1; }
             if (rc < 0) { fprintf(stderr, "[sdr] 启动参数值非法：%s %s\n", flag, val); return 1; }
+            continue;
+        }
+        if (strcmp(argv[i], "--serve") == 0 && i + 1 < argc) {
+            serve_port = atoi(argv[++i]);
             continue;
         }
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) { cmd_help(); return 0; }
@@ -4775,6 +4782,16 @@ int main(int argc, char **argv) {
 
     ai_stats(a->brain);
     if (trained) printf("[本次训练 %zu 行；'::save' 保存模型]\n", trained);
+    if (serve_port > 0) {
+        AipServer srv;
+        memset(&srv, 0, sizeof srv);
+        srv.agent = a;
+        srv.ai = a->brain;
+        srv.port = serve_port;
+        snprintf(srv.model_name, sizeof srv.model_name, "tlndbcompleter-%s", AIP_VERSION);
+        int rc = aipsrv_run(&srv);
+        return rc == 0 ? 0 : 1;
+    }
     printf("(Ctrl-D 退出，'::help' 看命令，'::save 文件' 保存模型)\n\n");
 
     int want_quit = 0;
