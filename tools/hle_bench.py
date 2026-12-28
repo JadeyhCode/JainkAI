@@ -37,7 +37,7 @@ CACHE = os.path.join(ROOT, "_bench", "data", "hle_full.jsonl")
 OUT = os.path.join(ROOT, "_bench")
 
 # 「它明说不知道」的措辞（全系统统一走这几条路，见 agent.h 的兜底）
-ABSTAIN = re.compile(r"(不太懂|不知道|没学过|不认识|没记过|不编|不会|真不会|不太会|没把握|拿不准|想想|好像|答不上|答不了|不确定|不太确定)")
+ABSTAIN = re.compile(r"(不太懂|不知道|没学过|不认识|没记过|不编|不会|真不会|不太会|没把握|拿不准|想想|好像|答不上|答不了|不确定|不太确定|Sorry|only answer yes/no|can't solve|won't guess|outside my supported|not sure|no idea|don't know)", re.I)
 # 把问句当陈述句记下来了 —— 这是**误解**，不是"编答案"，但也要单列（它会污染会话图）
 MISREAD = re.compile(r"^(记下了|好的|学到了|学会|明白|记下)")
 
