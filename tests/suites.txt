@@ -650,3 +650,4 @@ sdr_layer_eval|sh tools/sdr_layer_eval_check.sh
 aip_server|sh tools/aip_server_check.sh
 aip_exec|sh tools/aip_exec_check.sh
 scale_corpus|sh tools/scale_corpus_check.sh
+scale_knowledge|sh tools/scale_knowledge_check.sh
