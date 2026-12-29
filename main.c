@@ -290,6 +290,12 @@ static void reinforce_reply_slots(AI *ai, const char *path, size_t abstraction_i
         }
 
         size_t n = 0;
+        /* 语料行里只有 [原语:对象]/[对话:结束]/[话题:N] 这些已知标记；不含标记、
+         * 也不含中文的行（比如空行/纯 ASCII 调试行）在 reinforce 里不会产生任何
+         * 段（段必须从 [原语:对象] 开始），直接跳过 —— 省掉整份语料的重分词。
+         * 这是**纯跳过**：这些行在下面循环里一个边都不会打。 */
+        if (!strstr(line, "[原语:对象]") && !strstr(line, "[对话:结束]"))
+            continue;
         char **words = ai_tokenize(ai, line, &n);
         if (!words || n == 0) { ai_free_words(words, n); continue; }
 
@@ -427,6 +433,46 @@ static void stabilize_abstractions(AI *ai, size_t max_rounds) {
     }
 }
 
+/* 训练收尾计时（AIP_TRAINDBG=1 才打印；默认关，行为不变）。 */
+static double train_now_s(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0.0;
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+static int train_dbg_on(void) {
+    const char *e = getenv("AIP_TRAINDBG");
+    return e && e[0] == '1';
+}
+
+/* 训练收尾（两条训练路径共用；顺序与 model_io.h 读盘收尾一致）。
+ * 分段计时只在 AIP_TRAINDBG=1 时写 stderr，不改变任何结果。 */
+static void train_finalize(AI *ai, const char *path) {
+    int dbg = train_dbg_on();
+    double t0 = dbg ? train_now_s() : 0.0, t;
+    reinforce_reply_slots(ai, path, 2000);
+    if (dbg) { t = train_now_s(); fprintf(stderr, "[traindbg] reinforce %.3fs\n", t - t0); t0 = t; }
+    rel_names_intern(ai);               /* 关系词先进词池 */
+    relations_load(ai, "relations.txt"); /* 静态关系知识（对话里学的那些在模型里） */
+    relprops_load(ai, "relprops.txt");  /* 谓词代数（数据：传递/对称/逆/继承/谓词同义） */
+    rel_excl_build(ai);                 /* 「独占」由数据量出来 */
+    frames_load(ai, "frames.txt");
+    if (dbg) { t = train_now_s(); fprintf(stderr, "[traindbg] relations+frames %.3fs\n", t - t0); t0 = t; }
+    stabilize_abstractions(ai, 2000);   /* 最后一个会造词/加边的步骤 */
+    if (dbg) { t = train_now_s(); fprintf(stderr, "[traindbg] abstractions %.3fs (n=%zu)\n", t - t0, ai->n_abstractions); t0 = t; }
+    /* ⚠ 三个派生层（emb / 槽类 / idf）必须排在**所有改图的步骤之后**，
+     *   而且与 model_io.h 的装载收尾顺序完全一致 —— 它们都是「从最终的图现算」。
+     *   早算一步 = 算在旧的图上：存盘存的是最终的图，读盘时又按最终的图重算，
+     *   两边的派生层就不一样了。
+     *   ① idf 还额外按当时的 pool->count 分配数组，早算会让后造的词越界读堆内存
+     *      （拿到地址相关的垃圾浮点 → 联想链都不一样，实测差 50 个词）；
+     *   ② emb 早算的症状更隐蔽：词池逐字节相同，但 810 个符号节点的 emb 不同。 */
+    ai_embed_build(ai);           /* 分布式表示：从最终的图现算一遍 */
+    if (dbg) { t = train_now_s(); fprintf(stderr, "[traindbg] emb %.3fs\n", t - t0); t0 = t; }
+    ai_slots_build(ai);
+    ai_idf_rebuild(ai);
+    if (dbg) { t = train_now_s(); fprintf(stderr, "[traindbg] slots+idf %.3fs\n", t - t0); }
+}
+
 /* 用整份语料训练。返回成功读入的行数。 */
 static size_t train_on_corpus(AI *ai, const char *path) {
     FILE *f = fopen(path, "r");
@@ -439,23 +485,7 @@ static size_t train_on_corpus(AI *ai, const char *path) {
         if (line[0]) { learn_primitive_line(ai, line); n++; }
     }
     fclose(f);
-    reinforce_reply_slots(ai, path, 2000);
-    rel_names_intern(ai);               /* 关系词先进词池 */
-    relations_load(ai, "relations.txt"); /* 静态关系知识（对话里学的那些在模型里） */
-    relprops_load(ai, "relprops.txt");  /* 谓词代数（数据：传递/对称/逆/继承/谓词同义） */
-    rel_excl_build(ai);                 /* 「独占」由数据量出来 */
-    frames_load(ai, "frames.txt");
-    stabilize_abstractions(ai, 2000);   /* 最后一个会造词/加边的步骤 */
-    /* ⚠ 三个派生层（emb / 槽类 / idf）必须排在**所有改图的步骤之后**，
-     *   而且与 model_io.h 的装载收尾顺序完全一致 —— 它们都是「从最终的图现算」。
-     *   早算一步 = 算在旧的图上：存盘存的是最终的图，读盘时又按最终的图重算，
-     *   两边的派生层就不一样了。
-     *   ① idf 还额外按当时的 pool->count 分配数组，早算会让后造的词越界读堆内存
-     *      （拿到地址相关的垃圾浮点 → 联想链都不一样，实测差 50 个词）；
-     *   ② emb 早算的症状更隐蔽：词池逐字节相同，但 810 个符号节点的 emb 不同。 */
-    ai_embed_build(ai);           /* 分布式表示：从最终的图现算一遍 */
-    ai_slots_build(ai);
-    ai_idf_rebuild(ai);
+    train_finalize(ai, path);
     printf("[预训练: %zu 行]\n", n);
     return n;
 }
@@ -520,23 +550,7 @@ static void train_corpus_batch(AI *ai, const char *path, size_t interval) {
         }
     }
     fclose(f);
-    reinforce_reply_slots(ai, path, 2000);
-    rel_names_intern(ai);               /* 关系词先进词池 */
-    relations_load(ai, "relations.txt"); /* 静态关系知识（对话里学的那些在模型里） */
-    relprops_load(ai, "relprops.txt");  /* 谓词代数（数据：传递/对称/逆/继承/谓词同义） */
-    rel_excl_build(ai);                 /* 「独占」由数据量出来 */
-    frames_load(ai, "frames.txt");
-    stabilize_abstractions(ai, 2000);   /* 最后一个会造词/加边的步骤 */
-    /* ⚠ 三个派生层（emb / 槽类 / idf）必须排在**所有改图的步骤之后**，
-     *   而且与 model_io.h 的装载收尾顺序完全一致 —— 它们都是「从最终的图现算」。
-     *   早算一步 = 算在旧的图上：存盘存的是最终的图，读盘时又按最终的图重算，
-     *   两边的派生层就不一样了。
-     *   ① idf 还额外按当时的 pool->count 分配数组，早算会让后造的词越界读堆内存
-     *      （拿到地址相关的垃圾浮点 → 联想链都不一样，实测差 50 个词）；
-     *   ② emb 早算的症状更隐蔽：词池逐字节相同，但 810 个符号节点的 emb 不同。 */
-    ai_embed_build(ai);           /* 分布式表示：从最终的图现算一遍 */
-    ai_slots_build(ai);
-    ai_idf_rebuild(ai);
+    train_finalize(ai, path);
     printf("[批量训练: %zu 行；睡眠回放 %zu 次，抽象 %zu 个]\n",
            n, ai->n_sleeps, ai->n_abstractions);
 }
