@@ -6,7 +6,7 @@
  *   - POST /v1/completions       → 旧式文本补全
  *   - POST /v1/messages          → Anthropic 兼容
  *   - POST /v1/files             → 上传/登记文件（文本或 PDF），返回 id
- *   - POST /v1/tools/execute     → 工具调用入口（只读白名单）
+ *   - POST /v1/tools/execute     → 工具调用入口（只读白名单 + 可选真实执行器）
  *   - POST /v1/agent/run         → 多轮代理循环：任务 → 工具调用 → 结果反馈 → 最终回答
  *
  * 长上下文：/v1/files 登记的文件在请求里用 "files":[id,...] 或 messages content 数组引用；
@@ -14,6 +14,9 @@
  * 工具协议：请求带 "tools" 时，模型可用 `TOOL_CALL <name> <args>` 形式发起调用；
  *   服务器把它翻译成 OpenAI 的 tool_calls（或由 /v1/agent/run 直接执行并回灌结果）。
  *
+ * 真实执行器：默认关；启动加 `--exec` 才开放 shell/write_file/compile，全部在
+ *   `_t/srv_exec` 下以 /bin/sh -c 运行（setsid、清环境、10s 超时、512MB 地址空间、
+ *   64MB 文件大小、无 core），并由 AipExec 统一记账。
  * 约束：只监听 127.0.0.1；单请求体上限 1MB；无鉴权（本机）；不引入新依赖（POSIX socket）。
  * 纯 C11 + POSIX，无神经网络、无梯度。
  */
@@ -36,6 +39,7 @@
 #include <strings.h>
 #include <ctype.h>
 #include <stdarg.h>
+#include "aip_exec.h"
 
 #define AIPSRV_MAXBODY (1024 * 1024)
 #define AIPSRV_MAXPROMPT (256 * 1024)
@@ -376,12 +380,62 @@ static inline int aipsrv_appendf(char *dst, size_t cap, const char *fmt, ...) {
     return 1;
 }
 
-/* 工具执行（只读白名单）。返回 1 表示已写 out。 */
-static inline int aipsrv_tool_exec(Agent *agent, const char *name, const char *args,
+typedef struct AipServer {
+    Agent *agent;
+    AI *ai;
+    int port;
+    int running;
+    int requests;
+    char model_name[64];
+    AipExec exec;          /* 真实执行器（shell/写文件/编译）；默认关，--exec 开 */
+} AipServer;
+
+/* 工具执行（只读白名单 + 可选真实执行器）。返回 1 表示已写 out。 */
+static inline int aipsrv_tool_exec(AipServer *s, const char *name, const char *args,
                                    char *out, size_t cap) {
+    Agent *agent = s ? s->agent : NULL;
     if (!agent || !agent->brain || !name || !out || cap == 0) return 0;
     AI *ai = agent->brain;
     out[0] = 0;
+    /* 真实执行器：shell / write_file / compile（默认关，--exec 开） */
+    if (!strcmp(name, "shell") || !strcmp(name, "run") || !strcmp(name, "compile") ||
+        !strcmp(name, "write_file")) {
+        if (!s->exec.enabled) { snprintf(out, cap, "exec disabled (start server with --exec)"); return 1; }
+        if (!args || !*args) { snprintf(out, cap, "missing args"); return 1; }
+        if (!strcmp(name, "shell") || !strcmp(name, "run")) {
+            int rc = 0;
+            if (!aip_exec_run(&s->exec, args, out, cap, &rc)) {
+                if (!out[0]) snprintf(out, cap, "shell: failed to start");
+            }
+            return 1;
+        }
+        if (!strcmp(name, "write_file")) {
+            /* args 形如 `path
+content` 或 `path content`：取第一个空白前的路径，其余为内容 */
+            char path[512] = {0};
+            const char *p = args;
+            while (*p == ' ' || *p == '\t') p++;
+            size_t k = 0;
+            while (*p && *p != ' ' && *p != '\t' && *p != '\n' && k + 1 < sizeof path) path[k++] = *p++;
+            path[k] = 0;
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p == '\n') p++;
+            aip_exec_write_file(&s->exec, path, p, out, cap);
+            return 1;
+        }
+        /* compile：args 形如 `src.c [out.bin] [flags...]` */
+        char src[256] = {0}, bin[256] = {0}, flags[512] = {0};
+        if (sscanf(args, "%255s %255s %511[^\n]", src, bin, flags) < 1) {
+            snprintf(out, cap, "compile: usage: compile <src.c> [out.bin] [flags]");
+            return 1;
+        }
+        if (!bin[0]) snprintf(bin, sizeof bin, "%s.bin", src);
+        int rc = 0;
+        if (!aip_exec_compile(&s->exec, src, bin, flags, out, cap, &rc)) {
+            if (!out[0]) snprintf(out, cap, "compile: failed to start");
+        }
+        return 1;
+    }
     if (!strcmp(name, "sym")) {
         if (!args || !*args) { snprintf(out, cap, "missing args"); return 1; }
         if (strncmp(args, "active", 6) != 0 && strncmp(args, "links", 5) != 0 &&
@@ -534,15 +588,6 @@ static inline int aipsrv_retrieve_chunks(const char *text, const char *query,
     }
     return off > 0;
 }
-
-typedef struct {
-    Agent *agent;
-    AI *ai;
-    int port;
-    int running;
-    int requests;
-    char model_name[64];
-} AipServer;
 
 static inline int aipsrv_write_all(int fd, const char *buf, size_t len) {
     size_t off = 0;
@@ -782,11 +827,14 @@ static inline void aipsrv_learn_relevant(Agent *agent, const char *output, const
 }
 
 /* 检查工具名是否在请求给定的 tools 列表里（若列表为空则允许默认只读集合）。 */
-static inline int aipsrv_tool_allowed(const char *name, char names[][64], int n) {
+static inline int aipsrv_tool_allowed(const char *name, char names[][64], int n, int exec_on) {
     if (!name || !*name) return 0;
+    int is_exec = !strcmp(name, "shell") || !strcmp(name, "run") ||
+                  !strcmp(name, "compile") || !strcmp(name, "write_file");
+    if (is_exec && !exec_on) return 0;
     if (n <= 0)
         return !strcmp(name, "sym") || !strcmp(name, "rel") ||
-               !strcmp(name, "read_file") || !strcmp(name, "list_files");
+               !strcmp(name, "read_file") || !strcmp(name, "list_files") || is_exec;
     for (int i = 0; i < n; ++i)
         if (!strcmp(name, names[i])) return 1;
     return 0;
@@ -950,7 +998,7 @@ static inline void aipsrv_handle(AipServer *s, int fd) {
                                                   req_args, sizeof req_args,
                                                   rest_task, sizeof rest_task);
         if (explicit_call && !tool_choice_none && ntools > 0) {
-            if (!aipsrv_tool_allowed(req_name, tools_req, ntools)) {
+            if (!aipsrv_tool_allowed(req_name, tools_req, ntools, s->exec.enabled)) {
                 char *bad = (char *)malloc(2048);
                 if (bad) {
                     int m = snprintf(bad, 2048,
@@ -1021,7 +1069,7 @@ static inline void aipsrv_handle(AipServer *s, int fd) {
         char name[64] = {0}, args[2048] = {0}, out[8192] = {0};
         aipsrv_json_get_str(body, "\"name\"", name, sizeof name);
         aipsrv_json_get_str(body, "\"arguments\"", args, sizeof args);
-        aipsrv_tool_exec(s->agent, name, args, out, sizeof out);
+        aipsrv_tool_exec(s, name, args, out, sizeof out);
         aipsrv_tools_response(fd, name, out);
     } else if (!strcmp(method, "POST") && !strcmp(path, "/v1/agent/run")) {
         /* 多轮代理循环：任务 → 模型 → 工具调用 → 结果回灌 → 最终回答 */
@@ -1076,7 +1124,11 @@ static inline void aipsrv_handle(AipServer *s, int fd) {
                                              rest, sizeof rest)) {
                     char *out = (char *)malloc(8192);
                     if (out) {
-                        aipsrv_tool_exec(s->agent, req_name, req_args, out, 8192);
+                        if (!aipsrv_tool_allowed(req_name, tools_req, ntools, s->exec.enabled) && ntools > 0) {
+                            snprintf(out, 8192, "tool '%s' is not allowed", req_name);
+                        } else {
+                            aipsrv_tool_exec(s, req_name, req_args, out, 8192);
+                        }
                         aipsrv_learn_relevant(s->agent, out, task);
                         (void)aipsrv_appendf(traj, AIPSRV_MAXPROMPT,
                             "\n[turn %d] TOOL_CALL %s %s -> %s", t + 1, req_name, req_args, out);
@@ -1097,7 +1149,11 @@ static inline void aipsrv_handle(AipServer *s, int fd) {
                 if (aipsrv_parse_tool_call(reply, tname, sizeof tname, targs, sizeof targs)) {
                     char *out = (char *)malloc(8192);
                     if (out) {
-                        aipsrv_tool_exec(s->agent, tname, targs, out, 8192);
+                        if (!aipsrv_tool_allowed(tname, tools_req, ntools, s->exec.enabled) && ntools > 0) {
+                            snprintf(out, 8192, "tool '%s' is not allowed", tname);
+                        } else {
+                            aipsrv_tool_exec(s, tname, targs, out, 8192);
+                        }
                         /* 工具结果当学习材料喂回同一个 agent，而不是拼进问题串 */
                         aipsrv_learn_relevant(s->agent, out, task);
                         (void)aipsrv_appendf(traj, AIPSRV_MAXPROMPT,

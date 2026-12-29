@@ -144,3 +144,51 @@ grep -q '\[DONE\]' /tmp/aip_server_sse.txt
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/nope")
 [ "$code" = "404" ]
 echo 'PASS aip_server（--serve：models / chat / files / longctx / tools / tool_calls / agent / SSE / 404）'
+# —— 真实执行器（--exec）——
+# 默认（未 --exec）必须拒绝
+curl -s -X POST "http://127.0.0.1:$PORT/v1/tools/execute" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"shell","arguments":"echo hi"}' > /tmp/aip_server_exec_off.json
+grep -q 'exec disabled' /tmp/aip_server_exec_off.json
+# 另起一个 --exec 服务
+PORT2=18094
+"$BIN" --model model.bin --serve "$PORT2" --exec > /tmp/aip_server_check_exec.log 2>&1 &
+SRV2=$!
+trap 'kill "$SRV2" 2>/dev/null || true; kill "$SRV" 2>/dev/null || true' EXIT
+j=0
+while [ $j -lt 40 ]; do
+  if curl -s "http://127.0.0.1:$PORT2/v1/models" > /dev/null 2>&1; then break; fi
+  j=$((j+1)); sleep 0.25
+done
+# shell
+curl -s -X POST "http://127.0.0.1:$PORT2/v1/tools/execute" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"shell","arguments":"echo hello-exec"}' > /tmp/aip_server_exec_shell.json
+grep -q 'hello-exec' /tmp/aip_server_exec_shell.json
+grep -q 'exit code 0' /tmp/aip_server_exec_shell.json
+# write_file + compile + run
+curl -s -X POST "http://127.0.0.1:$PORT2/v1/tools/execute" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"write_file","arguments":"t.c\n#include <stdio.h>\nint main(void){puts(\"from-exec\");return 0;}\n"}' > /tmp/aip_server_exec_write.json
+grep -q '"output"' /tmp/aip_server_exec_write.json
+curl -s -X POST "http://127.0.0.1:$PORT2/v1/tools/execute" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"compile","arguments":"t.c t.bin"}' > /tmp/aip_server_exec_compile.json
+grep -q 'exit code 0' /tmp/aip_server_exec_compile.json
+curl -s -X POST "http://127.0.0.1:$PORT2/v1/tools/execute" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"shell","arguments":"./t.bin"}' > /tmp/aip_server_exec_run.json
+grep -q 'from-exec' /tmp/aip_server_exec_run.json
+# 超时：sleep 被 10s 上限截断太慢，这里用 exec 的默认 10s 不测；测非零退出码
+curl -s -X POST "http://127.0.0.1:$PORT2/v1/tools/execute" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"shell","arguments":"exit 3"}' > /tmp/aip_server_exec_exit.json
+grep -q 'exit code 3' /tmp/aip_server_exec_exit.json
+# 代理循环里用 shell：读文件内容再答
+printf '树懒 属于 哺乳动物\n' > _t/srv_files/shellfacts.txt
+curl -s -X POST "http://127.0.0.1:$PORT2/v1/agent/run" \
+  -H 'Content-Type: application/json' \
+  -d '{"task":"TOOL_CALL shell cat ../srv_files/shellfacts.txt\n树懒 属于 哺乳动物 吗","max_turns":3}' > /tmp/aip_server_exec_agent.json
+grep -q 'TOOL_CALL shell' /tmp/aip_server_exec_agent.json
+grep -q '树懒' /tmp/aip_server_exec_agent.json
+echo 'PASS aip_server exec（--exec：shell / write_file / compile / 非零退出 / 代理循环；未 --exec 时拒绝）'

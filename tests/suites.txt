@@ -648,3 +648,4 @@ sdr_metalearn|sh tools/sdr_metalearn_check.sh
 sdr_knowledge|sh tools/sdr_knowledge_check.sh
 sdr_layer_eval|sh tools/sdr_layer_eval_check.sh
 aip_server|sh tools/aip_server_check.sh
+aip_exec|sh tools/aip_exec_check.sh

@@ -1488,6 +1488,7 @@ static const UsageDef USAGE[] = {
     { "AIPoject --model <文件>",              "启动时从指定模型文件加载" },
     { "AIPoject --sdr-<参数> <值>",           "自主发现智能体启动参数（exp-depth|exp-states|exp-hypotheses|exp-actions|exp-log|exp-samples|exp-pool|exp-candidates|ongoing-versions|ongoing-belief|ongoing-recent|ongoing-log|ongoing-threshold|transfer-skills|transfer-preds）" },
     { "AIPoject --serve <端口>",               "启动本地 OpenAI 兼容 HTTP 服务（127.0.0.1）：/v1/models、/v1/chat/completions、/v1/files、/v1/tools/execute、/v1/agent/run" },
+    { "AIPoject --serve <端口> --exec",         "允许服务端真实执行器（shell / write_file / compile，沙箱目录 _t/srv_exec，默认关）" },
     { "AIPoject -h | --help",                 "只打印这份帮助就退出" },
     { NULL, NULL }
 };
@@ -4659,6 +4660,7 @@ int main(int argc, char **argv) {
     int    batch = 0;
     size_t interval = 200;
     int    serve_port = 0;
+    int    serve_exec = 0;
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--model") == 0 && i + 1 < argc) { model_path = argv[++i]; continue; }
@@ -4680,6 +4682,10 @@ int main(int argc, char **argv) {
         }
         if (strcmp(argv[i], "--serve") == 0 && i + 1 < argc) {
             serve_port = atoi(argv[++i]);
+            continue;
+        }
+        if (strcmp(argv[i], "--exec") == 0) {
+            serve_exec = 1;
             continue;
         }
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) { cmd_help(); return 0; }
@@ -4788,6 +4794,7 @@ int main(int argc, char **argv) {
         srv.agent = a;
         srv.ai = a->brain;
         srv.port = serve_port;
+        aip_exec_init(&srv.exec, "_t/srv_exec", 10, 512, serve_exec);
         snprintf(srv.model_name, sizeof srv.model_name, "tlndbcompleter-%s", AIP_VERSION);
         int rc = aipsrv_run(&srv);
         return rc == 0 ? 0 : 1;
