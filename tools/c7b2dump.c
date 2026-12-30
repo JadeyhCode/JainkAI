@@ -15,8 +15,11 @@
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "用法: %s <分片.c7b2> [最多条数]\n", argv[0]); return 2; }
     long maxn = (argc > 2) ? strtol(argv[2], NULL, 10) : 1000000;
-    int names_only = 0;
-    for (int i = 2; i < argc; ++i) if (!strcmp(argv[i], "--names")) names_only = 1;
+    int names_only = 0, clean = 0;
+    for (int i = 2; i < argc; ++i) {
+        if (!strcmp(argv[i], "--names")) names_only = 1;
+        if (!strcmp(argv[i], "--clean")) clean = 1;
+    }
     FILE *f = fopen(argv[1], "rb");
     if (!f) { fprintf(stderr, "打不开 %s\n", argv[1]); return 1; }
     char magic[4]; uint32_t ver, n_nodes, n_props, nseg, flags;
@@ -66,7 +69,7 @@ int main(int argc, char **argv) {
         soff[i] = o; scnt[i] = c;
     }
 
-    long emitted = 0;
+    long emitted = 0, skipped = 0;
     if (names_only) {   /* 只列节点名（建跨片名字索引用） */
         for (uint32_t i = 0; i < n_nodes; ++i) printf("%.*s\n", (int)nlen[i], pool + noff[i]);
         fclose(f);
@@ -79,13 +82,36 @@ int main(int argc, char **argv) {
         for (uint32_t k = 0; k < scnt[i] && emitted < maxn; ++k) {
             if (fread(&b, 4, 1, f) != 1 || fread(&p, 2, 1, f) != 1 || fread(&r, 2, 1, f) != 1) break;
             if (b >= n_nodes || p >= n_props) continue;
+            if (clean) {
+                /* 只导出干净的「知识」三元组：
+                 *   · 关系名必须是中文（至少一个 CJK 字符）—— 过滤掉 c7b2 里那些
+                 *     被误当成关系的代码片段（`int` / `}` / `register int` 等）；
+                 *   · 跳过 `代码` 关系（函数体/片段，多行、体积大，不是短事实）；
+                 *   · 客体里不许有换行（保证「一行一条」）。 */
+                const char *rn = pool + poff[p];
+                int rl = (int)plen[p];
+                int has_cjk = 0;
+                for (int q = 0; q + 2 < rl; ++q) {
+                    unsigned char c0 = (unsigned char)rn[q];
+                    if (c0 >= 0xE4 && c0 <= 0xE9) { has_cjk = 1; break; }
+                }
+                if (!has_cjk || (rl == 6 && memcmp(rn, "\xe4\xbb\xa3\xe7\xa0\x81", 6) == 0)) { skipped++; continue; }
+                const char *on = pool + noff[b];
+                int ol = (int)nlen[b];
+                const char *sn = pool + noff[i];
+                int sl = (int)nlen[i];
+                int bad = 0;
+                for (int q = 0; q < ol; ++q) if (on[q] == '\n' || on[q] == '\r' || on[q] == '\t') { bad = 1; break; }
+                for (int q = 0; q < sl && !bad; ++q) if (sn[q] == '\n' || sn[q] == '\r' || sn[q] == '\t') bad = 1;
+                if (bad) { skipped++; continue; }
+            }
             printf("%.*s\t%.*s\t%.*s\n", (int)nlen[i], pool + noff[i], (int)plen[p], pool + poff[p],
                    (int)nlen[b], pool + noff[b]);
             emitted++;
         }
     }
     fclose(f);
-    fprintf(stderr, "导出 %ld 条（片内 %llu 条边 / %u 节点 / %u 属性）\n", emitted,
-            (unsigned long long)n_edges, n_nodes, n_props);
+    fprintf(stderr, "导出 %ld 条（跳过 %ld；片内 %llu 条边 / %u 节点 / %u 属性）\n", emitted,
+            skipped, (unsigned long long)n_edges, n_nodes, n_props);
     return 0;
 }
