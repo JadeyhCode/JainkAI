@@ -12,6 +12,26 @@
 #include <string.h>
 #include <stdint.h>
 
+
+/* 校验 UTF-8（--clean 用）：坏字节串（如截断的多字节）不许进三元组。 */
+static int utf8_ok(const char *s, int n) {
+    int i = 0;
+    while (i < n) {
+        unsigned char c = (unsigned char)s[i];
+        int l;
+        if (c < 0x80) l = 1;
+        else if ((c & 0xE0) == 0xC0) l = 2;
+        else if ((c & 0xF0) == 0xE0) l = 3;
+        else if ((c & 0xF8) == 0xF0) l = 4;
+        else return 0;
+        if (i + l > n) return 0;
+        for (int k = 1; k < l; ++k)
+            if (((unsigned char)s[i + k] & 0xC0) != 0x80) return 0;
+        i += l;
+    }
+    return 1;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "用法: %s <分片.c7b2> [最多条数]\n", argv[0]); return 2; }
     long maxn = (argc > 2) ? strtol(argv[2], NULL, 10) : 1000000;
@@ -95,11 +115,13 @@ int main(int argc, char **argv) {
                     unsigned char c0 = (unsigned char)rn[q];
                     if (c0 >= 0xE4 && c0 <= 0xE9) { has_cjk = 1; break; }
                 }
-                if (!has_cjk || (rl == 6 && memcmp(rn, "\xe4\xbb\xa3\xe7\xa0\x81", 6) == 0)) { skipped++; continue; }
                 const char *on = pool + noff[b];
                 int ol = (int)nlen[b];
                 const char *sn = pool + noff[i];
                 int sl = (int)nlen[i];
+                if (!has_cjk || rl <= 0 || sl <= 0 || ol <= 0 ||
+                    (rl == 6 && memcmp(rn, "\xe4\xbb\xa3\xe7\xa0\x81", 6) == 0) ||
+                    !utf8_ok(rn, rl) || !utf8_ok(sn, sl) || !utf8_ok(on, ol)) { skipped++; continue; }
                 int bad = 0;
                 for (int q = 0; q < ol; ++q) if (on[q] == '\n' || on[q] == '\r' || on[q] == '\t') { bad = 1; break; }
                 for (int q = 0; q < sl && !bad; ++q) if (sn[q] == '\n' || sn[q] == '\r' || sn[q] == '\t') bad = 1;
