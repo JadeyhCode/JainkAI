@@ -5,10 +5,11 @@
  *
  * 输入格式（和 `::ingest` 一致）：
  *   `主体<TAB>关系<TAB>客体`；行尾 `\` 表示续行（代码片段那种多行记录），续行**裸写**。
+ *   `--esc` 时按 `AIP_INGEST_ESC=1` 规则解码行尾反斜杠（偶数个=字面量，奇数个=续行）。
  * 一个分片写满 `--max-edges`（默认 5 000 000）就落一个文件，接着写下一个：
  *   `<输出前缀>.000.c7b2`、`.001.c7b2`…
  *
- * 用法：triples2c7b <输入.triples> <输出前缀> [--max-edges N]
+ * 用法：triples2c7b <输入.triples> <输出前缀> [--max-edges N] [--esc]
  */
 #include "c7b2_writer.h"
 
@@ -63,10 +64,12 @@ int main(int argc, char **argv) {
     long max_edges = 5000000;
     const char *skip1 = NULL, *skip2 = NULL;
     int global_dedupe = 0;   /* 默认按分片去重；global 则跨分片去重（内存按总量增长） */
+    int esc = 0;             /* --esc：行尾反斜杠按 AIP_INGEST_ESC=1 规则解码 */
     for (int i = 3; i + 1 < argc; ++i) {
         if (!strcmp(argv[i], "--max-edges")) max_edges = strtol(argv[i + 1], NULL, 10);
         else if (!strcmp(argv[i], "--skip-rel")) { if (!skip1) skip1 = argv[i + 1]; else skip2 = argv[i + 1]; }
         else if (!strcmp(argv[i], "--dedupe-scope")) { if (!strcmp(argv[i + 1], "global")) global_dedupe = 1; }
+        else if (!strcmp(argv[i], "--esc")) esc = 1;
     }
 
     FILE *f = fopen(in, "rb");
@@ -84,6 +87,7 @@ int main(int argc, char **argv) {
     DupSet dset;
     if (dupset_init(&dset, 1u << 20) != 0) { fprintf(stderr, "内存不够\n"); fclose(f); return 1; }
 
+    int cont = 0;
     while ((got = getline(&line, &lcap, f)) > 0) {
         while (got > 0 && (line[got - 1] == '\n' || line[got - 1] == '\r')) line[--got] = 0;
         if (got == 0) continue;
@@ -103,19 +107,44 @@ int main(int argc, char **argv) {
             if ((skip1 && !strcmp(cur_p, skip1)) || (skip2 && !strcmp(cur_p, skip2))) pending = 0;
             const char *o = t2 + 1;
             size_t ol = strlen(o);
-            int cont = (ol > 0 && o[ol - 1] == '\\');
-            if (cont) ol--;
-            if (ol + 1 > ocap) { ocap = ol + 256; obj = (char *)realloc(obj, ocap); }
-            memcpy(obj, o, ol); obj[ol] = 0; olen = ol;
+            if (esc) {
+                size_t k = 0;
+                while (k < ol && o[ol - 1 - k] == '\\') k++;
+                ol -= k;
+                if (ol + k / 2 + 1 > ocap) { ocap = ol + k / 2 + 256; obj = (char *)realloc(obj, ocap); }
+                memcpy(obj, o, ol);
+                for (size_t q = 0; q < k / 2; ++q) obj[ol++] = '\\';
+                obj[ol] = 0; olen = ol;
+                cont = (int)(k & 1);
+            } else {
+                int c = (ol > 0 && o[ol - 1] == '\\');
+                if (c) ol--;
+                if (ol + 1 > ocap) { ocap = ol + 256; obj = (char *)realloc(obj, ocap); }
+                memcpy(obj, o, ol); obj[ol] = 0; olen = ol;
+                cont = c;
+            }
             pending = 1;
-        } else if (pending) {
+        } else if (pending && (!esc || cont)) {
             /* 续行（裸写）：接上一行，补一个换行 */
             size_t ll = strlen(line);
-            int cont = (ll > 0 && line[ll - 1] == '\\');
-            if (cont) ll--;
-            if (olen + ll + 2 > ocap) { ocap = olen + ll + 256; obj = (char *)realloc(obj, ocap); }
-            obj[olen++] = '\n';
-            memcpy(obj + olen, line, ll); olen += ll; obj[olen] = 0;
+            if (esc) {
+                size_t k = 0;
+                while (k < ll && line[ll - 1 - k] == '\\') k++;
+                ll -= k;
+                if (olen + ll + k / 2 + 2 > ocap) { ocap = olen + ll + k / 2 + 256; obj = (char *)realloc(obj, ocap); }
+                obj[olen++] = '\n';
+                memcpy(obj + olen, line, ll); olen += ll;
+                for (size_t q = 0; q < k / 2; ++q) obj[olen++] = '\\';
+                obj[olen] = 0;
+                cont = (int)(k & 1);
+            } else {
+                int c = (ll > 0 && line[ll - 1] == '\\');
+                if (c) ll--;
+                if (olen + ll + 2 > ocap) { ocap = olen + ll + 256; obj = (char *)realloc(obj, ocap); }
+                obj[olen++] = '\n';
+                memcpy(obj + olen, line, ll); olen += ll; obj[olen] = 0;
+                cont = c;
+            }
         }
         /* 分片写满：落盘、清空、继续 */
         if (w.edges >= max_edges) {

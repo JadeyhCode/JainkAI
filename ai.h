@@ -3305,8 +3305,29 @@ static inline void ai_embed_build_impl(AI *ai);
 
 /* 对外入口：管"在建/建好了"两个标志。⚠ 就算中途 OOM 也认"算过了"——
  * 否则每次查询都会重试 39 s（OOM 时 emb 是 NULL，读的人本来就会跳过）。 */
+/* 大图 emb 护栏：acc 需 n×1024×4 字节（565 万节点约 23GB）⇒ 必 OOM。
+ * 默认 200000 节点（小图完全不受影响）；环境变量 AIP_TRAIN_EMB_MAX_NODES 优先，
+ * policy.txt 的 train_emb_max_nodes 可调；0 = 不限制。超限时当作「没有 emb」，
+ * 且不置 emb_deferred（否则 ai_embed_ensure 每次都会重试）。 */
+static inline long ai_embed_node_cap(void) {
+    const char *e = getenv("AIP_TRAIN_EMB_MAX_NODES");
+    if (e && *e) {
+        char *end = NULL;
+        long v = strtol(e, &end, 10);
+        if (end && end != e) return v;
+    }
+    return aip_policy_int("train_emb_max_nodes", 200000);
+}
+
 static inline void ai_embed_build(AI *ai) {
     if (!ai || !ai->pool) return;
+    long cap = ai_embed_node_cap();
+    if (cap > 0 && (long)ai->pool->count > cap) {
+        ai->emb_deferred = 0;
+        ai->emb_ready = 0;
+        ai->emb_building = 0;
+        return;
+    }
     ai->emb_building = 1;
     ai_embed_build_impl(ai);
     ai->emb_building = 0;

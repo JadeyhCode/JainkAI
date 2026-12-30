@@ -651,3 +651,4 @@ aip_server|sh tools/aip_server_check.sh
 aip_exec|sh tools/aip_exec_check.sh
 scale_corpus|sh tools/scale_corpus_check.sh
 scale_knowledge|sh tools/scale_knowledge_check.sh
+c7b2_export|sh tools/c7b2_export_check.sh
