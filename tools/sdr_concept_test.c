@@ -1,4 +1,4 @@
-/* v0.17pre：概念层最小验证（SDR 模式压缩成新符号、去重、容量淘汰）。 */
+/* v0.17a：概念层最小验证（SDR 模式压缩成新符号、去重、容量淘汰）。 */
 #include "../sdr.h"
 #include "../am.h"
 #include "../concepts.h"

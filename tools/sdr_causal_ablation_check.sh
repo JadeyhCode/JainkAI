@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 因果-目标闭环机制消融矩阵
+# v0.17a 因果-目标闭环机制消融矩阵
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_causal_ablation_test

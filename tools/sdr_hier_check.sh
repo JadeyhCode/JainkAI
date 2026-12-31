@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 高频二元组概念级预测（如实记录低于词级）
+# v0.17a 高频二元组概念级预测（如实记录低于词级）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_hier_test

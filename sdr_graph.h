@@ -1,4 +1,4 @@
-/* sdr_graph.h — v0.17pre：把 SDR 概念体系写入 typed graph（可选桥接）。
+/* sdr_graph.h — v0.17a：把 SDR 概念体系写入 typed graph（可选桥接）。
  * 学习主体仍是 sdr.h/am.h/concepts.h；图只是外部记录，便于查询与审计，
  * 不参与学习。必须在 ugraph.h 之后包含。 */
 #ifndef AIP_SDR_GRAPH_H

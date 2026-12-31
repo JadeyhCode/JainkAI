@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 真实文本在线下一词预测（上下文窗口）
+# v0.17a 真实文本在线下一词预测（上下文窗口）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_text_test

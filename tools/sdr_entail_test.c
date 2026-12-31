@@ -1,4 +1,4 @@
-/* v0.17pre：联想蕴含（召回驱动 + 确定性合一校验）。 */
+/* v0.17a：联想蕴含（召回驱动 + 确定性合一校验）。 */
 #include "../sdr_entail.h"
 
 static int fails = 0;

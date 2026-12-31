@@ -1,4 +1,4 @@
-/* v0.17pre：SDR + 稀疏联想记忆最小验证（无神经网络）。
+/* v0.17a：SDR + 稀疏联想记忆最小验证（无神经网络）。
  * 编译：gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -o sdram tools/sdr_am_test.c -lm */
 #include "../sdr.h"
 #include "../am.h"

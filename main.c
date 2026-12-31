@@ -34,7 +34,8 @@
 #include "symtool.h"    /* §6.988 自省/自修改：::sym */
 #include "effect.h"      /* §7.074 P1 效果执行器（schema post 数据） */
 #include "induce.h"      /* §7.085 P3 行为归纳（只建议 + 待证） */
-#include "sdr_cmd.h"     /* v0.17pre：SDR + 联想记忆 */
+#include "sdr_cmd.h"     /* v0.17a：SDR + 联想记忆 */
+#include "aip_server.h"  /* v0.17a：本地 OpenAI 兼容 HTTP 服务 */
 #include "cmp.h"        /* §7.088 P1 比较/时间线（::cmp） */
 #include "path.h"       /* §7.090 类型化路径相似（::pathsim/::pathsig） */
 #include "ir.h"         /* §7.097 P4 IR 边界（::ir，只读） */
@@ -289,6 +290,12 @@ static void reinforce_reply_slots(AI *ai, const char *path, size_t abstraction_i
         }
 
         size_t n = 0;
+        /* 语料行里只有 [原语:对象]/[对话:结束]/[话题:N] 这些已知标记；不含标记、
+         * 也不含中文的行（比如空行/纯 ASCII 调试行）在 reinforce 里不会产生任何
+         * 段（段必须从 [原语:对象] 开始），直接跳过 —— 省掉整份语料的重分词。
+         * 这是**纯跳过**：这些行在下面循环里一个边都不会打。 */
+        if (!strstr(line, "[原语:对象]") && !strstr(line, "[对话:结束]"))
+            continue;
         char **words = ai_tokenize(ai, line, &n);
         if (!words || n == 0) { ai_free_words(words, n); continue; }
 
@@ -426,6 +433,88 @@ static void stabilize_abstractions(AI *ai, size_t max_rounds) {
     }
 }
 
+/* 训练收尾计时（AIP_TRAINDBG=1 才打印；默认关，行为不变）。 */
+static double train_now_s(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0.0;
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+static int train_dbg_on(void) {
+    const char *e = getenv("AIP_TRAINDBG");
+    return e && e[0] == '1';
+}
+
+/* 训练收尾护栏：图太大时跳过抽象形成 / emb（默认 200000 节点；环境变量优先于 policy）。
+ * 为什么：5.65M 节点的知识图做 stabilize_abstractions 要建全图倒排、emb 的 acc 要
+ * n*1024*4 字节（约 23GB）⇒ 必 OOM。小图（model.bin / 100k / 1M / 10M 合成模型
+ * 均约 2k 节点）完全不受影响。0 = 不限制（显式关闭护栏）。 */
+static long aip_train_limit(const char *env, const char *key, long def) {
+    const char *e = getenv(env);
+    if (e && *e) {
+        char *end = NULL;
+        long v = strtol(e, &end, 10);
+        if (end && end != e) return v;
+    }
+    return aip_policy_int(key, def);
+}
+
+/* §7.154 退出释放策略：超大图逐节点 free 要 6 s 以上（5.65M 节点实测），而正常进程
+ * 退出时 OS 会回收内存。这里给小图保留完整释放（换脑/测试/工具语义不变），大图
+ * 跳过逐节点 free；ASan/LSan 下**强制完整释放**（否则泄漏报告会红），
+ * `AIP_FREE_AT_EXIT=1` 也可强制释放。0 = 不限制（永远完整释放）。 */
+static long aip_exit_free_limit(void) {
+    return aip_train_limit("AIP_EXIT_FREE_MAX_NODES", "exit_free_max_nodes", 200000);
+}
+static int aip_exit_free_forced(void) {
+    const char *e = getenv("AIP_FREE_AT_EXIT");
+    if (e && e[0] == '1') return 1;
+#if defined(__SANITIZE_ADDRESS__)
+    return 1;
+#endif
+    return 0;
+}
+
+/* 训练收尾（两条训练路径共用；顺序与 model_io.h 读盘收尾一致）。
+ * 分段计时只在 AIP_TRAINDBG=1 时写 stderr，不改变任何结果。 */
+static void train_finalize(AI *ai, const char *path) {
+    int dbg = train_dbg_on();
+    double t0 = dbg ? train_now_s() : 0.0, t;
+    reinforce_reply_slots(ai, path, 2000);
+    if (dbg) { t = train_now_s(); fprintf(stderr, "[traindbg] reinforce %.3fs\n", t - t0); t0 = t; }
+    rel_names_intern(ai);               /* 关系词先进词池 */
+    relations_load(ai, "relations.txt"); /* 静态关系知识（对话里学的那些在模型里） */
+    relprops_load(ai, "relprops.txt");  /* 谓词代数（数据：传递/对称/逆/继承/谓词同义） */
+    rel_excl_build(ai);                 /* 「独占」由数据量出来 */
+    frames_load(ai, "frames.txt");
+    if (dbg) { t = train_now_s(); fprintf(stderr, "[traindbg] relations+frames %.3fs\n", t - t0); t0 = t; }
+    long abs_cap = aip_train_limit("AIP_TRAIN_ABS_MAX_NODES", "train_abs_max_nodes", 200000);
+    if (abs_cap > 0 && ai->pool && (long)ai->pool->count > abs_cap) {
+        printf("[训练收尾] 符号节点 %zu > 抽象形成上限 %ld，跳过 stabilize_abstractions\n",
+               ai->pool->count, abs_cap);
+    } else {
+        stabilize_abstractions(ai, 2000);   /* 最后一个会造词/加边的步骤 */
+    }
+    if (dbg) { t = train_now_s(); fprintf(stderr, "[traindbg] abstractions %.3fs (n=%zu)\n", t - t0, ai->n_abstractions); t0 = t; }
+    /* ⚠ 三个派生层（emb / 槽类 / idf）必须排在**所有改图的步骤之后**，
+     *   而且与 model_io.h 的装载收尾顺序完全一致 —— 它们都是「从最终的图现算」。
+     *   早算一步 = 算在旧的图上：存盘存的是最终的图，读盘时又按最终的图重算，
+     *   两边的派生层就不一样了。
+     *   ① idf 还额外按当时的 pool->count 分配数组，早算会让后造的词越界读堆内存
+     *      （拿到地址相关的垃圾浮点 → 联想链都不一样，实测差 50 个词）；
+     *   ② emb 早算的症状更隐蔽：词池逐字节相同，但 810 个符号节点的 emb 不同。 */
+    long emb_cap = aip_train_limit("AIP_TRAIN_EMB_MAX_NODES", "train_emb_max_nodes", 200000);
+    if (emb_cap > 0 && ai->pool && (long)ai->pool->count > emb_cap) {
+        ai->emb_deferred = 0; ai->emb_ready = 0; ai->emb_building = 0;
+        printf("[训练收尾] 符号节点 %zu > emb 上限 %ld，跳过 emb\n", ai->pool->count, emb_cap);
+    } else {
+        ai_embed_build(ai);           /* 分布式表示：从最终的图现算一遍 */
+    }
+    if (dbg) { t = train_now_s(); fprintf(stderr, "[traindbg] emb %.3fs\n", t - t0); t0 = t; }
+    ai_slots_build(ai);
+    ai_idf_rebuild(ai);
+    if (dbg) { t = train_now_s(); fprintf(stderr, "[traindbg] slots+idf %.3fs\n", t - t0); }
+}
+
 /* 用整份语料训练。返回成功读入的行数。 */
 static size_t train_on_corpus(AI *ai, const char *path) {
     FILE *f = fopen(path, "r");
@@ -438,23 +527,7 @@ static size_t train_on_corpus(AI *ai, const char *path) {
         if (line[0]) { learn_primitive_line(ai, line); n++; }
     }
     fclose(f);
-    reinforce_reply_slots(ai, path, 2000);
-    rel_names_intern(ai);               /* 关系词先进词池 */
-    relations_load(ai, "relations.txt"); /* 静态关系知识（对话里学的那些在模型里） */
-    relprops_load(ai, "relprops.txt");  /* 谓词代数（数据：传递/对称/逆/继承/谓词同义） */
-    rel_excl_build(ai);                 /* 「独占」由数据量出来 */
-    frames_load(ai, "frames.txt");
-    stabilize_abstractions(ai, 2000);   /* 最后一个会造词/加边的步骤 */
-    /* ⚠ 三个派生层（emb / 槽类 / idf）必须排在**所有改图的步骤之后**，
-     *   而且与 model_io.h 的装载收尾顺序完全一致 —— 它们都是「从最终的图现算」。
-     *   早算一步 = 算在旧的图上：存盘存的是最终的图，读盘时又按最终的图重算，
-     *   两边的派生层就不一样了。
-     *   ① idf 还额外按当时的 pool->count 分配数组，早算会让后造的词越界读堆内存
-     *      （拿到地址相关的垃圾浮点 → 联想链都不一样，实测差 50 个词）；
-     *   ② emb 早算的症状更隐蔽：词池逐字节相同，但 810 个符号节点的 emb 不同。 */
-    ai_embed_build(ai);           /* 分布式表示：从最终的图现算一遍 */
-    ai_slots_build(ai);
-    ai_idf_rebuild(ai);
+    train_finalize(ai, path);
     printf("[预训练: %zu 行]\n", n);
     return n;
 }
@@ -519,23 +592,7 @@ static void train_corpus_batch(AI *ai, const char *path, size_t interval) {
         }
     }
     fclose(f);
-    reinforce_reply_slots(ai, path, 2000);
-    rel_names_intern(ai);               /* 关系词先进词池 */
-    relations_load(ai, "relations.txt"); /* 静态关系知识（对话里学的那些在模型里） */
-    relprops_load(ai, "relprops.txt");  /* 谓词代数（数据：传递/对称/逆/继承/谓词同义） */
-    rel_excl_build(ai);                 /* 「独占」由数据量出来 */
-    frames_load(ai, "frames.txt");
-    stabilize_abstractions(ai, 2000);   /* 最后一个会造词/加边的步骤 */
-    /* ⚠ 三个派生层（emb / 槽类 / idf）必须排在**所有改图的步骤之后**，
-     *   而且与 model_io.h 的装载收尾顺序完全一致 —— 它们都是「从最终的图现算」。
-     *   早算一步 = 算在旧的图上：存盘存的是最终的图，读盘时又按最终的图重算，
-     *   两边的派生层就不一样了。
-     *   ① idf 还额外按当时的 pool->count 分配数组，早算会让后造的词越界读堆内存
-     *      （拿到地址相关的垃圾浮点 → 联想链都不一样，实测差 50 个词）；
-     *   ② emb 早算的症状更隐蔽：词池逐字节相同，但 810 个符号节点的 emb 不同。 */
-    ai_embed_build(ai);           /* 分布式表示：从最终的图现算一遍 */
-    ai_slots_build(ai);
-    ai_idf_rebuild(ai);
+    train_finalize(ai, path);
     printf("[批量训练: %zu 行；睡眠回放 %zu 次，抽象 %zu 个]\n",
            n, ai->n_sleeps, ai->n_abstractions);
 }
@@ -931,7 +988,7 @@ static const CmdDef CMDS[] = {
     { "glearn", NULL, 1, "基本",
       "v0.11c/v0.16c 规则归纳与主动学习：induce|curve|cv|tohorn|revise <谓词> | + f1,f2 ; - f1 [|| 留出]；active new|compose|name|head|derive|extract|teach|ask|plan|discover|invent|predict|auto|cautious|adapt|compare|transfer|save|load|drop|export；无一致假设返回 unknown；AIP_NOLEARN=1 消融", CMD_GLEARN },
     { "sdr", NULL, 1, "基本",
-      "v0.17pre 稀疏分布式联想记忆：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | logic <rule|fact|derive|findall|induce|check|list|stats> | logicsave|logicload <文件> | entail <learn|derive|list|stats> | discover <observe|build|verify|list|concepts|stats> | dynamics <learn|predict|stats> | causal <init|observe|do|next|check|stats> | plan <init|learn|goal|stats> | lang <teach|list|say> | decay | stats；逻辑为核心、语言为输出层；无神经网络", CMD_GSDR },
+      "v0.17a 稀疏分布式联想记忆：encode <词> | bind <a> <b> | learn <a> <b> | recall <a> | concepts | concept <i> | logic <rule|fact|derive|findall|induce|check|list|stats> | logicsave|logicload <文件> | entail <learn|derive|list|stats> | discover <observe|build|verify|list|concepts|stats> | dynamics <learn|predict|stats> | causal <init|observe|do|next|check|stats> | plan <init|learn|goal|stats> | mediate <init|learn|nested|decomp|stats> | macro2 <init|traj|prune|goal|stats> | obj | drive | social | ref | auto | drift | sym | lang <teach|list|say> | decay | stats | config；逻辑为核心、语言为输出层；无神经网络", CMD_GSDR },
     { "gres", NULL, 1, "基本",
       "v0.11b 一阶二元归结：prove <goal> | <clause> ; ...；AIP_NORES=1 消融", CMD_GRES },
     { "gsld", NULL, 1, "基本",
@@ -1330,6 +1387,8 @@ static const CmdDef CMDS[] = {
       "带参数：按共现学一句普通文本（老行为）", CMD_LEARN },
     { "ingest", "<相对路径>", CARG_REQ, "基本",
       "**批量导入三元组**：每行 `主体<TAB>关系<TAB>客体`（客体里可以有空格/括号 ⇒ 代码片段能整段进图）；"
+      "`::ingest --esc <文件>`（或 AIP_INGEST_ESC=1）按显式转义解码行尾反斜杠（偶数=字面量，奇数=续行）；"
+      "`::ingest --records <文件>` 吃 NUL 分隔的逻辑记录（`c7b2dump --records` 导出，多行代码换行原样保留）；"
       "`#` 开头是注释。跑完报：写进去 / 重复 / 坏行 / 新造词 / 新关系。\n"
       "为什么要它：扩图到 10⁵–10⁶ 条边时，一条一条 `::teach` 是 O(n) 次交互；这是同一条写入路径的批处理", CMD_INGEST },
     { "teach", "<主语> <关系词> <宾语>", CARG_REQ, "基本",
@@ -1485,6 +1544,9 @@ static const UsageDef USAGE[] = {
     { "AIPoject <语料> --batch",              "批量训练（每 --interval 行做一次巩固，默认 200）" },
     { "AIPoject <语料> --save <文件>",        "训练后把快照存到指定路径" },
     { "AIPoject --model <文件>",              "启动时从指定模型文件加载" },
+    { "AIPoject --sdr-<参数> <值>",           "自主发现智能体启动参数（exp-depth|exp-states|exp-hypotheses|exp-actions|exp-log|exp-samples|exp-pool|exp-candidates|ongoing-versions|ongoing-belief|ongoing-recent|ongoing-log|ongoing-threshold|transfer-skills|transfer-preds）" },
+    { "AIPoject --serve <端口>",               "启动本地 OpenAI 兼容 HTTP 服务（127.0.0.1）：/v1/models、/v1/chat/completions、/v1/files、/v1/tools/execute、/v1/agent/run" },
+    { "AIPoject --serve <端口> --exec",         "允许服务端真实执行器（shell / write_file / compile，沙箱目录 _t/srv_exec，默认关）" },
     { "AIPoject -h | --help",                 "只打印这份帮助就退出" },
     { NULL, NULL }
 };
@@ -4640,6 +4702,45 @@ static void der_concept_id_hook(const Token *t, uint32_t *cid, uint32_t *lex) {
     if (lex) *lex = t ? lexeme_of_token((Token *)t) : 0;
 }
 
+/* 处理 ::ingest 的一条**逻辑记录**（主体<TAB>关系<TAB>客体，可含换行）。 */
+static void aip_ingest_record(AI *br, char *line,
+                              size_t *n_ok, size_t *n_dup, size_t *n_bad) {
+    if (!line || !line[0] || line[0] == '#') return;
+    char *t1 = strchr(line, '\t');
+    if (!t1) { (*n_bad)++; return; }
+    *t1++ = 0;
+    char *t2 = strchr(t1, '\t');
+    if (!t2) { (*n_bad)++; return; }
+    *t2++ = 0;
+    if (!line[0] || !t1[0] || !t2[0]) { (*n_bad)++; return; }
+    RelId rid = rel_id_of(br, t1, 1);
+    if (rid == 0) { (*n_bad)++; return; }
+    Token *ta = pool_token_intern(br->pool, line);
+    Token *tb = pool_token_intern(br->pool, t2);
+    if (!ta || !tb) { (*n_bad)++; return; }
+    int w = ai_write_rel(br, ta, tb, rid, 0, AI_WSRC_RELATION);
+    if (w != 0) { (*n_dup)++; return; }
+    (*n_ok)++;
+}
+
+/* 装好一份读盘的脑：把只存在于 main 侧的钩子/派生视图补齐。
+ * 启动加载、::load、::brain new、::fork 共用 —— 少补一个钩子，换了脑之后就会
+ * 「模型在但工具/好奇心/单位表/说法层全丢」。schema 图装载仍由启动路径单独做
+ * （::load 以前就没做，保持原行为）。 */
+static void brain_install_loaded(AI *m) {
+    if (!m) return;
+    /* §8.9 旧档词节点→concept/lexeme 迁移视图；§7.154 大图按需（见 concept.h） */
+    concept_scan_all_if_needed(m->pool);
+    utter_restore(m->pool);                 /* §9.3 话语标记重建 */
+    m->rel_verify_hook = aip_rel_verify;    /* §6.248 */
+    m->tool_hook = toolcall_hook;           /* §6.993 */
+    m->curious_hook = aip_curious_hook;     /* §6.995 */
+    aip_shell_mirror_lead(m);               /* §6.515 外壳边重建（默认关时是空操作） */
+    unit_apply_graph(m);                    /* §6.800 单位系数从图里补 */
+    aip_graph_patterns_merge(m);            /* §6.805 说法层从图里补 */
+    rel_schema_seed_excl(m);                /* §7.073 换脑之后按 schema 回填独占声明 */
+}
+
 int main(int argc, char **argv) {
     /* §6.169 一进来报版本（唯一出处：ai.h 的 `AIP_VERSION`；不是存档格式版本）。 */
     printf("[TlndebrSeek v%s · 白箱 AI 内核（C11）]\n", AIP_VERSION);
@@ -4653,16 +4754,36 @@ int main(int argc, char **argv) {
     const char *corpus = NULL;
     const char *model_path = DEFAULT_MODEL;
     const char *save_after_train = NULL;
+    int    model_explicit = 0;
     int    batch = 0;
     size_t interval = 200;
+    int    serve_port = 0;
+    int    serve_exec = 0;
 
     for (int i = 1; i < argc; ++i) {
-        if (strcmp(argv[i], "--model") == 0 && i + 1 < argc) { model_path = argv[++i]; continue; }
+        if (strcmp(argv[i], "--model") == 0 && i + 1 < argc) { model_path = argv[++i]; model_explicit = 1; continue; }
         if (strcmp(argv[i], "--save") == 0 && i + 1 < argc) { save_after_train = argv[++i]; continue; }
         if (strcmp(argv[i], "--batch") == 0) { batch = 1; continue; }
         if (strcmp(argv[i], "--interval") == 0 && i + 1 < argc) {
             long v = strtol(argv[++i], NULL, 10);
             if (v > 0) interval = (size_t)v;
+            continue;
+        }
+        if (strncmp(argv[i], "--sdr", 5) == 0) {
+            if (i + 1 >= argc) { fprintf(stderr, "[sdr] %s 需要值\n", argv[i]); return 1; }
+            const char *flag = argv[i];
+            const char *val = argv[++i];
+            int rc = sdr_config_parse_flag(sdr_config(), flag, val);
+            if (rc == 0) { fprintf(stderr, "[sdr] 未知启动参数：%s\n", flag); return 1; }
+            if (rc < 0) { fprintf(stderr, "[sdr] 启动参数值非法：%s %s\n", flag, val); return 1; }
+            continue;
+        }
+        if (strcmp(argv[i], "--serve") == 0 && i + 1 < argc) {
+            serve_port = atoi(argv[++i]);
+            continue;
+        }
+        if (strcmp(argv[i], "--exec") == 0) {
+            serve_exec = 1;
             continue;
         }
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) { cmd_help(); return 0; }
@@ -4683,9 +4804,28 @@ int main(int argc, char **argv) {
     /* §6.571 初始脑就是 #0（`::brain new` 之后可以并存多个） */
     g_brains[0] = a; g_nbrains = 1; g_curbrain = 0;
 
-    /* 1) 给了语料 → 先训练 */
+    /* 1) 给了语料 → 先训练。
+     * **显式 `--model` + 语料 = 从该模型继续训练**（原来 corpus 分支总是从
+     * ai_new() 新脑开始，显式 `--model` 被静默忽略 ⇒ 知识灌图模型没法接着训练语言）。
+     * 默认（没传 --model）+ 语料 行为完全不变：仍从空白脑训练。 */
     size_t trained = 0;
     if (corpus) {
+        if (model_explicit) {
+            if (!file_exists(model_path)) {
+                fprintf(stderr, "[继续训练] 模型不存在：%s\n", model_path);
+                return 1;
+            }
+            AI *m = ai_load_file(model_path);
+            if (!m) {
+                fprintf(stderr, "[继续训练] 模型加载失败（格式不认识或内容损坏）：%s\n", model_path);
+                return 1;
+            }
+            brain_parts_release(a);
+            ai_free(a->brain);
+            a->brain = m;
+            brain_install_loaded(m);
+            printf("[继续训练] 已加载模型 %s，从它继续训练 %s\n", model_path, corpus);
+        }
         if (batch) train_corpus_batch(a->brain, corpus, interval);
         else       trained = train_on_corpus(a->brain, corpus);
     }
@@ -4698,19 +4838,8 @@ int main(int argc, char **argv) {
         if (m) {
             ai_free(a->brain);
             a->brain = m;
-            concept_scan_all(a->brain->pool);              /* §8.9 旧档词节点→concept/lexeme 迁移视图 */
-            utter_restore(a->brain->pool);                  /* §9.3 话语标记重建 */
-            a->brain->rel_verify_hook = aip_rel_verify;    /* §6.248 */
-            a->brain->tool_hook = toolcall_hook;           /* §6.993 装好模型后也要装上 */
-            a->brain->curious_hook = aip_curious_hook;     /* §6.995 */
-            /* §6.515 换了新池子之后要重新镜像（外壳边建在旧池子上；默认关时这里是空操作） */
-            aip_shell_mirror_lead(a->brain);
-            /* §6.800/§6.805 模型装好之后：单位系数、说法层四张表都从图里补一遍
-             * （第一次 patterns_load 时池子是空的，只有在这里补才拿得到图上的东西） */
-            unit_apply_graph(a->brain);
-            aip_graph_patterns_merge(a->brain);
+            brain_install_loaded(m);
             loaded = 1;
-            rel_schema_seed_excl(a->brain);   /* §7.073：换脑之后按 schema 回填独占声明 */
             printf("[已加载模型 %s]\n", model_path);
             if (!getenv("AIP_NOSCHEMA") || strcmp(getenv("AIP_NOSCHEMA"), "1")) {
                 if (schema_graph_present(m)) {
@@ -4765,6 +4894,17 @@ int main(int argc, char **argv) {
 
     ai_stats(a->brain);
     if (trained) printf("[本次训练 %zu 行；'::save' 保存模型]\n", trained);
+    if (serve_port > 0) {
+        AipServer srv;
+        memset(&srv, 0, sizeof srv);
+        srv.agent = a;
+        srv.ai = a->brain;
+        srv.port = serve_port;
+        aip_exec_init(&srv.exec, "_t/srv_exec", 10, 512, serve_exec);
+        snprintf(srv.model_name, sizeof srv.model_name, "tlndbcompleter-%s", AIP_VERSION);
+        int rc = aipsrv_run(&srv);
+        return rc == 0 ? 0 : 1;
+    }
     printf("(Ctrl-D 退出，'::help' 看命令，'::save 文件' 保存模型)\n\n");
 
     int want_quit = 0;
@@ -6019,9 +6159,7 @@ int main(int argc, char **argv) {
                                 else {
                                     ai_free(nb->brain);
                                     nb->brain = m2;
-                                    concept_scan_all(nb->brain->pool);   /* §8.9 */
-                                    nb->brain->rel_verify_hook = aip_rel_verify;
-                                    aip_shell_mirror_lead(nb->brain);
+                                    brain_install_loaded(m2);
                                     printf("[多脑] 从 %s 读了一份\n", arg);
                                 }
                             }
@@ -6053,8 +6191,7 @@ int main(int argc, char **argv) {
                                 else {
                                     ai_free(nb->brain);
                                     nb->brain = m2;
-                                    nb->brain->rel_verify_hook = aip_rel_verify;
-                                    aip_shell_mirror_lead(nb->brain);
+                                    brain_install_loaded(m2);
                                     /* §6.804 emb 惰性：fork 的语义是"共享底层 emb"，
                                      * 这里显式建一次（用户显式动作，代价可接受）；不建就共享到 0 个词。 */
                                     ai_embed_build(parent);   /* 源要有 emb；dst 未建也能直接共享 */
@@ -6870,14 +7007,7 @@ int main(int argc, char **argv) {
                     brain_parts_release(a);   /* §6.600 旧脑的 parts 上下文先关掉（否则悬垂） */
                     ai_free(a->brain);
                     a->brain = m;
-                    concept_scan_all(a->brain->pool);      /* §8.9 ::load 也建立迁移视图 */
-                    utter_restore(a->brain->pool);        /* §9.3 话语标记重建 */
-                    m->rel_verify_hook = aip_rel_verify;   /* §6.248 */
-                    /* §6.520 `::load` 也会换脑子 ⇒ 外壳镜像要**重新做一次**
-                     * （§6.518 只在启动加载时做过；套件里大量用 `::load`，于是镜像全丢了） */
-                    aip_shell_mirror_lead(a->brain);
-                    unit_apply_graph(a->brain);     /* §6.800 换了脑子 ⇒ 单位表跟着换（图里的值优先） */
-                    aip_graph_patterns_merge(a->brain);   /* §6.805 说法层也从新脑子补 */
+                    brain_install_loaded(m);   /* §6.520 换脑：钩子/迁移视图/外壳/单位/说法层/独占声明 */
                     printf("[已加载模型 %s]\n", path);
                     ai_stats(a->brain);
                 } else {
@@ -11838,56 +11968,128 @@ int main(int argc, char **argv) {
                  * 客体允许含空格（代码片段必须允许），所以分隔符必须是 TAB 而不是空格。 */
                 const char *path = (cmd[6] == ' ') ? cmd + 7 : NULL;
                 while (path && *path == ' ') path++;
+                int cmd_esc = 0;
+                if (path && !strncmp(path, "--esc", 5) && (path[5] == ' ' || path[5] == 0)) {
+                    cmd_esc = 1; path += 5; while (*path == ' ') path++;
+                }
+                /* `::ingest --records <文件>`：NUL 分隔的逻辑记录（`--keep-code` 导出用） */
+                int cmd_nul = 0;
+                if (path && !strncmp(path, "--records", 9) && (path[9] == ' ' || path[9] == 0)) {
+                    cmd_nul = 1; path += 9; while (*path == ' ') path++;
+                    cmd_esc = 1;
+                }
                 if (!path || !*path) { printf("[用法] ::ingest <相对路径>（每行：主体<TAB>关系<TAB>客体）\n"); continue; }
                 if (!a->brain) { printf("[导入] 没有脑子\n"); continue; }
                 FILE *in = fopen(path, "rb");
                 if (!in) { printf("[导入] 读不开 %s\n", path); continue; }
+                /* `AIP_INGEST_ESC=1`（或 `::ingest --esc <文件>`）：
+                 * 行尾连续 k 个 `\` 里，偶数个=字面量（每两个还原成一个），奇数个=去掉 1 个后续行；
+                 * 默认关（保持老行为：任意一个尾 `\` 都当续行，兼容旧三元组）。
+                 * 为什么要 opt-in：旧规则会把代码里合法的行尾 `\`（如宏续行）吃掉下一行；
+                 * 显式规则才能让 `c7b2dump --records` 无损往返。 */
+                const char *escenv = getenv("AIP_INGEST_ESC");
+                int esc_mode = (escenv && escenv[0] == '1') || cmd_esc;
                 size_t n_ok = 0, n_dup = 0, n_bad = 0, n_newtok = 0, n_newrel = 0;
                 size_t tok0 = a->brain->pool->count, rel0 = a->brain->dynrel_n;
                 char *line = NULL;
                 size_t lcap = 0;
                 ssize_t got;
+                char *rec = NULL;
+                size_t rlen = 0, rcap = 0;
+                if (cmd_nul) {
+                    /* NUL 分隔：一条记录可能跨多行（代码里的换行原样保留，不靠 `\` 续行）。 */
+                    size_t nr = 0;
+                    int ch;
+                    while ((ch = fgetc(in)) != EOF) {
+                        if (ch == 0) {
+                            if (nr) {
+                                if (rlen + nr + 1 > rcap) {
+                                    size_t need = rlen + nr + 1;
+                                    char *p = (char *)realloc(rec, need);
+                                    if (!p) { n_bad++; break; }
+                                    rec = p; rcap = need;
+                                }
+                                memcpy(rec + rlen, line, nr);
+                                rlen += nr;
+                                rec[rlen] = 0;
+                            }
+                            aip_ingest_record(a->brain, rec, &n_ok, &n_dup, &n_bad);
+                            rlen = 0; nr = 0;
+                        } else {
+                            if (nr + 2 > lcap) {
+                                size_t nc = lcap ? lcap * 2 : 4096;
+                                char *p = (char *)realloc(line, nc);
+                                if (!p) { n_bad++; break; }
+                                line = p; lcap = nc;
+                            }
+                            line[nr++] = (char)ch;
+                        }
+                    }
+                    if (rlen || nr) {
+                        if (rlen + nr + 1 > rcap) {
+                            char *p = (char *)realloc(rec, rlen + nr + 1);
+                            if (p) { rec = p; rcap = rlen + nr + 1; }
+                        }
+                        if (rlen + nr + 1 <= rcap) {
+                            memcpy(rec + rlen, line, nr);
+                            rlen += nr;
+                            rec[rlen] = 0;
+                        }
+                        aip_ingest_record(a->brain, rec, &n_ok, &n_dup, &n_bad);
+                    }
+                    free(rec); free(line); fclose(in);
+                    goto ingest_done;
+                }
                 while ((got = getline(&line, &lcap, in)) > 0) {
                     while (got > 0 && (line[got - 1] == '\n' || line[got - 1] == '\r')) line[--got] = 0;
-                    /* §6.699 **续行**：行尾一个 `\` ⇒ 和下一行拼起来（中间补一个换行）。
-                     * 代码片段是多行的，而记录是"一行一条" —— 没有续行就只能把代码压成一行，
-                     * 或者往字符串里塞转义（两种都容易写错；实测把 `'\n'` 转没了）。 */
-                    while (got > 0 && line[got - 1] == '\\') {
-                        line[got - 1] = '\n';
-                        char *more = NULL;
-                        size_t mcap = 0;
-                        ssize_t g2 = getline(&more, &mcap, in);
-                        if (g2 <= 0) { free(more); break; }
-                        while (g2 > 0 && (more[g2 - 1] == '\n' || more[g2 - 1] == '\r')) more[--g2] = 0;
-                        size_t need = (size_t)got + (size_t)g2 + 2;
-                        if (need > lcap) {
-                            char *nl = (char *)realloc(line, need);
-                            if (!nl) { free(more); n_bad++; break; }
-                            line = nl; lcap = need;
+                    if (!esc_mode) {
+                        /* 默认：保持旧行为 —— 行尾只要有一个 `\` 就吃掉下一行（可连续多行）。 */
+                        while (got > 0 && line[got - 1] == '\\') {
+                            line[got - 1] = '\n';
+                            char *more = NULL;
+                            size_t mcap = 0;
+                            ssize_t g2 = getline(&more, &mcap, in);
+                            if (g2 <= 0) { free(more); break; }
+                            while (g2 > 0 && (more[g2 - 1] == '\n' || more[g2 - 1] == '\r')) more[--g2] = 0;
+                            size_t need = (size_t)got + (size_t)g2 + 2;
+                            if (need > lcap) {
+                                char *nl = (char *)realloc(line, need);
+                                if (!nl) { free(more); n_bad++; break; }
+                                line = nl; lcap = need;
+                            }
+                            memcpy(line + got, more, (size_t)g2 + 1);
+                            got += g2;
+                            free(more);
                         }
-                        memcpy(line + got, more, (size_t)g2 + 1);
-                        got += g2;
-                        free(more);
+                        aip_ingest_record(a->brain, line, &n_ok, &n_dup, &n_bad);
+                        continue;
                     }
-                    if (got == 0 || line[0] == '#') continue;
-                    char *t1 = strchr(line, '\t');
-                    if (!t1) { n_bad++; continue; }
-                    *t1++ = 0;
-                    char *t2 = strchr(t1, '\t');
-                    if (!t2) { n_bad++; continue; }
-                    *t2++ = 0;
-                    if (!line[0] || !t1[0] || !t2[0]) { n_bad++; continue; }
-                    RelId rid = rel_id_of(a->brain, t1, 1);
-                    if (rid == 0) { n_bad++; continue; }
-                    Token *ta = pool_token_intern(a->brain->pool, line);
-                    Token *tb = pool_token_intern(a->brain->pool, t2);
-                    if (!ta || !tb) { n_bad++; continue; }
-                    int w = ai_write_rel(a->brain, ta, tb, rid, 0, AI_WSRC_RELATION);
-                    if (w != 0) { n_dup++; continue; }
-                    n_ok++;
+                    /* 显式转义：连续 k 个尾 `\`，偶数=字面量（每两个还原成一个），奇数=续行。 */
+                    size_t k = 0;
+                    while (k < (size_t)got && line[got - 1 - (ssize_t)k] == '\\') k++;
+                    got -= (ssize_t)k;
+                    for (size_t q = 0; q < k / 2; ++q) line[got++] = '\\';
+                    int cont = (int)(k & 1);
+                    if (cont) line[got++] = '\n';
+                    size_t need = rlen + (size_t)got + 2;
+                    if (need > rcap) {
+                        char *nr = (char *)realloc(rec, need);
+                        if (!nr) { n_bad++; break; }
+                        rec = nr; rcap = need;
+                    }
+                    memcpy(rec + rlen, line, (size_t)got);
+                    rlen += (size_t)got;
+                    rec[rlen] = 0;
+                    if (!cont) {
+                        aip_ingest_record(a->brain, rec, &n_ok, &n_dup, &n_bad);
+                        rlen = 0;
+                    }
                 }
+                if (rlen) aip_ingest_record(a->brain, rec, &n_ok, &n_dup, &n_bad);
+                free(rec);
                 free(line);
                 fclose(in);
+              ingest_done:
                 n_newtok = a->brain->pool->count - tok0;
                 n_newrel = a->brain->dynrel_n - rel0;
                 a->brain->n_rel_learned += n_ok;
@@ -12160,9 +12362,26 @@ int main(int argc, char **argv) {
             g_brains[i]->parts = NULL;
         }
     }
-    for (size_t i = 0; i < g_nbrains; ++i) {
-        if (g_brains[i]) { agent_free(g_brains[i]); g_brains[i] = NULL; }
+    /* §7.154 大图正常退出时跳过逐节点释放（OS 回收内存；5.65M 节点实测 6 s+）。
+     * 只有**正常退出**才走这里（所有输出已完成）；ASan/LSan 或 AIP_FREE_AT_EXIT=1
+     * 强制完整释放。小图阈值内仍逐节点释放，行为不变。 */
+    {
+        long cap = aip_exit_free_limit();
+        int skip = 0;
+        if (!aip_exit_free_forced() && cap > 0) {
+            for (size_t i = 0; i < g_nbrains; ++i)
+                if (g_brains[i] && g_brains[i]->brain && g_brains[i]->brain->pool &&
+                    (long)g_brains[i]->brain->pool->count > cap) skip = 1;
+        }
+        if (skip) {
+            for (size_t i = 0; i < g_nbrains; ++i) g_brains[i] = NULL;
+            if (g_nbrains) a = NULL;
+        } else {
+            for (size_t i = 0; i < g_nbrains; ++i) {
+                if (g_brains[i]) { agent_free(g_brains[i]); g_brains[i] = NULL; }
+            }
+            if (!g_nbrains) agent_free(a);
+        }
     }
-    if (!g_nbrains) agent_free(a);
     return 0;
 }

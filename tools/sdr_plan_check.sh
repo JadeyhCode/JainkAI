@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre M2：从在线交互自学动作模型并做多步目标规划
+# v0.17a M2：从在线交互自学动作模型并做多步目标规划
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_plan_test

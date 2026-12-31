@@ -20,7 +20,7 @@
  * ⚠ 它**不是**存档格式版本：二进制兼容看 `model_io.h` 的 `MODEL_VERSION`（现在是 v13），
  * 两个别混（一个是"哪一版程序"，一个是"哪一版文件格式"）。 */
 #ifndef AIP_VERSION
-#define AIP_VERSION "0.09i"
+#define AIP_VERSION "0.17a"
 #endif
 
 #include "token.h"
@@ -2303,6 +2303,39 @@ static inline int ai_in_lexicon(const char *w) {
     return 0;
 }
 
+/* ai_in_lexicon 的 O(1) 版本：固定词表 483 个词，按「首字节 + 长度」建一张
+ * 一次性哈希表（首次调用时建，只读；与线性扫描逐项等价 —— 命中/不命中结果一样）。
+ * 分词热路径每个候选多字词都要查一次词表，线性扫描 483 次是训练/收尾的大头
+ * （实测 100k 语料 reinforce 12s 里 10s 是分词，分词里大半是这张表的线性扫）。 */
+#define AI_LEX_HASH_SZ 2048
+static inline int ai_in_lexicon_fast(const char *w) {
+    static AIP_TLS int built = 0;
+    static AIP_TLS uint16_t slot[AI_LEX_HASH_SZ];
+    if (!built) {
+        for (size_t i = 0; i < AI_LEX_HASH_SZ; ++i) slot[i] = 0;
+        for (size_t i = 0; AI_LEXICON[i]; ++i) {
+            uint32_t h = 2166136261u;
+            for (const unsigned char *q = (const unsigned char *)AI_LEXICON[i]; *q; ++q) {
+                h ^= *q; h *= 16777619u;
+            }
+            size_t at = h & (AI_LEX_HASH_SZ - 1);
+            while (slot[at]) at = (at + 1) & (AI_LEX_HASH_SZ - 1);
+            slot[at] = (uint16_t)(i + 1);
+        }
+        built = 1;
+    }
+    uint32_t h = 2166136261u;
+    for (const unsigned char *q = (const unsigned char *)w; *q; ++q) {
+        h ^= *q; h *= 16777619u;
+    }
+    size_t at = h & (AI_LEX_HASH_SZ - 1);
+    while (slot[at]) {
+        if (strcmp(AI_LEXICON[slot[at] - 1], w) == 0) return 1;
+        at = (at + 1) & (AI_LEX_HASH_SZ - 1);
+    }
+    return 0;
+}
+
 /* 扩展词表（`lexicon.txt`）里有没有这个词 —— 一行一个，`#` 开头是注释 */
 /* 懒加载（⚠ `ai_load_file` **不走 `ai_new()`** —— 它自己铺一遍常量默认值，
  * 所以装载只写在 `ai_new` 里的话，读盘路径永远读不到词表文件。§6.84 实测踩到）。
@@ -2385,7 +2418,7 @@ static inline size_t ai_match_word(const AI *ai, const unsigned char *p, size_t 
         char buf[32];
         if (l >= sizeof buf) continue;
         memcpy(buf, p, l); buf[l] = 0;
-        if (ai_in_lexicon(buf) || pool_find(ai->pool, buf) || ai_lex_extra_has(ai, buf)) {
+        if (ai_in_lexicon_fast(buf) || pool_find(ai->pool, buf) || ai_lex_extra_has(ai, buf)) {
             best = l; break;
         }
     }
@@ -3272,8 +3305,29 @@ static inline void ai_embed_build_impl(AI *ai);
 
 /* 对外入口：管"在建/建好了"两个标志。⚠ 就算中途 OOM 也认"算过了"——
  * 否则每次查询都会重试 39 s（OOM 时 emb 是 NULL，读的人本来就会跳过）。 */
+/* 大图 emb 护栏：acc 需 n×1024×4 字节（565 万节点约 23GB）⇒ 必 OOM。
+ * 默认 200000 节点（小图完全不受影响）；环境变量 AIP_TRAIN_EMB_MAX_NODES 优先，
+ * policy.txt 的 train_emb_max_nodes 可调；0 = 不限制。超限时当作「没有 emb」，
+ * 且不置 emb_deferred（否则 ai_embed_ensure 每次都会重试）。 */
+static inline long ai_embed_node_cap(void) {
+    const char *e = getenv("AIP_TRAIN_EMB_MAX_NODES");
+    if (e && *e) {
+        char *end = NULL;
+        long v = strtol(e, &end, 10);
+        if (end && end != e) return v;
+    }
+    return aip_policy_int("train_emb_max_nodes", 200000);
+}
+
 static inline void ai_embed_build(AI *ai) {
     if (!ai || !ai->pool) return;
+    long cap = ai_embed_node_cap();
+    if (cap > 0 && (long)ai->pool->count > cap) {
+        ai->emb_deferred = 0;
+        ai->emb_ready = 0;
+        ai->emb_building = 0;
+        return;
+    }
     ai->emb_building = 1;
     ai_embed_build_impl(ai);
     ai->emb_building = 0;
@@ -4633,8 +4687,17 @@ static inline void ai_form_abstractions_slice(AI *ai, size_t from, size_t to,
     uint32_t *in_src = (uint32_t *)malloc((ecount + 1) * sizeof *in_src);
     uint8_t  *seen   = (uint8_t *)calloc(n + 1, 1);
     uint32_t *cand   = (uint32_t *)malloc((n + 1) * sizeof *cand);
-    if (!in_off || !in_src || !seen || !cand || ecount == 0) {
-        free(in_off); free(in_src); free(seen); free(cand);
+    /* 每个候选 b 与 a 的共享邻居计数（按 a 的每条边计一次，和 ai_jaccard 的
+     * 计法逐项一致）。这样每个候选只算一次 O(1) 的 jaccard，不再 O(deg(a)·deg(b))。 */
+    uint32_t *inter  = (uint32_t *)calloc(n + 1, sizeof *inter);
+    /* in_src 里同一个 t 对同一个 m 可能出现多次（b 有重复边时）。ai_jaccard 对
+     * a 的每条边只计一次，所以这里用「全局递增 stamp」给每条 a 边打戳，保证
+     * 同一个 (a 边, t) 只计一次；不同 a 边（哪怕 main 相同）各自计一次，与
+     * ai_jaccard 的逐项计数一致。 */
+    uint32_t *last_stamp = (uint32_t *)calloc(n + 1, sizeof *last_stamp);
+    uint32_t stamp = 0;
+    if (!in_off || !in_src || !seen || !cand || !inter || !last_stamp || ecount == 0) {
+        free(in_off); free(in_src); free(seen); free(cand); free(inter); free(last_stamp);
         if (ecount == 0) return;
     }
     for (size_t i = 0; i < n; ++i) {
@@ -4669,15 +4732,23 @@ static inline void ai_form_abstractions_slice(AI *ai, size_t from, size_t to,
         Token *a = p->tokens[i];
         if (a->is_garbage || !a->name || a->parent) continue;
         if (a->name[0] == '[' || a->count < 3) continue;
-        /* 候选 = a 的邻居们的"入边来源"（去重、只要 id > i）*/
+        /* 候选 = a 的邻居们的"入边来源"（去重、只要 id > i）。
+         * 顺手把 inter[t] 算出来：a 的每条（非标记）边 m 都让 in_src[m] 里的每个
+         * 来源 t 计一次 —— 这与 ai_jaccard 的内层「a 的每条边去 b 里找 m」逐项相同，
+         * 包括 a 有重复边时也按重复次数计。于是后面只需 O(1) 的 jaccard。 */
         size_t ncand = 0;
         for (size_t k = 0; k < a->count; ++k) {
             Token *m = token_assocs(a)[k].main;
             if (!m || (m->name && m->name[0] == '[')) continue;
             if (m->id >= n) continue;
+            stamp++;
             for (uint32_t q = in_off[m->id]; q < in_off[m->id + 1]; ++q) {
                 uint32_t t = in_src[q];
                 if (t <= i || t >= n) continue;
+                if (last_stamp[t] != stamp) {
+                    last_stamp[t] = stamp;
+                    inter[t]++;
+                }
                 if (seen[t]) continue;
                 seen[t] = 1;
                 cand[ncand++] = t;
@@ -4698,7 +4769,10 @@ static inline void ai_form_abstractions_slice(AI *ai, size_t from, size_t to,
             /* §6.238b 试过"度数比剪枝"（min(ca,cb) ≥ 0.7·max），**撤了**：
              * 代数上该成立，实测却**改变了选中的配对**（抽象 49 挂在别的词上）。
              * 等价性没证住的东西不许留 —— 只保留"共享邻居"那条（已验证逐字节等价）。 */
-            if (ai_jaccard(a, b) < 70) continue;
+            uint32_t ab_inter = inter[j];
+            size_t ab_uni = a->count + b->count - (size_t)ab_inter;
+            size_t ab_jac = ab_uni ? (size_t)ab_inter * 100 / ab_uni : 0;
+            if (ab_jac < 70) continue;
             char cname[64];
             snprintf(cname, sizeof cname, "[抽象%zu]", ai->n_abstractions);
             Token *c = pool_token(p, cname, NULL);
@@ -4714,9 +4788,10 @@ static inline void ai_form_abstractions_slice(AI *ai, size_t from, size_t to,
             created++; ai->n_abstractions++;
             break;
         }
+        for (size_t x = 0; x < ncand; ++x) inter[cand[x]] = 0;   /* 清计数 */
     }
     if (made_io) *made_io = created;
-    free(in_off); free(in_src); free(seen); free(cand);
+    free(in_off); free(in_src); free(seen); free(cand); free(inter); free(last_stamp);
 }
 
 /* 老入口（一次跑完）：probe/测试仍用它 */

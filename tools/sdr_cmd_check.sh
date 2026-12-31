@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre ::sdr 命令端到端（真实二进制）
+# v0.17a ::sdr 命令端到端（真实二进制）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_cmd_bin
@@ -114,3 +114,52 @@ printf '%s\n' "$out" | grep -q 'plan init nbits=8 nact=4'
 printf '%s\n' "$out" | grep -q 'plan result found=1 mode=model'
 printf '%s\n' "$out" | grep -q 'plan result found=0 mode=greedy'
 echo 'PASS sdr_cmd（::sdr plan 模型规划 vs 贪心）'
+
+# 多跳中介分解与宏概念自动归纳端到端
+out=$(printf '::sdr mediate init 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 1 1 1\n::sdr mediate learn 0 0 0\n::sdr mediate learn 0 0 0\n::sdr mediate learn 0 0 0\n::sdr mediate learn 0 0 0\n::sdr mediate learn 0 0 0\n::sdr mediate learn 0 0 0\n::sdr mediate nested 0 1 1 1\n::sdr mediate nested 0 1 1 1\n::sdr mediate nested 0 1 0 0\n::sdr mediate nested 0 1 0 0\n::sdr mediate nested 0 0 1 1\n::sdr mediate nested 0 0 1 1\n::sdr mediate nested 0 0 0 0\n::sdr mediate nested 0 0 0 0\n::sdr mediate decomp 0\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'mediate decomp type=2 best_m=0 TE=1.000 DE=0.000 IE=1.000'
+echo 'PASS sdr_cmd（::sdr mediate 完全中介分解）'
+out=$(printf '::sdr macro2 init 3 3\n::sdr macro2 traj 0,1,2,3,4,5\n::sdr macro2 traj 0,1,2,3,4,5\n::sdr macro2 traj 0,1,2,3,4,5\n::sdr macro2 stats\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -qE 'macro2 total=[1-9][0-9]* active=[1-9]'
+echo 'PASS sdr_cmd（::sdr macro2 自动归纳）'
+
+# 阶段 A/B 新模块命令面端到端：obj / drive / social / ref
+out=$(printf '::sdr obj init\n::sdr obj finalize\n::sdr drive init 7 3 1 7 40\n::sdr drive step 1 f0 f0\n::sdr social init 12 8\n::sdr social other 0 1 3\n::sdr social other 0 1 3\n::sdr social other 0 1 3\n::sdr social self 0 1 1\n::sdr social self 0 1 1\n::sdr social self 0 1 1\n::sdr social joint 2 1 0 1\n::sdr social jplan 1 1\n::sdr ref init\n::sdr ref stats\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q '\[sdr\] obj init ok'
+printf '%s\n' "$out" | grep -q 'drive step mode=0 goal_mask=0x7 goal_val=0x7'
+printf '%s\n' "$out" | grep -qE 'social obs .*other_ok=1 other_pred=0x3'
+printf '%s\n' "$out" | grep -q 'social jplan found=1'
+printf '%s\n' "$out" | grep -q '\[sdr\] ref init ok'
+echo 'PASS sdr_cmd（obj/drive/social/ref 命令面）'
+
+# 联合自主闭环命令 ::sdr auto 端到端
+out=$(printf '::sdr auto init 17\n::sdr auto run 2400\n::sdr auto init 18\n::sdr auto ablate 1 0 0 0\n::sdr auto run 400\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -qE 'auto run done shutdown=0 .*chest=1.*coop=1'
+printf '%s\n' "$out" | grep -qE 'auto run done shutdown=1 '
+echo 'PASS sdr_cmd（::sdr auto 联合自主闭环与内稳态消融）'
+
+# 漂移压力测试命令 ::sdr drift 端到端
+out=$(printf '::sdr drift run 257\n::sdr drift ablate 257\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -qE 'drift run done alive=1 steps=[0-9]+ charge_recover=[1-9][0-9]+ doors_reopen=[2-9]'
+printf '%s\n' "$out" | grep -qE 'drift ablate done alive=1 steps=[0-9]+ charge_recover=0 doors_reopen=0 coop_rebind=0'
+echo 'PASS sdr_cmd（::sdr drift 环境漂移适应与消融）'
+
+# 经典符号逻辑学习命令 ::sdr sym demo 端到端
+out=$(printf '::sdr sym demo\n::quit\n' | "$BIN" --model model.bin 2>&1)
+printf '%s\n' "$out" | grep -q 'sym demo learned_rules=[1-9]'
+printf '%s\n' "$out" | grep -q 'sym demo plan found=1'
+printf '%s\n' "$out" | grep -q 'sym demo done ok=1'
+echo 'PASS sdr_cmd（::sdr sym 自主归纳规则与符号规划演示）'
+# 阶段 A/B/C 新命令面
+for sub in exp xfer ongoing; do
+    out=$(printf '::sdr sym %s\n::quit\n' "$sub" | "$BIN" --model model.bin 2>&1)
+    printf '%s\n' "$out" | grep -q "sym $sub done ok=1"
+done
+echo 'PASS sdr_cmd（::sdr sym exp/xfer/ongoing 阶段 A/B/C 命令面）'
+# 第五至七层命令面
+for sub in concept meta knowledge; do
+    out=$(printf '::sdr sym %s\n::quit\n' "$sub" | "$BIN" --model model.bin 2>&1)
+    printf '%s\n' "$out" | grep -q "sym $sub done ok=1"
+done
+echo 'PASS sdr_cmd（::sdr sym concept/meta/knowledge 第五至七层命令面）'
+

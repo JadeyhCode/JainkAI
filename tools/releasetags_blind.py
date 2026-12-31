@@ -20,7 +20,7 @@ def run(text,env_extra=None):
     return (p.stdout+p.stderr).decode("utf-8","replace")
 def main():
     prep(); out=run("::releasetags gd\n")
-    checks=[("列两个V标签","V0.09b" in out and "V0.09c" in out and "共 2 个 V* 标签" in out),("排除非V","other" not in out),("报当前版本","AIP_VERSION=0.09i" in out)]
+    checks=[("列两个V标签","V0.09b" in out and "V0.09c" in out and "共 2 个 V* 标签" in out),("排除非V","other" not in out),("报当前版本","AIP_VERSION=0.17a" in out)]
     checks.append(("空目录提示","没有 V* 标签" in run("::releasetags gd/refs\n")))
     checks.append(("确定",out.splitlines()[-2:]==run("::releasetags gd\n").splitlines()[-2:]))
     checks.append(("消融","标签] 关（AIP_NORELEASETAGS=1" in run("::releasetags gd\n",env_extra={"AIP_NORELEASETAGS":"1"})))

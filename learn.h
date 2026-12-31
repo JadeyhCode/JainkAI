@@ -975,7 +975,7 @@ static inline void il_active(const char *arg) {
         putchar('\n');
         return;
     }
-    /* v0.17pre：让旧的 active 接口也能用新的 SDR 学习主体。
+    /* v0.17a：让旧的 active 接口也能用新的 SDR 学习主体。
      * 不建任务、不占布尔位；直接读写全局 SDR 联想记忆与概念层。 */
     if (!strcmp(op, "sdrteach") || !strcmp(op, "sdrpredict") || !strcmp(op, "sdrmode")) {
         if (il_sdr_hook) { il_sdr_hook(arg); return; }

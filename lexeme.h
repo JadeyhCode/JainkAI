@@ -24,12 +24,20 @@ typedef struct LexemeTable {
     size_t     cap;       /* 按 token id 扩展 */
 } LexemeTable;
 
+static inline void lexeme_table_free(void *vp) {
+    LexemeTable *lt = (LexemeTable *)vp;
+    if (!lt) return;
+    free(lt->rows);
+    free(lt);
+}
+
 static inline LexemeTable *lexeme_table(TokenPool *p) {
     if (!p) return NULL;
     if (!p->lexemes) {
         LexemeTable *lt = (LexemeTable *)calloc(1, sizeof *lt);
         if (!lt) return NULL;
         p->lexemes = lt;
+        p->free_lexemes = lexeme_table_free;
     }
     return (LexemeTable *)p->lexemes;
 }

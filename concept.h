@@ -45,12 +45,22 @@ typedef struct ConceptTable {
     size_t      nbuckets;
 } ConceptTable;
 
+/* §7.154 派生表释放（pool_free 通过钩子调用；token.h 不认识本结构） */
+static inline void concept_table_free(void *vp) {
+    ConceptTable *ct = (ConceptTable *)vp;
+    if (!ct) return;
+    for (size_t i = 0; i < ct->n; ++i) free(ct->rows[i].name);
+    free(ct->rows); free(ct->parent); free(ct->buckets); free(ct->next);
+    free(ct);
+}
+
 static inline ConceptTable *concept_table(TokenPool *p) {
     if (!p) return NULL;
     if (!p->concepts) {
         ConceptTable *ct = (ConceptTable *)calloc(1, sizeof *ct);
         if (!ct) return NULL;
         p->concepts = ct;
+        p->free_concepts = concept_table_free;
     }
     return (ConceptTable *)p->concepts;
 }
@@ -245,6 +255,32 @@ static inline void concept_scan_all(TokenPool *p) {
     for (size_t i = 0; i < p->count; ++i)
         concept_assign(p->tokens[i]);
     concept_restore_merges(p);
+}
+
+/* §7.154 大图载入不再 eager 全表扫（5.65M 节点实测 ~4.8 s、概念表额外占数百 MB）。
+ * 概念是纯派生、按 token 惰性分配；但合并持久化（`[概念:A=B]` 标记）必须先重放，
+ * 所以这里先只扫标记：没有标记就跳过全表，有标记才退回完整扫描。 */
+static inline long concept_scan_node_cap(void) {
+    const char *e = getenv("AIP_LOAD_CONCEPT_SCAN_MAX_NODES");
+    if (e && *e) {
+        char *end = NULL;
+        long v = strtol(e, &end, 10);
+        if (end && end != e) return v;
+    }
+    return aip_policy_int("load_concept_scan_max_nodes", 200000);
+}
+static inline void concept_scan_all_if_needed(TokenPool *p) {
+    if (!p) return;
+    long cap = concept_scan_node_cap();
+    if (cap > 0 && (long)p->count > cap) {
+        int has_merges = 0;
+        for (size_t i = 0; i < p->count; ++i) {
+            Token *t = p->tokens[i];
+            if (t && t->name && strncmp(t->name, "[概念:", 8) == 0) { has_merges = 1; break; }
+        }
+        if (!has_merges) return;
+    }
+    concept_scan_all(p);
 }
 
 /* §8.2 **名字查表的边界口**：概念层只在这里碰字符串。

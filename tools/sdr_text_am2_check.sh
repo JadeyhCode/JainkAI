@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 真实文本 + am2 后端
+# v0.17a 真实文本 + am2 后端
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_text_am2_test

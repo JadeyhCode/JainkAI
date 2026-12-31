@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 倒排索引关联记忆（规模化）
+# v0.17a 倒排索引关联记忆（规模化）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_am2_test

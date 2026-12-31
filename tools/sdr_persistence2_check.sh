@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 完整学习状态持久化与跨进程续学
+# v0.17a 完整学习状态持久化与跨进程续学
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_persistence2

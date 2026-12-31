@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 逻辑核心：逻辑结构 SDR + 联想检索 + 合一推理（语言不是核心）
+# v0.17a 逻辑核心：逻辑结构 SDR + 联想检索 + 合一推理（语言不是核心）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_logic_test

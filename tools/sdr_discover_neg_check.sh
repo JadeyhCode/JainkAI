@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 阶段二：反例修正与置信度漂移
+# v0.17a 阶段二：反例修正与置信度漂移
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_discover_neg

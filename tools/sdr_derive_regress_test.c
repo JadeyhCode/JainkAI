@@ -1,4 +1,4 @@
-/* v0.17pre：lr_derive 检索阈值误拒修复与子集上下文回归。 */
+/* v0.17a：lr_derive 检索阈值误拒修复与子集上下文回归。 */
 #include "../sdr_logic.h"
 
 static int fails = 0;

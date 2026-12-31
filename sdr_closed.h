@@ -1,4 +1,4 @@
-/* sdr_closed.h — v0.17pre 统一闭环控制器：模型预测 → 台账登记 → 真实执行 → 对账 → 偏差重规划。
+/* sdr_closed.h — v0.17a 统一闭环控制器：模型预测 → 台账登记 → 真实执行 → 对账 → 偏差重规划。
  *
  * 把 M1/M2/M3 串成一个单对象 AgentLoop：
  *   - 内部持有在线动作模型 PLMem、因果库 CAStore、宏概念库 MacroStore、预测台账 MTMeta；

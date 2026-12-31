@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 阶段一/二/三核心机制合并复核
+# v0.17a 阶段一/二/三核心机制合并复核
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 for s in sdr_entail_drive sdr_index sdr_discover sdr_discover_transfer \

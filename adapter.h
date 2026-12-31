@@ -85,18 +85,23 @@ static inline int aip_apply_syn(AI *ai, const char *in, char *out, size_t cap) {
     size_t o = 0;
     int changed = 0;
     const char *p = in;
+    size_t in_len = strlen(in);
     while (*p) {
+        size_t p_off = (size_t)(p - in);
         /* §6.307 词缀：先试前缀（剥掉后基词要在池里），再试后缀 */
         if (ai) {
             int hit_affix = 0;
             for (size_t i = 0; i < g_aff_n && !hit_affix; ++i) {
                 size_t al = strlen(g_aff[i]);
                 if (g_aff_kind[i] == 'p') {
+                    if (p_off + al > in_len) continue;
                     if (strncmp(p, g_aff[i], al) != 0) continue;
                     const char *base = p + al;
+                    size_t rem = in_len - p_off - al;
                     size_t bl = 0;
-                    for (int k = 0; k < 3 && base[bl]; ++k) {   /* 基词 1~4 个汉字 */
+                    for (int k = 0; k < 3 && bl < rem; ++k) {   /* 基词 1~4 个汉字 */
                         bl += adapter_u8len(base + bl);
+                        if (bl > rem) bl = rem;
                         /* §6.307 **前缀不给单字基词**：否则 `小明`/`小红`/`小刚`
                          * 会被剥成 明/红/刚（interact/belief 当场红）。
                          * §6.310 **后缀可以**：`猫们` ⇒ `猫`，而 `我们/他们` 是词池里的词、
@@ -119,11 +124,13 @@ static inline int aip_apply_syn(AI *ai, const char *in, char *out, size_t cap) {
                     }
                 } else if (g_aff_kind[i] == 's') {
                     size_t bl = 0;
-                    for (int k = 0; k < 3 && p[bl]; ++k) {
+                    for (int k = 0; k < 3 && p_off + bl < in_len; ++k) {
                         bl += adapter_u8len(p + bl);
+                        if (p_off + bl > in_len) bl = in_len - p_off;
                         char tmp[32];
                         if (bl >= sizeof tmp) break;
                         memcpy(tmp, p, bl); tmp[bl] = 0;
+                        if (p_off + bl + al > in_len) continue;
                         if (strncmp(p + bl, g_aff[i], al) != 0) continue;
                         if (!pool_find(ai->pool, tmp)) continue;
                         /* §6.310 **人称代词 + 们 不剥**：`他们` 剥成 `他` 会把"复数立场"
@@ -146,6 +153,7 @@ static inline int aip_apply_syn(AI *ai, const char *in, char *out, size_t cap) {
         size_t best = 0, bi = 0;
         for (size_t i = 0; i < g_syn_n; ++i) {
             size_t l = strlen(g_syn_from[i]);
+            if (p_off + l > in_len) continue;
             if (l > best && strncmp(p, g_syn_from[i], l) == 0) { best = l; bi = i; }
         }
         if (best) {

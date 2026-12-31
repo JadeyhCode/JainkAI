@@ -81,3 +81,15 @@ sim_mode=path
 sim_w_attr=0.3
 sim_w_path=0.5
 sim_w_nbr=0.2
+
+# §6.xxx 训练收尾护栏：图超过这么多符号节点就跳过抽象形成 / emb（0=不限制；环境变量
+# AIP_TRAIN_ABS_MAX_NODES / AIP_TRAIN_EMB_MAX_NODES 优先）。默认 20 万：小图（出厂/合成
+# 1k–2k 节点）不受影响；百万级知识图跳过 23GB emb 与全图倒排抽象，避免 OOM。
+train_abs_max_nodes=200000
+train_emb_max_nodes=200000
+
+# §7.154 大图载入/退出策略（环境变量优先：AIP_LOAD_CONCEPT_SCAN_MAX_NODES /
+# AIP_EXIT_FREE_MAX_NODES；0=不限制）。默认 20 万：小图行为不变；5.65M 节点知识图
+# 载入跳过 eager 概念全表扫、正常退出跳过逐节点 free（ASan/LSan 下强制完整释放）。
+load_concept_scan_max_nodes=200000
+exit_free_max_nodes=200000

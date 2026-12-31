@@ -16,7 +16,7 @@ def run(text,env_extra=None):
     return (p.stdout+p.stderr).decode("utf-8","replace")
 def main():
     prep(); out=run("::releasecheck\n")
-    checks=[("版本/格式/IR", "AIP_VERSION=0.09i MODEL_VERSION=18 IR_FRONT=3" in out),
+    checks=[("版本/格式/IR", "AIP_VERSION=0.17a MODEL_VERSION=18 IR_FRONT=3" in out),
             ("标注快照", "status=snapshot" in out and "不等同发布验收" in out)]
     checks.append(("只读确定", out.splitlines()[-3:] == run("::releasecheck\n").splitlines()[-3:]))
     checks.append(("消融", "发布] 关（AIP_NORELEASECHECK=1" in run("::releasecheck\n",env_extra={"AIP_NORELEASECHECK":"1"})))

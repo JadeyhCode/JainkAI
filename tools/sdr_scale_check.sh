@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 规模化实测：内存、学习/检索耗时、行占用
+# v0.17a 规模化实测：内存、学习/检索耗时、行占用
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_scale_test

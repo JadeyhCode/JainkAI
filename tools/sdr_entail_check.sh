@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 联想蕴含：前提结构 -> 结论结构 的联想学习 + 确定性合一校验
+# v0.17a 联想蕴含：前提结构 -> 结论结构 的联想学习 + 确定性合一校验
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_entail_test

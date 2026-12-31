@@ -26,12 +26,20 @@ typedef struct UtteranceTable {
     size_t        n, cap;
 } UtteranceTable;
 
+static inline void utter_table_free(void *vp) {
+    UtteranceTable *ut = (UtteranceTable *)vp;
+    if (!ut) return;
+    free(ut->rows);
+    free(ut);
+}
+
 static inline UtteranceTable *utter_table(TokenPool *p) {
     if (!p) return NULL;
     if (!p->utters) {
         UtteranceTable *ut = (UtteranceTable *)calloc(1, sizeof *ut);
         if (!ut) return NULL;
         p->utters = ut;
+        p->free_utters = utter_table_free;
     }
     return (UtteranceTable *)p->utters;
 }
@@ -164,7 +172,10 @@ static inline uint32_t utter_record(AI *ai, uint8_t speaker, const char *text) {
         if (ascii) return 0;
     }
     TokenPool *p = ai->pool;
-    concept_scan_all(p);   /* §9.5 先固定概念 id 顺序：训练态/装载态 denotes 才一致 */
+    /* §9.5 先固定概念 id 顺序：训练态/装载态 denotes 才一致。
+     * §7.154 大图（超过 load_concept_scan_max_nodes）跳过 eager 全扫，改按词惰性分配；
+     * 这样大模型对话不会为每句话付一次全表扫描。 */
+    concept_scan_all_if_needed(p);
     UtteranceTable *ut = utter_table(p);
     if (!ut) return 0;
     uint32_t id = 1;

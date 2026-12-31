@@ -1,5 +1,5 @@
 #!/bin/sh
-# v0.17pre 最小验证：SDR 编码 + 稀疏联想记忆（无神经网络）
+# v0.17a 最小验证：SDR 编码 + 稀疏联想记忆（无神经网络）
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 BIN=${TMPDIR:-/tmp}/sdr_am_test

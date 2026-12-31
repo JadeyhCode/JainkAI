@@ -25,10 +25,16 @@ typedef struct {
 static inline int sseg_char_offsets(const char *s, int *off, int cap) {
     int n = 0;
     const unsigned char *p = (const unsigned char *)s;
+    size_t total = strlen(s);
     while (*p && n < cap - 1) {
         off[n++] = (int)(p - (const unsigned char *)s);
         size_t l = cjk_char_len(p);
         if (l == 0) l = 1;
+        /* 截断的 UTF-8（或非法首字节）不能越过字符串结尾：以前 p += l 会跳过 NUL，
+         * 下一轮 *p 就是堆越界读（ASan 在随机字节输入上抓到）。 */
+        size_t used = (size_t)(p - (const unsigned char *)s);
+        if (used + l > total) l = total - used;
+        if (l == 0) break;
         p += l;
     }
     off[n] = (int)strlen(s);
