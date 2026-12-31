@@ -18,7 +18,31 @@
 typedef enum { QE_NUM = 0, QE_VAR, QE_ADD, QE_SUB, QE_MUL, QE_DIV, QE_SQRT } QeKind;
 typedef struct Qe { QeKind kind; double num; char var; struct Qe *l, *r; } Qe;
 
-static inline Qe *qe_new(QeKind k) { Qe *e = (Qe *)calloc(1, sizeof *e); if (e) e->kind = k; return e; }
+/* §7.154 表达式节点共享严重（`terms` 之间互相引用、`qe_subst_p` 返回共享子树），
+ * 逐树 free 会 double free。这里统一登记、进程退出时整批释放（ASan 的泄漏报告
+ * 就是靠它变干净的）；分配量与原实现相同，只是多一份指针清单。 */
+static Qe **g_qe_all;
+static size_t g_qe_n, g_qe_cap;
+static int g_qe_atexit;
+static void qe_free_all(void) {
+    for (size_t i = 0; i < g_qe_n; ++i) free(g_qe_all[i]);
+    free(g_qe_all);
+    g_qe_all = NULL; g_qe_n = g_qe_cap = 0;
+}
+static inline Qe *qe_new(QeKind k) {
+    Qe *e = (Qe *)calloc(1, sizeof *e);
+    if (!e) return NULL;
+    e->kind = k;
+    if (g_qe_n == g_qe_cap) {
+        size_t ncap = g_qe_cap ? g_qe_cap * 2 : 64;
+        Qe **na = (Qe **)realloc(g_qe_all, ncap * sizeof *na);
+        if (!na) { free(e); return NULL; }
+        g_qe_all = na; g_qe_cap = ncap;
+    }
+    g_qe_all[g_qe_n++] = e;
+    if (!g_qe_atexit) { g_qe_atexit = 1; atexit(qe_free_all); }
+    return e;
+}
 static inline Qe *qe_num(double v) { Qe *e = qe_new(QE_NUM); if (e) e->num = v; return e; }
 static inline Qe *qe_var(char v) { Qe *e = qe_new(QE_VAR); if (e) e->var = v; return e; }
 static inline Qe *qe_op(QeKind k, Qe *l, Qe *r) { Qe *e = qe_new(k); if (e) { e->l = l; e->r = r; } return e; }

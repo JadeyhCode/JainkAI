@@ -60,6 +60,14 @@ typedef struct UtteranceTable  UtteranceTable;
 typedef struct CharFormTable    CharFormTable;
 typedef struct PerspectiveNode PerspectiveNode;
 
+/* §7.154 载入期名字块：v16 一次性读入 5.65M 个名字，逐词 malloc 是启动的主要开销之一。
+ * 名字按块分配（块不 realloc ⇒ 指针稳定），pool_free 按块整块释放。 */
+typedef struct NameChunk {
+    struct NameChunk *next;
+    size_t            used, cap;
+    char              data[];
+} NameChunk;
+
 typedef enum {
     MEM_ACTIVE = 0, MEM_FADING = 1, MEM_DORMANT = 2, MEM_FORGOTTEN = 3,
 } MemState;
@@ -403,6 +411,17 @@ struct TokenPool {
     uint32_t         *rev_meta;   /* rid | neg<<15 */
     uint32_t         *rev_next;
     size_t            rev_n, rev_cap;
+    /* §7.154 载入期批量建词：名字块 / 名字哈希 slab。 */
+    NameChunk        *name_chunks;
+    size_t            name_slab_from;      /* id >= 此值的词，名字在 name_chunks 里（不单独 free） */
+    NameEntry        *hash_slab;
+    size_t            hash_slab_token_n;   /* id < 此值的哈希条目在 hash_slab 里 */
+    /* §7.154 派生表释放钩子（各派生头文件自己注册；token.h 不认识它们的结构） */
+    void            (*free_concepts)(void *);
+    void            (*free_lexemes)(void *);
+    void            (*free_senses)(void *);
+    void            (*free_utters)(void *);
+    void            (*free_forms)(void *);
 };
 /* ============================ §6.565 边数组的**唯一入口** ============================
  *
@@ -1003,6 +1022,115 @@ static inline void pool_hash_insert(TokenPool *p, Token *t) {
         (void)pool_rehash(p, p->n_buckets * 2);
 }
 
+/* §7.154 载入期批量建词辅助（v16 读盘用）：
+ * 逐词 malloc 名字 + 逐词插哈希在 5.65M 节点上实测要 6 s 以上，还制造 565 万次
+ * 小 malloc。这里把名字放进按块分配的 NameChunk，哈希表在全部词建好后一次重建。
+ * 名字块不 realloc ⇒ 指针稳定；pool_free 按块释放。 */
+static inline int pool_reserve(TokenPool *p, size_t n) {
+    if (!p) return -1;
+    if (p->cap >= n) return 0;
+    Token **nt = (Token **)realloc(p->tokens, n * sizeof *nt);
+    if (!nt) return -1;
+    p->tokens = nt;
+    p->cap = n;
+    return 0;
+}
+
+static inline char *pool_name_alloc(TokenPool *p, size_t len) {
+    if (!p) return NULL;
+    if (p->name_chunks == NULL && p->count > 0)
+        p->name_slab_from = p->count;      /* 之前建好的词名字各自 malloc */
+    NameChunk *c = p->name_chunks;
+    if (!c || c->cap - c->used < len + 1) {
+        size_t cap = len + 1;
+        if (cap < (1u << 20)) cap = (1u << 20);
+        NameChunk *nc = (NameChunk *)malloc(sizeof *nc + cap);
+        if (!nc) return NULL;
+        nc->next = p->name_chunks; nc->used = 0; nc->cap = cap;
+        p->name_chunks = nc; c = nc;
+    }
+    char *s = c->data + c->used;
+    c->used += len + 1;
+    return s;
+}
+
+static inline Token *pool_token_nocopy(TokenPool *p, const char *name, size_t nl) {
+    if (!p) return NULL;
+    if (p->count == p->cap) {
+        size_t ncap = p->cap ? p->cap * 2 : 8;
+        Token **nt = (Token **)realloc(p->tokens, ncap * sizeof *nt);
+        if (!nt) return NULL;
+        p->tokens = nt; p->cap = ncap;
+    }
+    Token *t = (Token *)calloc(1, sizeof *t);
+    if (!t) return NULL;
+    if (name && nl) {
+        char *dst = pool_name_alloc(p, nl);
+        if (!dst) { free(t); return NULL; }
+        memcpy(dst, name, nl);
+        dst[nl] = 0;
+        t->name = dst;
+    }
+    t->emb = NULL;
+    t->id = (uint32_t)p->count;
+    t->meaning = NULL;
+    t->birth_tick = p->current_tick;
+    t->last_touch_tick = p->current_tick;
+    t->mem_state = MEM_ACTIVE;
+    t->owner = p;
+    p->tokens[p->count++] = t;
+    return t;
+}
+
+/* 重建名字哈希表（一次分配 slab，不再逐条 malloc NameEntry）。
+ * 调用方保证：之后不会再让已有 token 改名（名字是 intern 后不可变的）。 */
+static inline int pool_hash_rebuild(TokenPool *p) {
+    if (!p) return -1;
+    if (p->buckets) {
+        for (size_t i = 0; i < p->n_buckets; ++i) {
+            NameEntry *e = p->buckets[i];
+            while (e) {
+                NameEntry *next = e->next;
+                /* slab 里的条目由 hash_slab 整块释放，只单独 free 后插入的 */
+                if (!p->hash_slab || e->id >= p->hash_slab_token_n) free(e);
+                e = next;
+            }
+        }
+        free(p->buckets);
+    }
+    free(p->hash_slab);
+    p->buckets = NULL; p->n_buckets = 0; p->n_entries = 0;
+    p->hash_slab = NULL; p->hash_slab_token_n = 0;
+
+    size_t named = 0;
+    for (size_t i = 0; i < p->count; ++i)
+        if (p->tokens[i] && p->tokens[i]->name) named++;
+    /* 桶数与逐条插入（pool_hash_insert 的 3/4 装载因子规则）保持一致：
+     * 载入态与训练态连 `::derivedump` 的 nbuck 都要逐字节一致（model_roundtrip）。 */
+    size_t nb = TOKEN_HASH_INIT;
+    while (named * 4 > nb * 3) nb *= 2;
+    NameEntry **b = (NameEntry **)calloc(nb, sizeof *b);
+    if (!b) return -1;
+    NameEntry *slab = NULL;
+    if (named) {
+        slab = (NameEntry *)malloc(named * sizeof *slab);
+        if (!slab) { free(b); return -1; }
+    }
+    size_t k = 0;
+    for (size_t i = 0; i < p->count; ++i) {
+        Token *t = p->tokens[i];
+        if (!t || !t->name) continue;
+        uint32_t h = tok_hash_str(t->name);
+        size_t idx = h & (nb - 1);
+        NameEntry *e = &slab[k++];
+        e->hash = h; e->id = t->id; e->next = b[idx];
+        b[idx] = e;
+    }
+    p->buckets = b; p->n_buckets = nb; p->n_entries = k;
+    p->hash_slab = slab; p->hash_slab_token_n = p->count;
+    return 0;
+}
+
 /* ============================ 池 ============================ */
 
 static inline TokenPool *pool_new(void) {
@@ -1035,6 +1163,14 @@ static inline void pool_set_meaning_free(TokenPool *p, MeaningFree fn) {
 }
 static inline void pool_free(TokenPool *p) {
     if (!p) return;
+    /* §7.154 派生表（概念/词形/义项/话语/字符 Form）：各自头文件注册的释放钩子。
+     * token.h 不认识它们的结构，所以只能走钩子；不释放的话每 ::load 一次就泄一整套。 */
+    if (p->free_concepts) p->free_concepts(p->concepts);
+    if (p->free_lexemes)  p->free_lexemes(p->lexemes);
+    if (p->free_senses)   p->free_senses(p->senses);
+    if (p->free_utters)   p->free_utters(p->utters);
+    if (p->free_forms)    p->free_forms(p->forms);
+    p->concepts = NULL; p->lexemes = NULL; p->senses = NULL; p->utters = NULL; p->forms = NULL;
     for (size_t i = 0; i < p->count; ++i) {
         Token *t = p->tokens[i];
         if (p->meaning_free && t->meaning) p->meaning_free(t->meaning);
@@ -1042,7 +1178,15 @@ static inline void pool_free(TokenPool *p) {
         if (aip_ptr_tag(t->assocs) == AIP_PTR_RAM) free(t->assocs);
         /* §6.581 `emb` 可能和别的池**共享**（引用计数）⇒ 不能直接 free，要还回去 */
         aip_buf_release(t->emb);
-        free((void *)t->name); free(t);
+        /* §7.154 批量载入的名字在块里：只有块之外的才单独 free */
+        if (t->name && !(p->name_chunks && t->id >= p->name_slab_from))
+            free((void *)t->name);
+        free(t);
+    }
+    for (NameChunk *c = p->name_chunks; c; ) {
+        NameChunk *next = c->next;
+        free(c);
+        c = next;
     }
     free(p->tokens);
     free(p->rev_src); free(p->rev_meta); free(p->rev_next);   /* §6.214 反查表 */
@@ -1050,10 +1194,16 @@ static inline void pool_free(TokenPool *p) {
     if (p->buckets) {
         for (size_t i = 0; i < p->n_buckets; ++i) {
             NameEntry *e = p->buckets[i];
-            while (e) { NameEntry *n = e->next; free(e); e = n; }
+            while (e) {
+                NameEntry *n = e->next;
+                /* slab 里的条目整块释放；之后逐条插的才单独 free */
+                if (!(p->hash_slab && e->id < p->hash_slab_token_n)) free(e);
+                e = n;
+            }
         }
         free(p->buckets);
     }
+    free(p->hash_slab);
     if (p->perspective_pool) {
         for (size_t i = 0; i < p->perspective_n; ++i)
             free(p->perspective_pool[i]);
@@ -1128,10 +1278,18 @@ static inline Token *pool_token(TokenPool *p, const char *name, void *meaning) {
     if (!t) return NULL;
     if (name) {
         size_t len = strlen(name);
-        char *copy = (char *)malloc(len + 1);
-        if (!copy) { free(t); return NULL; }
-        memcpy(copy, name, len + 1);
-        t->name = copy;
+        if (p->name_chunks) {
+            /* §7.154 已进入块分配模式（载入期之后新建的词也进块，pool_free 按块释放） */
+            char *copy = pool_name_alloc(p, len);
+            if (!copy) { free(t); return NULL; }
+            memcpy(copy, name, len + 1);
+            t->name = copy;
+        } else {
+            char *copy = (char *)malloc(len + 1);
+            if (!copy) { free(t); return NULL; }
+            memcpy(copy, name, len + 1);
+            t->name = copy;
+        }
     }
     /* §6.804 分布式表示**惰性分配**：建词时不占 1 KB，第一次真正要读 emb 时
      * （ai_embed_build/ensure）再统一分配。实测 1.1M 边真知识模型有 65.9 万词，

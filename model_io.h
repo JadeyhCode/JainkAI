@@ -630,19 +630,20 @@ static inline AI *ai_load_file(const char *path) {
     if (mver >= 16u) {
         uint32_t *nedge = (uint32_t *)calloc(n_tok, sizeof *nedge);
         if (!nedge) V16F();
+        /* §7.154 批量载入：先一次扩好 tokens 数组；名字直接指向读缓冲（不逐词 malloc），
+         * 全部建完再一次性重建名字哈希（见 pool_hash_rebuild）。 */
+        if (pool_reserve(np, n_tok) != 0) { free(nedge); V16F(); }
         for (uint32_t i = 0; i < n_tok; ++i) {
             uint32_t id = (uint32_t)mr_uv(&r);
             uint32_t nl = (uint32_t)mr_uv(&r);
             if (r.err || nl > (1u << 20)) V16F();
-            char *name = NULL;
+            const char *nptr = NULL;
             if (nl) {
-                name = (char *)malloc((size_t)nl + 1);
-                if (!name) V16F();
-                if (mr_raw(&r, name, nl) != 0) { free(name); V16F(); }
-                name[nl] = 0;
+                size_t at = r.pos;
+                if (mr_raw(&r, NULL, nl) != 0) V16F();
+                nptr = (const char *)(buf + at);
             }
-            Token *t = pool_token(np, name, NULL);
-            free(name);
+            Token *t = pool_token_nocopy(np, nptr, nl);
             if (!t || t->id != id) V16F();
             uint16_t f = mr_u16(&r);
             if (r.err) V16F();
@@ -662,14 +663,16 @@ static inline AI *ai_load_file(const char *path) {
             assoc_seen += na;
             if (na == 0) { t->cap = 0; t->count = 0; }
             else {
-                size_t canon = 4;
-                while (canon <= na) canon *= 2;   /* 与 v15 同样的 cap 还原规则 */
-                t->cap = canon;
+                /* §7.154 精确容量：旧规则按 2 的幂还原 cap，5.65M 节点模型因此多分配
+                 * 约 1600 万条边槽（≈1.1 GB）；cap 不进存档，只要求 cap >= count。 */
+                t->cap = na;
                 t->assocs = (AssocEntry *)calloc(t->cap, sizeof *t->assocs);
                 if (!t->assocs) V16F();
                 t->count = na;
             }
         }
+        /* 词段读完 → 一次重建哈希（边段直接按 id 取 np->tokens[mid]，不需要哈希） */
+        if (pool_hash_rebuild(np) != 0) V16F();
         /* 边段：按 token 顺序平铺，词已全部建好 ⇒ 直接解 id（不需要第二趟） */
         for (uint32_t i = 0; i < n_tok; ++i) {
             Token *t = np->tokens[i];

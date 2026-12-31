@@ -20,12 +20,20 @@ typedef struct SenseTable {
     size_t    n, cap;
 } SenseTable;
 
+static inline void sense_table_free(void *vp) {
+    SenseTable *st = (SenseTable *)vp;
+    if (!st) return;
+    free(st->rows);
+    free(st);
+}
+
 static inline SenseTable *sense_table(TokenPool *p) {
     if (!p) return NULL;
     if (!p->senses) {
         SenseTable *st = (SenseTable *)calloc(1, sizeof *st);
         if (!st) return NULL;
         p->senses = st;
+        p->free_senses = sense_table_free;
     }
     return (SenseTable *)p->senses;
 }

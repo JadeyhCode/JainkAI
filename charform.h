@@ -24,12 +24,20 @@ typedef struct CharFormTable {
     size_t       n;
 } CharFormTable;
 
+static inline void form_table_free(void *vp) {
+    CharFormTable *ft = (CharFormTable *)vp;
+    if (!ft) return;
+    free(ft->rows);
+    free(ft);
+}
+
 static inline CharFormTable *form_table(TokenPool *p) {
     if (!p) return NULL;
     if (!p->forms) {
         CharFormTable *ft = (CharFormTable *)calloc(1, sizeof *ft);
         if (!ft) return NULL;
         p->forms = ft;
+        p->free_forms = form_table_free;
     }
     return (CharFormTable *)p->forms;
 }
@@ -52,17 +60,22 @@ static inline CharFormRow *form_ensure(Token *t) {
     if (r->tok) return r;
     r->tok = t;
     const unsigned char *s = (const unsigned char *)t->name;
+    size_t slen = strlen(t->name);
+    size_t si = 0;
     size_t bi = 0;
-    while (*s && r->n_ch < 64) {
+    while (si < slen && r->n_ch < 64) {
         uint32_t cp = 0; int len = 1;
         if (*s < 0x80) { cp = *s; len = 1; }
         else if ((*s & 0xE0) == 0xC0) { cp = *s & 0x1F; len = 2; }
         else if ((*s & 0xF0) == 0xE0) { cp = *s & 0x0F; len = 3; }
         else if ((*s & 0xF8) == 0xF0) { cp = *s & 0x07; len = 4; }
         else { cp = *s; len = 1; }
-        for (int k = 1; k < len && s[k]; ++k) cp = (cp << 6) | (s[k] & 0x3F);
+        /* 截断的 UTF-8 不能越过字符串结尾（ASan 在非法字节输入上抓到过越界读） */
+        if (si + (size_t)len > slen) len = (int)(slen - si);
+        for (int k = 1; k < len; ++k) cp = (cp << 6) | (s[k] & 0x3F);
         r->ch[r->n_ch++] = cp;
         s += len; bi += (size_t)len;
+        si += (size_t)len;
     }
     r->n_byte = (uint32_t)bi;
     ft->n++;

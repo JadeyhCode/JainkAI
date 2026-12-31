@@ -142,6 +142,12 @@ pool_task_setup() {   # $1=套件名（没用上） $2=worker 号
         if [ -e "$f" ]; then ln -s "$f" "$SB/"; fi
     done
     cp -a "$ROOT/tests" "$SB/tests"
+    # scale_corpus 套件要 corpus/scale_vocab.txt；以前沙箱没带 corpus/，
+    # 于是它总报「缺 corpus/scale_vocab.txt」（与改动无关的测试基建缺口）。
+    if [ -f "$ROOT/corpus/scale_vocab.txt" ]; then
+        mkdir -p "$SB/corpus"
+        cp "$ROOT/corpus/scale_vocab.txt" "$SB/corpus/"
+    fi
     # §6.680 联网白名单也是**数据入口**：沙箱里没有 net/ 就退回内置缺省（两处不一致会骗人）
     if [ -d "$ROOT/net" ]; then cp -a "$ROOT/net" "$SB/net"; fi
     cp -a "$ROOT/tools" "$SB/tools"

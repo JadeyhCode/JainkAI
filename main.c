@@ -458,6 +458,22 @@ static long aip_train_limit(const char *env, const char *key, long def) {
     return aip_policy_int(key, def);
 }
 
+/* §7.154 退出释放策略：超大图逐节点 free 要 6 s 以上（5.65M 节点实测），而正常进程
+ * 退出时 OS 会回收内存。这里给小图保留完整释放（换脑/测试/工具语义不变），大图
+ * 跳过逐节点 free；ASan/LSan 下**强制完整释放**（否则泄漏报告会红），
+ * `AIP_FREE_AT_EXIT=1` 也可强制释放。0 = 不限制（永远完整释放）。 */
+static long aip_exit_free_limit(void) {
+    return aip_train_limit("AIP_EXIT_FREE_MAX_NODES", "exit_free_max_nodes", 200000);
+}
+static int aip_exit_free_forced(void) {
+    const char *e = getenv("AIP_FREE_AT_EXIT");
+    if (e && e[0] == '1') return 1;
+#if defined(__SANITIZE_ADDRESS__)
+    return 1;
+#endif
+    return 0;
+}
+
 /* 训练收尾（两条训练路径共用；顺序与 model_io.h 读盘收尾一致）。
  * 分段计时只在 AIP_TRAINDBG=1 时写 stderr，不改变任何结果。 */
 static void train_finalize(AI *ai, const char *path) {
@@ -4713,7 +4729,8 @@ static void aip_ingest_record(AI *br, char *line,
  * （::load 以前就没做，保持原行为）。 */
 static void brain_install_loaded(AI *m) {
     if (!m) return;
-    concept_scan_all(m->pool);              /* §8.9 旧档词节点→concept/lexeme 迁移视图 */
+    /* §8.9 旧档词节点→concept/lexeme 迁移视图；§7.154 大图按需（见 concept.h） */
+    concept_scan_all_if_needed(m->pool);
     utter_restore(m->pool);                 /* §9.3 话语标记重建 */
     m->rel_verify_hook = aip_rel_verify;    /* §6.248 */
     m->tool_hook = toolcall_hook;           /* §6.993 */
@@ -12345,9 +12362,26 @@ int main(int argc, char **argv) {
             g_brains[i]->parts = NULL;
         }
     }
-    for (size_t i = 0; i < g_nbrains; ++i) {
-        if (g_brains[i]) { agent_free(g_brains[i]); g_brains[i] = NULL; }
+    /* §7.154 大图正常退出时跳过逐节点释放（OS 回收内存；5.65M 节点实测 6 s+）。
+     * 只有**正常退出**才走这里（所有输出已完成）；ASan/LSan 或 AIP_FREE_AT_EXIT=1
+     * 强制完整释放。小图阈值内仍逐节点释放，行为不变。 */
+    {
+        long cap = aip_exit_free_limit();
+        int skip = 0;
+        if (!aip_exit_free_forced() && cap > 0) {
+            for (size_t i = 0; i < g_nbrains; ++i)
+                if (g_brains[i] && g_brains[i]->brain && g_brains[i]->brain->pool &&
+                    (long)g_brains[i]->brain->pool->count > cap) skip = 1;
+        }
+        if (skip) {
+            for (size_t i = 0; i < g_nbrains; ++i) g_brains[i] = NULL;
+            if (g_nbrains) a = NULL;
+        } else {
+            for (size_t i = 0; i < g_nbrains; ++i) {
+                if (g_brains[i]) { agent_free(g_brains[i]); g_brains[i] = NULL; }
+            }
+            if (!g_nbrains) agent_free(a);
+        }
     }
-    if (!g_nbrains) agent_free(a);
     return 0;
 }
